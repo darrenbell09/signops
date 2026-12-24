@@ -107,7 +107,10 @@ def _org(db: Session) -> models.Organization:
 
 
 @app.get("/")
+@app.head("/", include_in_schema=False)
 def index() -> FileResponse:
+    # SupportUrl in the Outlook add-in manifest. Integrated apps probes it with HEAD and GET;
+    # FileResponse answers HEAD with these same headers and an empty body.
     return FileResponse(STATIC / "index.html")
 
 
