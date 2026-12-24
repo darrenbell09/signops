@@ -22,7 +22,7 @@ MODULES = ("app.js", "common.js", "rules.js", "audit.js")
 # ---- static assets ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", MODULES + ("styles.css", "index.html"))
+@pytest.mark.parametrize("name", MODULES + ("styles.css", "index.html", "logo.svg"))
 def test_console_assets_are_served(client, name):
     r = client.get(f"/static/{name}")
     assert r.status_code == 200
@@ -361,6 +361,12 @@ def test_console_ux_critique_structure():
     assert "seats" not in html.lower()
     assert "SIGNOPS_ADMIN_TOKEN" in html and "docs/setup.md" in html
     assert "not an Entra ID or Google app registration client secret" in html
+    assert 'rel="icon" type="image/svg+xml" href="/static/logo.svg"' in html
+    assert 'src="/static/logo.svg"' in html
+    assert (STATIC / "logo.svg").is_file()
+    assert "#0B3D2E" in (STATIC / "logo.svg").read_text()
+    readme = (STATIC.parent / "README.md").read_text()
+    assert "static/logo.svg" in readme
 
 
 def test_template_draft_preview_uses_sample_person(env, world):

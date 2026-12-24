@@ -1,4 +1,4 @@
-# SignOps
+# <img src="static/logo.svg" alt="" width="36" height="36" align="absmiddle" /> SignOps
 
 IT-controlled, vendor-agnostic email signatures for companies (~300 licensed users and up).
 
