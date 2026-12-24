@@ -343,6 +343,9 @@ def test_console_ux_critique_structure():
     assert 'id="primaryColorHex"' in html and 'id="accentColorHex"' in html
     assert "font-weight: 400" in css and "accent-color: var(--forest)" in css
     assert "min-height: 100vh" in css
+    assert "animation: fade" not in css  # tab switches must not wash out mid-fade
+    assert "flex-wrap: nowrap" in css  # desktop nav keeps Setup/Signatures/Deliver on one row
+    assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
     assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
     assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
     assert 'id="peopleEmptyPanel"' in html and "<h1>People</h1>" in html

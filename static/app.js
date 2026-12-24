@@ -531,6 +531,8 @@ function renderRollout() {
 function updateDeptMatchCount() {
   const dept = $("#assignDepartment").value;
   const meta = $("#deptMatchCount");
+  const pinBtn = $("#assignPinBtn");
+  if (pinBtn) pinBtn.disabled = !dept;
   if (!dept) {
     meta.textContent = state.employees.length
       ? "Departments come from imported or synced licensed users."
@@ -542,6 +544,7 @@ function updateDeptMatchCount() {
 }
 
 $("#assignDepartment").addEventListener("change", updateDeptMatchCount);
+updateDeptMatchCount();
 
 const PROVIDER_TITLES = {
   directory: "Where licensed users are loaded from (CSV import, Microsoft 365, or Google Workspace).",
