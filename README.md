@@ -1,6 +1,6 @@
 # <img src="static/logo.svg" alt="" width="36" height="36" align="absmiddle" /> SignOps
 
-IT-controlled, vendor-agnostic email signatures for companies (~300 licensed users and up).
+IT-controlled, vendor-agnostic email signatures for organizations of any size.
 
 Employees do not design signatures. IT owns templates, brand kit, legal notices, shared images, and rollout. Directory, asset storage, and deploy targets are **ports**: CSV/local/export out of the box, with Microsoft 365, Google Workspace and Gmail adapters built in, and SharePoint, S3 and others able to plug in without rewriting the control plane.
 
