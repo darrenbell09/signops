@@ -29,29 +29,74 @@ pip install -r requirements.txt
 For a hash-checked install on Linux, Windows or Apple Silicon macOS, use
 `pip install --require-hashes -r requirements.lock` instead (see the README).
 
-### 2.1 Set the admin token (required)
+### 2.1 Configure with the setup wizard (recommended)
 
 **There is no unauthenticated local mode.** Every management API route requires
 `SIGNOPS_ADMIN_TOKEN` or IT sign-in. If neither is configured, protected routes fail closed
 with HTTP 503, including on a local CSV-only install. A token shorter than 24 characters also
 fails closed.
 
-Generate a token and put it in the environment or in a `.env` file in the project folder
-(`.env` is git-ignored and read automatically):
+Run the setup wizard. The Python entry point is stdlib-only (3.11+, no extra packages). Thin
+shell wrappers call it when Python is installed; on Docker-only hosts they run the same script
+inside `python:3.12-slim` (override with `SIGNOPS_SETUP_IMAGE`), or write a basic local `.env`
+natively (`openssl` / `/dev/urandom` on Bash, `RandomNumberGenerator` on PowerShell) with
+`0600` permissions on POSIX.
+
+It writes a private `.env`, generates a strong admin token by default, sets safe local or
+production URL/host values (never `*`), and leaves Entra/Google SSO, the Outlook add-in, and
+Gmail push commented out for later:
 
 ```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+python scripts/setup.py              # interactive prompts
+python scripts/setup.py --defaults   # local evaluation + SQLite, non-interactive
+./scripts/setup.sh                   # Linux / macOS (forwards to Python, else Docker / native)
+./scripts/setup.sh --defaults
+```
+
+```powershell
+.\scripts\setup.ps1                  # Windows PowerShell
+.\scripts\setup.ps1 --defaults
+```
+
+Save the printed `SIGNOPS_ADMIN_TOKEN` in a password manager. It is a SignOps admin token, not
+a Microsoft or Google app secret. If `.env` already exists, the wizard asks before overwriting
+(and writes a timestamped `.bak`); use `--force` / `--keep-token` non-interactively.
+
+For managed hosts (Azure Container Apps, Render, Railway, and similar), print a copy-paste
+block without writing a local file:
+
+```bash
+python scripts/setup.py --defaults --mode production \
+  --public-base-url https://signatures.example.com \
+  --print-env --no-write
+# same flags work on ./scripts/setup.sh and .\scripts\setup.ps1 when Python or Docker is available
+```
+
+Production mode requires an `https://` origin with a real hostname and sets
+`ALLOWED_HOSTS` to that hostname only. Optional PostgreSQL: `--database postgres --database-url
+'postgresql://…'`. The native shell fallback only supports basic local SQLite settings; use
+Python or Docker for production/Postgres. Full variable list: [`.env.example`](../.env.example).
+
+### 2.2 Manual admin token (optional)
+
+If you prefer not to use the wizard, generate a token and put it in the environment or in a
+`.env` file in the project folder (`.env` is git-ignored and read automatically):
+
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 ```bash
 # .env
 SIGNOPS_ADMIN_TOKEN=<the generated value>
+PUBLIC_BASE_URL=http://127.0.0.1:8742
+ALLOWED_HOSTS=127.0.0.1,localhost
 ```
 
 Or export it for the current shell: `export SIGNOPS_ADMIN_TOKEN=<the generated value>`.
-Never commit the token.
+Never commit the token. Never set `ALLOWED_HOSTS=*`.
 
-### 2.2 Start SignOps
+### 2.3 Start SignOps
 
 ```bash
 uvicorn app.main:app --host 127.0.0.1 --port 8742
@@ -69,7 +114,7 @@ curl http://127.0.0.1:8742/api/health
 
 `admin_token_configured` should be `true`.
 
-### 2.3 First steps in the console
+### 2.4 First steps in the console
 
 1. **Organization:** name, colours, website and logo.
 2. **Legal notice:** write and publish the notice.
@@ -80,7 +125,7 @@ curl http://127.0.0.1:8742/api/health
 6. **Assignment rules:** map groups and OUs to templates (optional).
 7. **Preview & export** or **Rollout:** export signatures, or use a delivery channel below.
 
-### 2.4 Run the tests
+### 2.5 Run the tests
 
 ```bash
 pip install -r requirements-dev.txt
