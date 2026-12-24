@@ -301,7 +301,7 @@
 
       <section class="panel" id="panel-rollout">
         <h1>IT rollout</h1>
-        <p class="lede">Pin a template for a department, then hand install guides to staff. A department pin sets an override for each person; group and OU rules are on Assignment rules.</p>
+        <p class="lede">Deploy signatures centrally so licensed users never paste HTML. Department pins still set overrides for who gets which template; group and OU rules are on Assignment rules.</p>
         <form id="assignForm" class="grid-form">
           <label>Department
             <select name="department" id="assignDepartment" required>
@@ -315,30 +315,72 @@
           <p class="meta full">Pinning sets an override for each matched licensed user in that department.</p>
           <button type="submit" class="btn primary" id="assignPinBtn" disabled>Pin template for a department</button>
         </form>
-        <h2>Install guides</h2>
-        <div class="card-list install-guides">
-          <article class="card" data-guide="gmail">
+
+        <h2>Centralized IT rollout (no end-user action)</h2>
+        <p class="meta rollout-connectors-lede">These paths cover web, desktop, and (with the transport rule) mobile and third-party clients. Status reflects this install’s configuration.</p>
+        <div class="card-list rollout-connectors" id="rolloutConnectors">
+          <article class="card" id="rolloutOutlook">
             <div class="section-head">
-              <strong>Gmail (web)</strong>
-              <button type="button" class="btn ghost small copy-guide" data-guide="gmail">Copy instructions</button>
+              <strong>Microsoft 365 / Outlook (Centralized Add-in)</strong>
+              <span class="badge status-badge" id="rolloutOutlookStatus">Checking…</span>
             </div>
-            <div class="meta guide-text">Settings → See all settings → General → Signature → Paste HTML (Ctrl/Cmd+Shift+V) → Save Changes. IT should send each employee their exported HTML from Preview &amp; export.</div>
+            <p class="meta">Deploy <code>/addin/outlook/manifest.xml</code> once via Microsoft 365 admin center → Settings → Integrated apps. Outlook auto-inserts each licensed user’s signature on compose across web and desktop — users install or paste nothing.</p>
+            <div class="inline-form rollout-actions">
+              <button type="button" class="btn" id="downloadManifest" disabled>Download manifest</button>
+              <span class="meta" id="rolloutOutlookHint"></span>
+            </div>
           </article>
-          <article class="card" data-guide="outlook-web">
+          <article class="card" id="rolloutGmail">
             <div class="section-head">
-              <strong>Outlook on the web</strong>
-              <button type="button" class="btn ghost small copy-guide" data-guide="outlook-web">Copy instructions</button>
+              <strong>Google Workspace / Gmail (Bulk Mailbox Push)</strong>
+              <span class="badge status-badge" id="rolloutGmailStatus">Checking…</span>
             </div>
-            <div class="meta guide-text">Settings → Accounts → Signatures → New → Paste HTML → Save. Prefer org-managed rollout when M365 deploy adapter is connected.</div>
+            <p class="meta">Push signatures centrally to licensed users’ Gmail mailboxes via the Gmail API (preview + confirm) — no per-user setup.</p>
+            <div class="inline-form rollout-actions">
+              <a class="btn" id="rolloutGmailLink" href="/directory#gmailPush">Open Gmail push</a>
+              <span class="meta" id="rolloutGmailHint"></span>
+            </div>
           </article>
-          <article class="card" data-guide="outlook-desktop">
+          <article class="card" id="rolloutServerRule">
             <div class="section-head">
-              <strong>Outlook desktop</strong>
-              <button type="button" class="btn ghost small copy-guide" data-guide="outlook-desktop">Copy instructions</button>
+              <strong>Server-side Legal Notice (Exchange Online Transport Rule)</strong>
+              <span class="badge status-badge" id="rolloutServerRuleStatus">Checking…</span>
             </div>
-            <div class="meta guide-text">File → Options → Mail → Signatures → New → Paste. Mobile/CRM mail still needs server-side enforcement for full IT control.</div>
+            <p class="meta">Enforce the versioned legal notice centrally at the mail server with dedup protection so mobile and third-party clients are covered too. SignOps generates the PowerShell scripts; IT reviews and runs them in Exchange Online.</p>
+            <div class="inline-form rollout-actions">
+              <a class="btn" id="rolloutServerRuleLink" href="/directory#serverRule">Open server-side notice</a>
+              <span class="meta" id="rolloutServerRuleHint"></span>
+            </div>
           </article>
         </div>
+
+        <details class="manual-fallback" id="manualFallback">
+          <summary>Manual fallback (export-only / no connector)</summary>
+          <p class="meta">For small pilots or installs without the Outlook add-in, Gmail push, or an Exchange transport rule. Export HTML from Preview &amp; export, then paste into each client.</p>
+          <div class="card-list install-guides">
+            <article class="card" data-guide="gmail">
+              <div class="section-head">
+                <strong>Gmail (web)</strong>
+                <button type="button" class="btn ghost small copy-guide" data-guide="gmail">Copy instructions</button>
+              </div>
+              <div class="meta guide-text">Settings → See all settings → General → Signature → Paste HTML (Ctrl/Cmd+Shift+V) → Save Changes. IT should send each licensed user their exported HTML from Preview &amp; export.</div>
+            </article>
+            <article class="card" data-guide="outlook-web">
+              <div class="section-head">
+                <strong>Outlook on the web</strong>
+                <button type="button" class="btn ghost small copy-guide" data-guide="outlook-web">Copy instructions</button>
+              </div>
+              <div class="meta guide-text">Settings → Accounts → Signatures → New → Paste HTML → Save. Prefer the centralized Outlook add-in when it is enabled for this install.</div>
+            </article>
+            <article class="card" data-guide="outlook-desktop">
+              <div class="section-head">
+                <strong>Outlook desktop</strong>
+                <button type="button" class="btn ghost small copy-guide" data-guide="outlook-desktop">Copy instructions</button>
+              </div>
+              <div class="meta guide-text">File → Options → Mail → Signatures → New → Paste. Mobile and CRM mail still need the server-side legal notice for full IT control.</div>
+            </article>
+          </div>
+        </details>
       </section>
 
       <section class="panel" id="panel-audit"></section>

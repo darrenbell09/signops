@@ -1,5 +1,5 @@
 import {
-  $, $$, api, button, el, jsonBody, num, onAuthLost, option, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
+  $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
 } from "./common.js";
 import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesAvailable, showRules } from "./rules.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
@@ -19,6 +19,7 @@ let state = {
   peoplePage: 1,
   sessionUnlocked: false,
   previewIsSample: false,
+  outlookAddin: "off",
 };
 let auditReady = false;
 let templatePreviewTimer = null;
@@ -40,6 +41,7 @@ function activateTab(name, { load = true } = {}) {
     updatePreviewActions();
     if ($("#previewEmployee").value) refreshPreview();
   }
+  if (name === "rollout" && state.org) renderRolloutConnectors();
 }
 
 $$(".tab").forEach((btn) => {
@@ -528,6 +530,94 @@ function renderRollout() {
   select.replaceChildren(...state.templates.map((t) => option(t.id, t.name, t.is_default)));
 }
 
+function setStatusBadge(elNode, label, kind = "") {
+  if (!elNode) return;
+  elNode.textContent = label;
+  elNode.className = `badge status-badge${kind ? ` ${kind}` : ""}`;
+}
+
+async function renderRolloutConnectors() {
+  const outlookStatus = $("#rolloutOutlookStatus");
+  const outlookHint = $("#rolloutOutlookHint");
+  const manifestBtn = $("#downloadManifest");
+  const addin = state.outlookAddin || "off";
+  if (addin === "on") {
+    setStatusBadge(outlookStatus, "Enabled", "ok");
+    outlookHint.textContent = "Manifest ready. Deploy once in Microsoft 365 admin center → Settings → Integrated apps.";
+    manifestBtn.disabled = false;
+  } else if (addin === "misconfigured") {
+    setStatusBadge(outlookStatus, "Misconfigured", "err");
+    outlookHint.textContent = "OUTLOOK_ADDIN_ENABLED is on, but client ID, tenant ID, or PUBLIC_BASE_URL is incomplete.";
+    manifestBtn.disabled = true;
+  } else {
+    setStatusBadge(outlookStatus, "Disabled", "");
+    outlookHint.textContent = "Set OUTLOOK_ADDIN_ENABLED and the Entra app IDs on the server to turn this on.";
+    manifestBtn.disabled = true;
+  }
+
+  const gmailStatus = $("#rolloutGmailStatus");
+  const gmailHint = $("#rolloutGmailHint");
+  try {
+    const gmail = await api("/api/gmail/status");
+    if (gmail.configured) {
+      setStatusBadge(gmailStatus, "Configured", "ok");
+      gmailHint.textContent = `${num(gmail.eligible_users)} eligible licensed users · preview + confirm on Directory sync.`;
+    } else {
+      setStatusBadge(gmailStatus, "Not configured", "");
+      const missing = (gmail.missing || []).join(", ");
+      gmailHint.textContent = missing
+        ? `Missing: ${missing}. Configure Google push credentials, then open Gmail push.`
+        : "Configure Gmail push credentials on the server, then open Gmail push.";
+    }
+  } catch (err) {
+    setStatusBadge(gmailStatus, "Unavailable", "err");
+    gmailHint.textContent = err.status === 401 || err.status === 403
+      ? "Unlock with the admin token to check Gmail push status."
+      : `Couldn't load Gmail push status: ${err.message}`;
+  }
+
+  const ruleStatus = $("#rolloutServerRuleStatus");
+  const ruleHint = $("#rolloutServerRuleHint");
+  const ruleLink = $("#rolloutServerRuleLink");
+  try {
+    const rule = await api("/api/server-rule/status");
+    const markerOk = rule.marker?.state === "set";
+    const notice = rule.notice;
+    setStatusBadge(ruleStatus, "Available", "ok");
+    if (!notice) {
+      ruleHint.textContent = "No active legal notice yet. Publish one on Legal notice, then generate scripts.";
+    } else if (!markerOk) {
+      ruleHint.textContent = `Active notice “${notice.title}” v${notice.version}. Generate the org marker before scripts.`;
+    } else {
+      ruleHint.textContent = `Active notice “${notice.title}” v${notice.version} · marker set. Generate or update scripts on Directory sync.`;
+    }
+    ruleLink.hidden = false;
+  } catch (err) {
+    if (err.status === 404) {
+      setStatusBadge(ruleStatus, "Disabled", "");
+      ruleHint.textContent = "SERVER_RULE_ENABLED is off on this install. Turn it on to generate Exchange Online scripts.";
+      ruleLink.hidden = true;
+    } else if (err.status === 401 || err.status === 403) {
+      setStatusBadge(ruleStatus, "Unavailable", "err");
+      ruleHint.textContent = "Admin access required to check the server-side legal notice.";
+      ruleLink.hidden = false;
+    } else {
+      setStatusBadge(ruleStatus, "Unavailable", "err");
+      ruleHint.textContent = `Couldn't load server-side notice status: ${err.message}`;
+      ruleLink.hidden = false;
+    }
+  }
+}
+
+$("#downloadManifest").addEventListener("click", async () => {
+  try {
+    await download("/addin/outlook/manifest.xml", "signops-outlook-manifest.xml");
+    setStatus("Outlook add-in manifest downloaded.", "ok");
+  } catch (err) {
+    setStatus(`Couldn't download the manifest: ${err.message}`, "err");
+  }
+});
+
 function updateDeptMatchCount() {
   const dept = $("#assignDepartment").value;
   const meta = $("#deptMatchCount");
@@ -597,6 +687,7 @@ async function loadAll() {
   renderAssets();
   renderRollout();
   renderProviders(providers);
+  await renderRolloutConnectors();
   if (state.rulesEnabled) {
     await loadRules(); // People's "Assigned by" needs rule labels
     renderEmployees();
@@ -915,6 +1006,7 @@ async function start() {
   state.sso = !!health.sso_enabled;
   state.tokenAccepted = health.admin_token_accepted !== false;
   state.rulesEnabled = !!health.admin_token_configured || state.sso;
+  state.outlookAddin = health.outlook_addin || "off";
   if (!health.admin_required) {
     setSessionUnlocked(true);
     return loadAll();

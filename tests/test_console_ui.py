@@ -354,6 +354,11 @@ def test_console_ux_critique_structure():
     assert 'placeholder="Book a demo"' in html
     assert "Copy instructions" in html
     assert 'id="assignDepartment"' in html
+    assert "Centralized IT rollout (no end-user action)" in html
+    assert "Manual fallback (export-only / no connector)" in html
+    assert 'id="downloadManifest"' in html and "renderRolloutConnectors" in app
+    assert "licensed users" in html.lower() or "licensed user" in html.lower()
+    assert "seats" not in html.lower()
 
 
 def test_template_draft_preview_uses_sample_person(env, world):
