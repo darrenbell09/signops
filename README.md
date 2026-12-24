@@ -30,21 +30,31 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Quick start
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer (or Docker / the native shell fallback). **Recommended:** run the setup wizard first — it writes a private `.env`, generates a strong admin token, and prints the exact start commands.
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Required: there is no unauthenticated local mode. Management routes fail closed (HTTP 503)
-# until SIGNOPS_ADMIN_TOKEN (at least 24 characters) or IT sign-in is configured.
-export SIGNOPS_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+# Any one of these (same wizard; shell wrappers fall back to Docker or a native .env if Python is missing):
+python scripts/setup.py            # or: python scripts/setup.py --defaults
+./scripts/setup.sh                 # Linux / macOS
+.\scripts\setup.ps1                # Windows PowerShell
 
 uvicorn app.main:app --host 127.0.0.1 --port 8742
 ```
 
-Open [http://127.0.0.1:8742](http://127.0.0.1:8742) and enter the token when the console asks for it. Keep SignOps bound to `127.0.0.1`, or put it behind an IT-only TLS reverse proxy. More detail, including Windows and production: [docs/setup.md](docs/setup.md).
+Open [http://127.0.0.1:8742](http://127.0.0.1:8742) and enter the admin token the wizard printed (save it in a password manager). Keep SignOps bound to `127.0.0.1`, or put it behind an IT-only TLS reverse proxy. Production HTTPS, PostgreSQL, and `--print-env` for managed hosts: [docs/setup.md](docs/setup.md).
+
+### Manual `.env` (optional)
+
+There is no unauthenticated local mode. Management routes fail closed (HTTP 503) until `SIGNOPS_ADMIN_TOKEN` (at least 24 characters) or IT sign-in is configured. If you prefer not to use the wizard:
+
+```bash
+export SIGNOPS_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+# or put SIGNOPS_ADMIN_TOKEN=… in a git-ignored .env (see .env.example)
+```
 
 - **Dependencies** are pinned in `requirements.txt` (production) and `requirements-dev.txt` (adds test-only packages). The hashed locks `requirements.lock` and `requirements-dev.lock` cover Linux, Windows and macOS on Apple Silicon (arm64), on CPython 3.11 to 3.13. Install with hash checking: `pip install --require-hashes -r requirements.lock`. Intel Macs aren't covered by the hashed locks (cryptography 50.0.2 publishes no Intel macOS wheel). Linux is the recommended platform for self-hosting.
 - **Admin access:** every management API route requires `SIGNOPS_ADMIN_TOKEN` or IT sign-in (`SSO_PROVIDERS`). API docs stay off unless `ENABLE_API_DOCS=true`, and even then they need a valid admin.
