@@ -22,7 +22,7 @@ MODULES = ("app.js", "common.js", "rules.js", "audit.js")
 # ---- static assets ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", MODULES + ("styles.css", "index.html"))
+@pytest.mark.parametrize("name", MODULES + ("styles.css", "index.html", "logo.svg"))
 def test_console_assets_are_served(client, name):
     r = client.get(f"/static/{name}")
     assert r.status_code == 200
@@ -108,7 +108,7 @@ def test_stored_html_previews_use_sandbox_exactly_empty():
     app = _code("app.js")
     assert "sandboxFrame(n.body_html" in app  # legal history
     assert "sandboxFrame(data.preview_html" in app  # signature preview (server-provided)
-    assert "sandboxFrame(html" in _code("rules.js")  # template preview
+    assert "sandboxFrame(html" in _code("rules.js")  # template preview (preview_html || html)
 
 
 def test_signature_preview_keeps_absolute_urls_for_copy_and_source():
@@ -324,10 +324,67 @@ def test_register_url_form_sends_a_picked_image_type():
     form = form[:form.index("</form>")]
     assert re.findall(r'<option value="([^"]+)"', form) == list(ALLOWED)
     assert 'name="content_type"' in form
+    assert "Set as company logo" in form
     app_js = (STATIC / "app.js").read_text()
     submit = app_js[app_js.index('$("#assetUrlForm").addEventListener("submit"'):]
     assert "content_type: form.content_type.value" in submit[:submit.index("});")]
     assert "dataset.chosen" in app_js
+
+
+def test_console_ux_critique_structure():
+    """Pins the critique UX: session pill, grouped nav, sample preview, color hex, assets sections."""
+    html = (STATIC / "index.html").read_text()
+    css = (STATIC / "styles.css").read_text()
+    app = (STATIC / "app.js").read_text()
+    assert 'id="sessionPill"' in html and 'id="lockBtn"' in html
+    assert "Admin session: unlocked" in app and 'setStatus("Unlocked."' not in app
+    assert 'data-tab="assets"' in html.split('data-tab="org"', 1)[1].split("Signatures", 1)[0]
+    assert "Setup" in html and "Signatures" in html and "Deliver" in html
+    assert 'id="primaryColorHex"' in html and 'id="accentColorHex"' in html
+    assert "font-weight: 400" in css and "accent-color: var(--forest)" in css
+    assert "min-height: 100vh" in css
+    assert "animation: fade" not in css  # tab switches must not wash out mid-fade
+    assert "flex-wrap: nowrap" in css  # desktop nav keeps Setup/Signatures/Deliver on one row
+    assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
+    assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
+    assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
+    assert 'id="peopleEmptyPanel"' in html and "<h1>People</h1>" in html
+    assert "Set as company logo" in html and html.count("Set as company logo") >= 2
+    assert 'id="uploadedAssetsTitle"' in html
+    assert 'placeholder="Book a demo"' in html
+    assert "Copy instructions" in html
+    assert 'id="assignDepartment"' in html
+    assert "Centralized IT rollout (no end-user action)" in html
+    assert "Manual fallback (export-only / no connector)" in html
+    assert 'id="downloadManifest"' in html and "renderRolloutConnectors" in app
+    assert "licensed users" in html.lower() or "licensed user" in html.lower()
+    assert "seats" not in html.lower()
+    assert "SIGNOPS_ADMIN_TOKEN" in html and "docs/setup.md" in html
+    assert "not an Entra ID or Google app registration client secret" in html
+    assert 'rel="icon" type="image/svg+xml" href="/static/logo.svg"' in html
+    assert 'src="/static/logo.svg"' in html
+    assert (STATIC / "logo.svg").is_file()
+    assert "#0B3D2E" in (STATIC / "logo.svg").read_text()
+    # Do not assert README.md: CI removes docs/README before pytest so docs-only PRs can skip.
+
+
+def test_template_draft_preview_uses_sample_person(env, world):
+    r = env.post(
+        "/api/templates/preview",
+        json={
+            "name": "Draft",
+            "show_logo": True,
+            "cta_label": "Book a demo",
+            "cta_url": "https://example.com/demo",
+            "include_legal": True,
+        },
+        headers=AUTH,
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert "Alex" in data["html"] and data["preview_html"]
+    assert "Book a demo" in data["html"]
+    assert data["employee_id"] == 0
 
 
 def _server_rule_body_literal() -> str:

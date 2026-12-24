@@ -98,19 +98,24 @@ export function renderShell() {
   const catLabel = el("label", "Filter");
   const cat = el("select", "", "", { name: "category" });
   for (const [v, t] of CATEGORIES) cat.append(option(v, t, v === A.category));
-  cat.addEventListener("change", () => {
-    A.category = cat.value;
-    loadAudit();
-  });
   catLabel.append(cat);
-  const planLabel = el("label", "Plan #");
-  const plan = el("input", "", "", { name: "plan_id", inputmode: "numeric", size: "6", autocomplete: "off" });
-  plan.value = A.planId;
-  plan.addEventListener("input", debounce(() => {
-    A.planId = plan.value.replace(/\D/g, "");
-    loadAudit();
-  }, 300));
-  planLabel.append(plan);
+  // Plan # is only useful once a rules plan exists (opened from Assignment rules, or rules filter).
+  const showPlan = !!A.planId || A.category === "rules";
+  let planLabel = null;
+  if (showPlan) {
+    planLabel = el("label", "Rules plan #");
+    planLabel.title = "Filter to one Assignment rules preview/apply plan. Leave blank for all rule events.";
+    const plan = el("input", "", "", {
+      name: "plan_id", inputmode: "numeric", size: "6", autocomplete: "off",
+      placeholder: "optional", title: "Assignment rules plan id",
+    });
+    plan.value = A.planId;
+    plan.addEventListener("input", debounce(() => {
+      A.planId = plan.value.replace(/\D/g, "");
+      loadAudit();
+    }, 300));
+    planLabel.append(plan);
+  }
   const qLabel = el("label", "Search");
   const q = el("input", "", "", { name: "q", type: "search", placeholder: "Search email or detail…" });
   q.value = A.q;
@@ -119,13 +124,26 @@ export function renderShell() {
     loadAudit();
   }, 300));
   qLabel.append(q);
-  form.append(catLabel, planLabel, qLabel, button("Export CSV", "btn ghost", async () => {
+  const exportBtn = button("Export CSV", "btn ghost", async () => {
     try {
       await download(`/api/audit.csv?${params()}`, "signops-audit.csv");
     } catch (err) {
       setStatus(`Couldn't export: ${err.message}.`, "err");
     }
-  }));
+  });
+  cat.addEventListener("change", () => {
+    A.category = cat.value;
+    const needPlan = !!A.planId || A.category === "rules";
+    if (needPlan !== showPlan) {
+      renderShell();
+      loadAudit();
+      return;
+    }
+    loadAudit();
+  });
+  form.append(catLabel);
+  if (planLabel) form.append(planLabel);
+  form.append(qLabel, exportBtn);
   root.append(form);
   root.append(el("div", "", "", { id: "auditTable" }));
 }

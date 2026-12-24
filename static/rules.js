@@ -5,7 +5,7 @@ import {
 } from "./common.js";
 
 export const PUSH_LINE =
-  "Applying rules changes the template stored for each user. Mailboxes don't change until you run a push.";
+  "Applying rules changes the template stored for each licensed user. Mailboxes don't change until you export from Preview & export, pin on Rollout, or run a Gmail push.";
 const SOURCE_NAME = { google: "Google Workspace", m365: "Microsoft 365", csv: "CSV" };
 const DELETED_IN = { google: " (deleted in Google)", m365: " (deleted in Microsoft 365)" };
 const MISSING_TIP =
@@ -336,7 +336,7 @@ function renderGroupSection() {
   const sec = el("section", "", "", { "aria-labelledby": "groupRulesTitle" });
   const head = el("div", "", "section-head");
   head.append(el("h2", "Group rules", "", { id: "groupRulesTitle" }));
-  const add = button("+ Add group rule", "btn", (e) => openRuleDialog("new-group", {}, e.currentTarget),
+  const add = button("+ Add group rule", "btn ghost", (e) => openRuleDialog("new-group", {}, e.currentTarget),
     { "data-focus": "add-group" });
   if (!S.groups.some((g) => g.kind === "group")) {
     add.disabled = true;
@@ -345,12 +345,20 @@ function renderGroupSection() {
   head.append(add);
   sec.append(head);
   sec.append(el("p", "Highest priority wins when a user is in more than one group.", "meta"));
+  const rules = S.draft.groupRules;
+  if (!S.groups.length && !rules.length) {
+    const empty = el("div", "", "empty-panel");
+    empty.append(el("p", "No group rules yet. Everyone gets the org default unless they have an override.", "empty"));
+    empty.append(el("p", "Run a directory sync to list groups and OUs, then add a rule.", "meta"));
+    empty.append(el("a", "Directory sync", "btn", { href: "/directory" }));
+    sec.append(empty);
+    return sec;
+  }
   if (!S.groups.length) {
     const p = el("p", "No groups yet. Run a directory sync to list groups and OUs. ", "empty");
-    p.append(el("a", "Directory sync", "btn ghost", { href: "/directory" }));
+    p.append(el("a", "Directory sync", "btn", { href: "/directory" }));
     sec.append(p);
   }
-  const rules = S.draft.groupRules;
   if (!rules.length) {
     sec.append(el("p", "No group rules. Everyone gets the org default unless they have an override.", "empty"));
     return sec;
@@ -980,7 +988,8 @@ async function fillPreview(card, tid) {
   try {
     let html = previewCache.get(tid);
     if (!html) {
-      html = (await api(`/api/templates/${tid}/preview`)).html;
+      const data = await api(`/api/templates/${tid}/preview`);
+      html = data.preview_html || data.html;
       previewCache.set(tid, html);
     }
     // Server-rendered template for a fixed sample person, in a sandbox: no scripts, no same-origin.
@@ -1449,7 +1458,7 @@ function renderApplied(root) {
   let text = `Plan #${plan.id} applied ${fmtTime(plan.applied_at)}. ${plural(plan.changes, "licensed user")} now ${plan.changes === 1 ? "has" : "have"} a new stored template.`;
   if (plan.reassignments) text += ` ${plural(plan.reassignments, "licensed user")} kept their template with a new recorded reason.`;
   root.append(el("p", text, "lede"));
-  root.append(el("p", "Mailboxes don't change until you run a push.", "push-line"));
+  root.append(el("p", "Mailboxes don't change until you export from Preview & export, pin on Rollout, or run a Gmail push.", "push-line"));
   const bySource = R.applied.breakdown_by_source || [];
   const google = bySource.find((x) => x.source === "google")?.count || 0;
   const m365 = bySource.find((x) => x.source === "m365")?.count || 0;
@@ -1619,9 +1628,9 @@ export async function openExplain(employeeId, opener) {
     } else if (plan.changes === 0) {
       text = `Template stays ${item.to_template_name}; assigned-by changes from ${sourceLabel(item.from_source)} to ${clear ? cap(item.reason) : "override"}.`;
     } else if (clear) {
-      text = `1 licensed user changes: ${item.name || item.email}, ${item.from_template_name} (override) → ${item.to_template_name} (${cap(item.reason)}). Mailbox unchanged until a push.`;
+      text = `1 licensed user changes: ${item.name || item.email}, ${item.from_template_name} (override) → ${item.to_template_name} (${cap(item.reason)}). Mailbox unchanged until Preview & export, Rollout, or a Gmail push.`;
     } else {
-      text = `1 licensed user changes: ${item.name || item.email}, ${item.from_template_name} → ${item.to_template_name} (override). Stored now; mailbox unchanged until a push. Open rule previews will need to be run again.`;
+      text = `1 licensed user changes: ${item.name || item.email}, ${item.from_template_name} → ${item.to_template_name} (override). Stored now; mailbox unchanged until Preview & export, Rollout, or a Gmail push. Open rule previews will need to be run again.`;
     }
     box.append(el("p", text, "", { style: "margin:0 0 8px" }));
     const actions = el("div", "", "actions");

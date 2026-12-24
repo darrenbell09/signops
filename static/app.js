@@ -1,8 +1,11 @@
 import {
-  $, $$, api, button, el, jsonBody, num, onAuthLost, option, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
+  $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
 } from "./common.js";
 import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesAvailable, showRules } from "./rules.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
+
+const SAMPLE_VALUE = "__sample__";
+const HEX = /^#[0-9A-Fa-f]{6}$/;
 
 let state = {
   org: null,
@@ -11,10 +14,15 @@ let state = {
   legal: [],
   assets: [],
   lastHtml: "",
+  lastPlain: "",
   rulesEnabled: false, // 2c routes need SIGNOPS_ADMIN_TOKEN configured on the server
   peoplePage: 1,
+  sessionUnlocked: false,
+  previewIsSample: false,
+  outlookAddin: "off",
 };
 let auditReady = false;
+let templatePreviewTimer = null;
 
 function activateTab(name, { load = true } = {}) {
   $$(".tab").forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === name));
@@ -28,6 +36,12 @@ function activateTab(name, { load = true } = {}) {
     }
     loadAudit();
   }
+  if (name === "template") refreshTemplatePreview();
+  if (name === "preview") {
+    updatePreviewActions();
+    if ($("#previewEmployee").value) refreshPreview();
+  }
+  if (name === "rollout" && state.org) renderRolloutConnectors();
 }
 
 $$(".tab").forEach((btn) => {
@@ -75,6 +89,7 @@ onAuthLost(() => {
   if (!state.adminRequired) return;
   setToken("");
   setCsrf("");
+  setSessionUnlocked(false);
   if (state.sso) {
     $("#whoami").hidden = true;
     $("#signinBox").hidden = false;
@@ -86,14 +101,100 @@ onAuthLost(() => {
   setStatus("Admin token required. Unlock to manage assignment rules.", "err");
 });
 
+function setSessionUnlocked(unlocked) {
+  state.sessionUnlocked = !!unlocked;
+  const pill = $("#sessionPill");
+  const lockBtn = $("#lockBtn");
+  if (!state.adminRequired) {
+    pill.hidden = true;
+    lockBtn.hidden = true;
+    return;
+  }
+  pill.hidden = false;
+  pill.textContent = unlocked ? "Admin session: unlocked" : "Admin session: locked";
+  pill.classList.toggle("is-locked", !unlocked);
+  lockBtn.hidden = !unlocked;
+}
+
+$("#lockBtn").addEventListener("click", () => {
+  setToken("");
+  setCsrf("");
+  setSessionUnlocked(false);
+  $("#authForm").hidden = false;
+  setStatus("Admin session locked. Enter the token again to continue.", "ok");
+});
+
+function normalizeHex(value) {
+  const v = String(value || "").trim();
+  if (HEX.test(v)) return v.toUpperCase();
+  if (/^[0-9A-Fa-f]{6}$/.test(v)) return `#${v.toUpperCase()}`;
+  return "";
+}
+
+function wireColorField(swatchSel, hexSel) {
+  const swatch = $(swatchSel);
+  const hex = $(hexSel);
+  const syncHex = () => {
+    hex.value = String(swatch.value || "").toUpperCase();
+  };
+  const syncSwatch = () => {
+    const n = normalizeHex(hex.value);
+    if (n) {
+      swatch.value = n;
+      hex.value = n;
+    }
+  };
+  swatch.addEventListener("input", syncHex);
+  hex.addEventListener("change", syncSwatch);
+  hex.addEventListener("blur", syncSwatch);
+  syncHex();
+}
+
+wireColorField("#primaryColorSwatch", "#primaryColorHex");
+wireColorField("#accentColorSwatch", "#accentColorHex");
+
+$$("#fontPresets .chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    $("#fontStackInput").value = chip.dataset.font;
+    $$("#fontPresets .chip").forEach((c) => c.classList.toggle("active", c === chip));
+  });
+});
+
 function fillOrgForm(org) {
   const form = $("#orgForm");
   form.name.value = org.name || "";
   form.website_url.value = org.website_url || "";
   form.primary_color.value = org.primary_color || "#0B3D2E";
   form.accent_color.value = org.accent_color || "#C45C26";
+  $("#primaryColorHex").value = String(form.primary_color.value).toUpperCase();
+  $("#accentColorHex").value = String(form.accent_color.value).toUpperCase();
   form.font_stack.value = org.font_stack || "Arial, Helvetica, sans-serif";
+  $$("#fontPresets .chip").forEach((c) => c.classList.toggle("active", c.dataset.font === form.font_stack.value));
 }
+
+// ---- custom file pickers ----------------------------------------------------------------
+
+function wireFilePicker(picker) {
+  const inputId = picker.dataset.for;
+  const input = inputId ? document.getElementById(inputId) : picker.querySelector('input[type="file"]');
+  const nameEl = picker.querySelector("[data-name]");
+  const pickBtn = picker.querySelector("[data-pick]");
+  if (!input || !nameEl || !pickBtn) return;
+  const sync = () => {
+    const file = input.files && input.files[0];
+    nameEl.textContent = file ? file.name : "No file chosen";
+    picker.classList.toggle("has-file", !!file);
+    const form = input.closest("form");
+    if (!form) return;
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = !file;
+  };
+  pickBtn.addEventListener("click", () => input.click());
+  input.addEventListener("change", sync);
+  sync();
+}
+
+$$(".file-picker").forEach(wireFilePicker);
 
 // ---- template editor: default is an explicit choice ----------------------------------------
 
@@ -120,6 +221,7 @@ function fillTemplateForm(tpl) {
   form.locked.checked = isNew ? true : tpl.locked !== false;
   setDefaultControls(tpl);
   if (!isNew) renderTemplatePicker(tpl.id);
+  scheduleTemplatePreview();
 }
 
 // Only the "org default" checkbox and its help text. Used on its own after an applied plan moves
@@ -130,9 +232,58 @@ function setDefaultControls(tpl, { keepChoice = false } = {}) {
   const wasLocked = form.is_default.disabled;
   form.is_default.checked = isDefault || (keepChoice && !wasLocked && form.is_default.checked);
   form.is_default.disabled = isDefault; // un-defaulting happens by making another template the default
-  $("#defaultHelp").textContent = isDefault
-    ? "This is the org default: the template for everyone no rule or override matches. To change it with a reviewed preview, use Assignment rules › Org default › Change."
-    : "The org default is the template for everyone no rule or override matches. Making this template the default changes nobody's stored template: people on the old default show as pending drift on Assignment rules until you review and apply.";
+  const help = $("#defaultHelp");
+  help.replaceChildren();
+  if (isDefault) {
+    help.append(document.createTextNode(
+      "This is the org default: the template for everyone no rule or override matches. To change it with a reviewed preview, use "
+    ));
+    const link = button("Assignment rules › Org default › Change", "link", () => activateTab("rules"));
+    help.append(link);
+    help.append(document.createTextNode("."));
+  } else {
+    help.textContent = "The org default is the template for everyone no rule or override matches. Making this template the default changes nobody's stored template: people on the old default show as pending drift on Assignment rules until you review and apply.";
+  }
+}
+
+function templateDraftBody() {
+  const form = $("#templateForm");
+  const editing = state.templates.find((t) => t.id === Number(form.id.value)) || null;
+  return {
+    name: form.name.value || "Draft",
+    show_photo: form.show_photo.checked,
+    show_logo: form.show_logo.checked,
+    cta_label: form.cta_label.value,
+    cta_url: form.cta_url.value,
+    social_website: form.social_website.checked,
+    social_linkedin: form.social_linkedin.checked,
+    social_x: form.social_x.checked,
+    locked: form.locked.checked,
+    legal_notice_id: editing?.legal_notice_id ?? null,
+    include_legal: true,
+  };
+}
+
+async function refreshTemplatePreview() {
+  const card = $("#templatePreviewCard");
+  const meta = $("#templatePreviewMeta");
+  if (!card || !state.org) return;
+  meta.textContent = "Sample employee · Alex Sample";
+  card.replaceChildren(el("p", "Loading preview…", "meta"));
+  try {
+    // Live form draft always uses the fixed sample person so toggles update before save.
+    const data = await api("/api/templates/preview", jsonBody("POST", templateDraftBody()));
+    card.replaceChildren(sandboxFrame(data.preview_html || data.html, "Template live preview", "sandbox-frame"));
+  } catch (err) {
+    card.replaceChildren(el("p", `Preview unavailable: ${err.message}`, "meta err-text"));
+  }
+}
+
+function scheduleTemplatePreview() {
+  clearTimeout(templatePreviewTimer);
+  templatePreviewTimer = setTimeout(() => {
+    if ($("#panel-template").classList.contains("active")) refreshTemplatePreview();
+  }, 280);
 }
 
 $("#templatePicker").addEventListener("change", (e) => {
@@ -143,6 +294,8 @@ $("#newTemplate").addEventListener("click", () => {
   fillTemplateForm(null);
   $("#templateForm").name.focus();
 });
+$("#templateForm").addEventListener("input", scheduleTemplatePreview);
+$("#templateForm").addEventListener("change", scheduleTemplatePreview);
 
 $("#templateForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -174,6 +327,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
       ? "Template saved and set as the org default. Nobody's stored template changed; review pending drift on Assignment rules."
       : "Template saved. Layout remains IT-locked.", "ok");
     if (state.rulesEnabled) loadRules();
+    refreshTemplatePreview();
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -191,7 +345,12 @@ function renderLegal() {
   for (const n of state.legal) {
     const card = el("article", "", "card");
     card.append(el("strong", `${n.title} · v${n.version}${n.is_active ? " (active)" : ""}`));
-    card.append(el("div", `Marker: ${n.dedup_marker} · external=${n.apply_external} · internal=${n.apply_internal}`, "meta"));
+    const flags = el("div", "", "flag-badges");
+    if (n.apply_external) flags.append(el("span", "External mail", "flag-badge"));
+    if (n.apply_internal) flags.append(el("span", "Internal mail", "flag-badge"));
+    if (!n.apply_external && !n.apply_internal) flags.append(el("span", "No mail targets", "flag-badge"));
+    card.append(flags);
+    card.append(el("div", `Marker: ${n.dedup_marker}`, "meta"));
     card.append(sandboxFrame(n.body_html, `Legal notice v${n.version} preview`, "sandbox-frame legal-frame"));
     root.append(card);
   }
@@ -252,15 +411,49 @@ function filteredPeople() {
   });
 }
 
+function fillPreviewEmployeeSelect(keepValue) {
+  const select = $("#previewEmployee");
+  const keep = keepValue === undefined ? select.value : keepValue;
+  select.replaceChildren(option(SAMPLE_VALUE, "Sample employee (Alex Sample)"));
+  if (state.employees.length) {
+    select.append(option("", "Select an employee…"));
+    for (const emp of state.employees) {
+      select.append(option(emp.id, `${fullName(emp)} <${emp.email}>`));
+    }
+  }
+  const values = new Set([...select.options].map((o) => o.value));
+  select.value = values.has(String(keep)) ? String(keep) : SAMPLE_VALUE;
+  updatePreviewActions();
+}
+
+function updatePreviewActions() {
+  const value = $("#previewEmployee").value;
+  const isSample = value === SAMPLE_VALUE;
+  const hasEmployee = value && value !== SAMPLE_VALUE;
+  state.previewIsSample = isSample;
+  $("#copyHtml").disabled = !(isSample || hasEmployee);
+  $("#copyHtml").textContent = isSample ? "Copy sample HTML" : "Copy HTML";
+  $("#bulkExport").disabled = state.employees.length === 0;
+  $("#refreshPreview").disabled = !(isSample || hasEmployee);
+}
+
 function renderEmployees() {
   const tbody = $("#employeeTable tbody");
   const empty = $("#peopleEmpty");
-  const select = $("#previewEmployee");
-  const keepPreview = select.value;
-  select.replaceChildren();
-  for (const emp of state.employees) {
-    select.append(option(emp.id, `${fullName(emp)} <${emp.email}>`, String(emp.id) === keepPreview));
+  const emptyPanel = $("#peopleEmptyPanel");
+  const loaded = $("#peopleLoaded");
+  const hasPeople = state.employees.length > 0;
+  emptyPanel.hidden = hasPeople;
+  loaded.hidden = !hasPeople;
+  fillPreviewEmployeeSelect($("#previewEmployee").value);
+
+  if (!hasPeople) {
+    tbody.replaceChildren();
+    $("#peoplePager").replaceChildren();
+    $("#peopleCount").textContent = "";
+    return;
   }
+
   const rows = filteredPeople();
   const pages = Math.max(1, Math.ceil(rows.length / PEOPLE_PAGE));
   state.peoplePage = Math.min(state.peoplePage, pages);
@@ -278,22 +471,17 @@ function renderEmployees() {
       }));
     }
     actions.append(button("Preview", "btn ghost small", () => {
-      select.value = String(emp.id);
+      $("#previewEmployee").value = String(emp.id);
+      updatePreviewActions();
       activateTab("preview");
       refreshPreview();
     }, { "aria-label": `Preview signature for ${emp.email}` }));
     tr.append(actions);
     tbody.append(tr);
   }
-  if (!state.employees.length) {
-    empty.textContent = "No employees yet. Import a CSV to populate the roster.";
-    empty.hidden = false;
-  } else {
-    empty.textContent = "No people match these filters.";
-    empty.hidden = rows.length > 0;
-  }
-  $("#peopleCount").textContent = state.employees.length
-    ? `${num(rows.length)} of ${num(state.employees.length)} people` : "";
+  empty.textContent = "No people match these filters.";
+  empty.hidden = rows.length > 0;
+  $("#peopleCount").textContent = `${num(rows.length)} of ${num(state.employees.length)} people`;
   const pager = $("#peoplePager");
   pager.replaceChildren();
   if (pages > 1) {
@@ -330,17 +518,156 @@ function renderAssets() {
 
 function renderRollout() {
   const depts = [...new Set(state.employees.map((e) => e.department).filter(Boolean))].sort();
-  $("#deptList").replaceChildren(...depts.map((d) => option(d, "")));
+  const deptSelect = $("#assignDepartment");
+  const keep = deptSelect.value;
+  deptSelect.replaceChildren(option("", "Select a department…"));
+  for (const d of depts) {
+    const count = state.employees.filter((e) => e.department === d && e.active !== false).length;
+    deptSelect.append(option(d, `${d} (${count})`, d === keep));
+  }
+  updateDeptMatchCount();
   const select = $("#assignTemplate");
   select.replaceChildren(...state.templates.map((t) => option(t.id, t.name, t.is_default)));
 }
 
+function setStatusBadge(elNode, label, kind = "") {
+  if (!elNode) return;
+  elNode.textContent = label;
+  elNode.className = `badge status-badge${kind ? ` ${kind}` : ""}`;
+}
+
+async function renderRolloutConnectors() {
+  const outlookStatus = $("#rolloutOutlookStatus");
+  const outlookHint = $("#rolloutOutlookHint");
+  const manifestBtn = $("#downloadManifest");
+  const addin = state.outlookAddin || "off";
+  if (addin === "on") {
+    setStatusBadge(outlookStatus, "Enabled", "ok");
+    outlookHint.textContent = "Manifest ready. Deploy once in Microsoft 365 admin center → Settings → Integrated apps.";
+    manifestBtn.disabled = false;
+  } else if (addin === "misconfigured") {
+    setStatusBadge(outlookStatus, "Misconfigured", "err");
+    outlookHint.textContent = "OUTLOOK_ADDIN_ENABLED is on, but client ID, tenant ID, or PUBLIC_BASE_URL is incomplete.";
+    manifestBtn.disabled = true;
+  } else {
+    setStatusBadge(outlookStatus, "Disabled", "");
+    outlookHint.textContent = "Set OUTLOOK_ADDIN_ENABLED and the Entra app IDs on the server to turn this on.";
+    manifestBtn.disabled = true;
+  }
+
+  const gmailStatus = $("#rolloutGmailStatus");
+  const gmailHint = $("#rolloutGmailHint");
+  try {
+    const gmail = await api("/api/gmail/status");
+    if (gmail.configured) {
+      setStatusBadge(gmailStatus, "Configured", "ok");
+      gmailHint.textContent = `${num(gmail.eligible_users)} eligible licensed users · preview + confirm on Directory sync.`;
+    } else {
+      setStatusBadge(gmailStatus, "Not configured", "");
+      const missing = (gmail.missing || []).join(", ");
+      gmailHint.textContent = missing
+        ? `Missing: ${missing}. Configure Google push credentials, then open Gmail push.`
+        : "Configure Gmail push credentials on the server, then open Gmail push.";
+    }
+  } catch (err) {
+    setStatusBadge(gmailStatus, "Unavailable", "err");
+    gmailHint.textContent = err.status === 401 || err.status === 403
+      ? "Unlock with the admin token to check Gmail push status."
+      : `Couldn't load Gmail push status: ${err.message}`;
+  }
+
+  const ruleStatus = $("#rolloutServerRuleStatus");
+  const ruleHint = $("#rolloutServerRuleHint");
+  const ruleLink = $("#rolloutServerRuleLink");
+  try {
+    const rule = await api("/api/server-rule/status");
+    const markerOk = rule.marker?.state === "set";
+    const notice = rule.notice;
+    setStatusBadge(ruleStatus, "Available", "ok");
+    if (!notice) {
+      ruleHint.textContent = "No active legal notice yet. Publish one on Legal notice, then generate scripts.";
+    } else if (!markerOk) {
+      ruleHint.textContent = `Active notice “${notice.title}” v${notice.version}. Generate the org marker before scripts.`;
+    } else {
+      ruleHint.textContent = `Active notice “${notice.title}” v${notice.version} · marker set. Generate or update scripts on Directory sync.`;
+    }
+    ruleLink.hidden = false;
+  } catch (err) {
+    if (err.status === 404) {
+      setStatusBadge(ruleStatus, "Disabled", "");
+      ruleHint.textContent = "SERVER_RULE_ENABLED is off on this install. Turn it on to generate Exchange Online scripts.";
+      ruleLink.hidden = true;
+    } else if (err.status === 401 || err.status === 403) {
+      setStatusBadge(ruleStatus, "Unavailable", "err");
+      ruleHint.textContent = "Admin access required to check the server-side legal notice.";
+      ruleLink.hidden = false;
+    } else {
+      setStatusBadge(ruleStatus, "Unavailable", "err");
+      ruleHint.textContent = `Couldn't load server-side notice status: ${err.message}`;
+      ruleLink.hidden = false;
+    }
+  }
+}
+
+$("#downloadManifest").addEventListener("click", async () => {
+  try {
+    await download("/addin/outlook/manifest.xml", "signops-outlook-manifest.xml");
+    setStatus("Outlook add-in manifest downloaded.", "ok");
+  } catch (err) {
+    setStatus(`Couldn't download the manifest: ${err.message}`, "err");
+  }
+});
+
+function updateDeptMatchCount() {
+  const dept = $("#assignDepartment").value;
+  const meta = $("#deptMatchCount");
+  const pinBtn = $("#assignPinBtn");
+  if (pinBtn) pinBtn.disabled = !dept;
+  if (!dept) {
+    meta.textContent = state.employees.length
+      ? "Departments come from imported or synced licensed users."
+      : "Import people first to choose a department.";
+    return;
+  }
+  const n = state.employees.filter((e) => e.department === dept && e.active !== false).length;
+  meta.textContent = `${num(n)} licensed ${n === 1 ? "user" : "users"} match.`;
+}
+
+$("#assignDepartment").addEventListener("change", updateDeptMatchCount);
+updateDeptMatchCount();
+
+const PROVIDER_TITLES = {
+  directory: "Where licensed users are loaded from (CSV import, Microsoft 365, or Google Workspace).",
+  assets: "Where shared images are stored (local disk or registered HTTPS URLs).",
+  deploy: "How signatures are delivered (export package, Gmail push, or other adapters).",
+};
+
 function renderProviders(p) {
   $("#providerBadges").replaceChildren(
-    ...[`directory: ${p.directory}`, `assets: ${p.assets}`, `deploy: ${p.deploy}`].map((t) => el("span", t, "badge"))
+    ...[
+      ["directory", p.directory],
+      ["assets", p.assets],
+      ["deploy", p.deploy],
+    ].map(([key, value]) => el("span", `${key}: ${value}`, "badge", {
+      title: PROVIDER_TITLES[key] || "",
+      "aria-label": `${key} adapter: ${value}. ${PROVIDER_TITLES[key] || ""}`,
+    }))
   );
 }
 
+function showPreviewEmpty() {
+  const pane = $("#previewPane");
+  pane.replaceChildren();
+  const box = el("div", "", "preview-empty");
+  box.append(el("p", "No employee selected. Use Sample employee to preview without importing a CSV, or import people first.", "empty"));
+  box.append(button("Go to People", "btn", () => activateTab("people")));
+  pane.append(box);
+  $("#htmlSource").textContent = "";
+  $("#plainSource").textContent = "";
+  state.lastHtml = "";
+  state.lastPlain = "";
+  updatePreviewActions();
+}
 
 async function loadAll() {
   const [org, templates, employees, legal, assets, providers] = await Promise.all([
@@ -360,15 +687,14 @@ async function loadAll() {
   renderAssets();
   renderRollout();
   renderProviders(providers);
+  await renderRolloutConnectors();
   if (state.rulesEnabled) {
     await loadRules(); // People's "Assigned by" needs rule labels
     renderEmployees();
   }
-  if (employees.length) {
-    await refreshPreview();
-  } else {
-    $("#previewPane").replaceChildren(el("p", "Import employees to preview signatures.", "empty"));
-  }
+  fillPreviewEmployeeSelect(employees.length ? String(employees[0].id) : SAMPLE_VALUE);
+  await refreshPreview();
+  refreshTemplatePreview();
 }
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));
@@ -376,16 +702,25 @@ const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, bod
 $("#orgForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
+  const primary = normalizeHex($("#primaryColorHex").value) || form.primary_color.value;
+  const accent = normalizeHex($("#accentColorHex").value) || form.accent_color.value;
+  if (!HEX.test(primary) || !HEX.test(accent)) {
+    setStatus("Colors must be hex values like #1E3A2F.", "err");
+    return;
+  }
+  form.primary_color.value = primary;
+  form.accent_color.value = accent;
   try {
     state.org = await jsonPost("/api/org", {
       name: form.name.value,
       website_url: form.website_url.value,
-      primary_color: form.primary_color.value,
-      accent_color: form.accent_color.value,
+      primary_color: primary,
+      accent_color: accent,
       font_stack: form.font_stack.value,
     }, "PATCH");
     clearPreviewCache();
     setStatus("Brand kit saved.", "ok");
+    refreshTemplatePreview();
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -407,28 +742,44 @@ $("#legalForm").addEventListener("submit", async (e) => {
     clearPreviewCache();
     renderLegal();
     setStatus("Legal notice published. Templates updated to active version.", "ok");
+    refreshTemplatePreview();
   } catch (err) {
     setStatus(err.message, "err");
   }
 });
 
-$("#csvForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const file = e.currentTarget.file.files[0];
+async function importCsv(file) {
   if (!file) return;
   const fd = new FormData();
   fd.append("file", file);
+  const result = await api("/api/employees/import", { method: "POST", body: fd });
+  state.employees = await api("/api/employees");
+  renderEmployees();
+  renderRollout();
+  setStatus(
+    `Imported via ${result.provider}: ${result.created} created, ${result.updated} updated` +
+      (result.conflicts ? `, ${result.conflicts} skipped (managed by directory sync).` : "."),
+    "ok"
+  );
+  fillPreviewEmployeeSelect(state.employees[0] ? String(state.employees[0].id) : SAMPLE_VALUE);
+  if (state.employees.length) await refreshPreview();
+}
+
+$("#csvForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = $("#csvFile").files[0];
   try {
-    const result = await api("/api/employees/import", { method: "POST", body: fd });
-    state.employees = await api("/api/employees");
-    renderEmployees();
-    renderRollout();
-    setStatus(
-      `Imported via ${result.provider}: ${result.created} created, ${result.updated} updated` +
-        (result.conflicts ? `, ${result.conflicts} skipped (managed by directory sync).` : "."),
-      "ok"
-    );
-    if (state.employees.length) await refreshPreview();
+    await importCsv(file);
+  } catch (err) {
+    setStatus(err.message, "err");
+  }
+});
+
+$("#csvFormEmpty").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = $("#csvFileEmpty").files[0];
+  try {
+    await importCsv(file);
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -448,6 +799,9 @@ $("#assetForm").addEventListener("submit", async (e) => {
     clearPreviewCache();
     renderAssets();
     setStatus("Asset stored through AssetProvider (local). Email-safe URL ready.", "ok");
+    form.reset();
+    wireFilePicker(form.querySelector(".file-picker"));
+    refreshTemplatePreview();
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -497,6 +851,7 @@ $("#assetUrlForm").addEventListener("submit", async (e) => {
     clearPreviewCache();
     renderAssets();
     setStatus("URL asset registered (provider=url). Use guest/public HTTPS only.", "ok");
+    refreshTemplatePreview();
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -524,16 +879,47 @@ $("#assignForm").addEventListener("submit", async (e) => {
   }
 });
 
+$$(".copy-guide").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const card = btn.closest(".card");
+    const text = card?.querySelector(".guide-text")?.textContent?.trim() || "";
+    const title = card?.querySelector("strong")?.textContent?.trim() || "Install guide";
+    try {
+      await navigator.clipboard.writeText(`${title}\n${text}`);
+      setStatus(`${title} instructions copied.`, "ok");
+    } catch (err) {
+      setStatus(`Couldn't copy: ${err.message}`, "err");
+    }
+  });
+});
+
 async function refreshPreview() {
   const id = $("#previewEmployee").value;
-  if (!id) return;
+  if (!id) {
+    showPreviewEmpty();
+    return;
+  }
   const includeLegal = $("#includeLegal").checked;
   try {
-    const data = await api(`/api/employees/${id}/signature?include_legal=${includeLegal}`);
+    let data;
+    if (id === SAMPLE_VALUE) {
+      const tpl = defaultTemplate() || state.templates[0];
+      if (!tpl) {
+        setStatus("Create a template before previewing the sample employee.", "err");
+        return;
+      }
+      data = await api(`/api/templates/${tpl.id}/preview?include_legal=${includeLegal}`);
+    } else {
+      data = await api(`/api/employees/${id}/signature?include_legal=${includeLegal}`);
+    }
     state.lastHtml = data.html; // Absolute URLs for Copy HTML button
+    state.lastPlain = data.plain_text || "";
+    state.previewIsSample = id === SAMPLE_VALUE;
     // Use server-provided preview_html (rewritten, scoped to PUBLIC_BASE_URL) for iframe
-    $("#previewPane").replaceChildren(sandboxFrame(data.preview_html, "Signature preview", "sandbox-frame signature-frame"));
+    $("#previewPane").replaceChildren(sandboxFrame(data.preview_html || data.html, "Signature preview", "sandbox-frame signature-frame"));
     $("#htmlSource").textContent = data.html; // Show original absolute URLs in source view
+    $("#plainSource").textContent = data.plain_text || "";
+    updatePreviewActions();
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -541,7 +927,10 @@ async function refreshPreview() {
 
 $("#refreshPreview").addEventListener("click", refreshPreview);
 $("#includeLegal").addEventListener("change", refreshPreview);
-$("#previewEmployee").addEventListener("change", refreshPreview);
+$("#previewEmployee").addEventListener("change", () => {
+  updatePreviewActions();
+  refreshPreview();
+});
 
 $("#copyHtml").addEventListener("click", async () => {
   if (!state.lastHtml) {
@@ -549,10 +938,14 @@ $("#copyHtml").addEventListener("click", async () => {
     return;
   }
   await navigator.clipboard.writeText(state.lastHtml);
-  setStatus("Signature HTML copied.", "ok");
+  setStatus(state.previewIsSample ? "Sample signature HTML copied." : "Signature HTML copied.", "ok");
 });
 
 $("#bulkExport").addEventListener("click", async () => {
+  if (!state.employees.length) {
+    setStatus("Import licensed users before bulk export.", "err");
+    return;
+  }
   try {
     const data = await api("/api/export/all");
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -581,6 +974,7 @@ async function startSignIn() {
     setCsrf(me.csrf_token);
     $("#whoamiName").textContent = `${me.email} · ${me.role === "admin" ? "Admin" : "Read-only"}`;
     $("#whoami").hidden = false;
+    setSessionUnlocked(true);
     await loadAll();
     if (me.role !== "admin") setStatus("You have read-only access. Ask an IT admin if you need to make changes.");
     return true;
@@ -592,6 +986,7 @@ async function startSignIn() {
     buttons.append(link, " ");
   }
   $("#signinBox").hidden = false;
+  setSessionUnlocked(false);
   return false;
 }
 
@@ -611,7 +1006,12 @@ async function start() {
   state.sso = !!health.sso_enabled;
   state.tokenAccepted = health.admin_token_accepted !== false;
   state.rulesEnabled = !!health.admin_token_configured || state.sso;
-  if (!health.admin_required) return loadAll();
+  state.outlookAddin = health.outlook_addin || "off";
+  if (!health.admin_required) {
+    setSessionUnlocked(true);
+    return loadAll();
+  }
+  setSessionUnlocked(false);
   if (state.sso) {
     if (await startSignIn()) return;
     if (!state.tokenAccepted || !health.admin_token_configured) return;
@@ -628,11 +1028,13 @@ async function start() {
     try {
       await loadAll();
       form.hidden = true;
-      setStatus("Unlocked.", "ok");
+      setSessionUnlocked(true);
+      setStatus(""); // session state lives in the header pill; reserve banners for real feedback
       const active = $(".tab.active")?.dataset.tab;
       if (active === "audit") loadAudit();
     } catch (err) {
       setToken("");
+      setSessionUnlocked(false);
       form.hidden = false;
       setStatus(err.status === 401 ? "That admin token was not accepted." : err.message, "err");
     }
