@@ -409,7 +409,7 @@ What SignOps builds (code, behind a feature flag, off by default):
      treats U+2018, U+2019, U+201A and U+201B as single quotes too, not only `'`
      ([about_Quoting_Rules][ps-quoting]; `IsSingleQuote` in [PowerShell's `CharTraits.cs`][ps-chartraits]).
      So doubling only `'` lets legal text that contains `’` end the string early and run
-     commands, in a script IT runs with the Transport Rules role. (Checked on the box with
+     commands, in a script IT runs with the Transport Rules role. (Checked on the host with
      PowerShell 7.6.7: a value containing `’; Write-Output INJECTED; ’`, with only `'` doubled,
      printed `INJECTED`.) The generator therefore base64-encodes the UTF-8 bytes of every value
      that comes from the org: the notice HTML with the marker span, the marker, the pilot group
@@ -473,7 +473,7 @@ The Microsoft 365 test tenant, on a Business Standard trial until **2026-11-21**
 
 1. Create the mail-enabled security group "SignOps Pilot" with the licensed pilot mailbox.
 2. Run the backup script (`Export-TransportRuleCollection`, all rules, for reference only). Then, from an interactive
-   `Connect-ExchangeOnline` (`pwsh` with ExchangeOnlineManagement on the box, free), run the
+   `Connect-ExchangeOnline` (`pwsh` with ExchangeOnlineManagement on the host, free), run the
    generated `New` script in **Audit** mode.
 3. Send to an external test address (the Google test Workspace or any free mailbox). Confirm the
    notice isn't added, and that message trace shows the rule match.

@@ -1,6 +1,6 @@
-# SignOps 2c: Assignment rules, screen spec (Studio)
+# SignOps 2c: Assignment rules, screen spec (console UX)
 
-Status: build-ready UX spec for slice 2c. Source of truth for behavior: the 2c design doc (cited as "doc §n"). Where the doc is silent, the call is marked **Studio call**.
+Status: build-ready UX spec for slice 2c. Source of truth for behavior: the 2c design doc (cited as "doc §n"). Where the doc is silent, the call is marked **UX call**.
 Repo read: `darrenbell09/signops` @ `81700dc`. The console lives in `static/` at the repo root (`index.html`, `app.js`, `directory.html`, `directory.js`, `styles.css`), not `app/static`.
 
 ## 0. Ground rules
@@ -34,7 +34,7 @@ Repo read: `darrenbell09/signops` @ `81700dc`. The console lives in `static/` at
 | Count confirm | Gmail push pattern: "Type the number … to confirm" `input[type=number]` + primary button disabled until exact match |
 | Rendering directory data | `textContent` only (directory.js rule): names, paths and audit detail come from outside |
 
-**Studio call: the one new primitive.** The console has no drawer, modal or toast. Screens 2 and 4 use a native `<dialog class="drawer">` opened with `showModal()` (free focus trap, Esc to close, `::backdrop`). CSS is ~15 lines using existing tokens only: `var(--panel)` background, `var(--line)` left border, `var(--shadow)`, right-anchored, `width:min(520px,100vw)`, `height:100vh`, `padding:28px`. Footer buttons reuse `.btn`. No toasts: results go to `#status`.
+**UX call: the one new primitive.** The console has no drawer, modal or toast. Screens 2 and 4 use a native `<dialog class="drawer">` opened with `showModal()` (free focus trap, Esc to close, `::backdrop`). CSS is ~15 lines using existing tokens only: `var(--panel)` background, `var(--line)` left border, `var(--shadow)`, right-anchored, `width:min(520px,100vw)`, `height:100vh`, `padding:28px`. Footer buttons reuse `.btn`. No toasts: results go to `#status`.
 
 **Permission model (all screens).** Every 2c route is behind `require_admin` (doc §3). There are no roles until 2e, so "permission denied" means a missing, wrong or expired admin token → HTTP 401/403. Handling is the existing one: clear `adminToken`, show `#authForm`, `#status.err` = "Admin token required. Unlock to manage assignment rules." Draft state in memory is kept until reload, so re-unlocking does not lose the draft.
 
@@ -49,12 +49,12 @@ Repo read: `darrenbell09/signops` @ `81700dc`. The console lives in `static/` at
 
 ## 2. IA and flow
 
-**Tabs** (Studio call on order: after People, because rules act on people):
+**Tabs** (UX call on order: after People, because rules act on people):
 `Organization · Legal notice · Template · People · Assignment rules · Assets · Rollout · Preview & export · Audit log`
 
 - **Assignment rules** (new): screens 1, 2 (dialog), 3 (in-panel view).
 - **People** (existing): screen 6 columns; row action opens screen 4 (dialog).
-- **Audit log** (new tab, **Studio call**, see conflicts): screen 5. The console has no audit UI today; `/api/audit` exists but returns the last 50 events unfiltered.
+- **Audit log** (new tab, **UX call**, see conflicts): screen 5. The console has no audit UI today; `/api/audit` exists but returns the last 50 events unfiltered.
 
 **Flow**
 
@@ -122,7 +122,7 @@ Org default
 
 **Mixed org (both synced).** As drawn; the OU section header says "(Google Workspace)" and the helper adds: "M365 users never match OU rules."
 
-**Studio call: when the OU section shows.** Render it if the Google provider is configured in `/api/directory/status` **or** the mirror holds any `kind=orgunit` group. Otherwise hide it.
+**UX call: when the OU section shows.** Render it if the Google provider is configured in `/api/directory/status` **or** the mirror holds any `kind=orgunit` group. Otherwise hide it.
 
 **Components and controls**
 
@@ -140,7 +140,7 @@ Org default
 | Review changes ▸ | Calls preview with the full draft set → screen 3. |
 | Review drift | Calls preview with no body (re-evaluate current rules) → screen 3. |
 
-**Counts (Studio call).** "Members" = live member count; "Governs" = users whose stored assignment currently names this rule (doc §3 `GET /api/rules`). Draft rows show "—" in Governs: projected counts only exist after a preview. Rows are dense: one line plus a muted second line (`.meta`) for group email.
+**Counts (console UX call).** "Members" = live member count; "Governs" = users whose stored assignment currently names this rule (doc §3 `GET /api/rules`). Draft rows show "—" in Governs: projected counts only exist after a preview. Rows are dense: one line plus a muted second line (`.meta`) for group email.
 
 **States**
 
@@ -154,7 +154,7 @@ Org default
 | Drift present | Drift banner (`.status`, neutral) above draft banner. If both: "Review changes" includes drift users (preview diffs against stored, doc §3); drift banner text adds "Your draft review will include these." |
 | Missing rule(s) | Row Status "Missing", Members "—", Governs "0", label shows `group_label` + " (deleted in Google)" / " (deleted in Microsoft 365)". Row action "Fix". |
 | Rule on unsynced source | Status "Source not synced" (e.g. M365 rule after M365 provider removed). |
-| Rules changed elsewhere (**Studio call**) | On "Review changes", re-GET `/api/rules`; if `rules_version` differs from the version the draft started from: inline `.status.err`: "Rules were changed by another apply since you started this draft. Reviewing will replace them with your draft." Buttons: "Discard draft and reload" / "Review my draft anyway". |
+| Rules changed elsewhere (**UX call**) | On "Review changes", re-GET `/api/rules`; if `rules_version` differs from the version the draft started from: inline `.status.err`: "Rules were changed by another apply since you started this draft. Reviewing will replace them with your draft." Buttons: "Discard draft and reload" / "Review my draft anyway". |
 | Load error | `#status.err`: "Couldn't load assignment rules: {detail}. [Retry]". Tables keep last good data if any. |
 | Permission denied | Global pattern (§0). |
 | Large lists | 60+ group rules: no paging (order must be visible end to end); table header sticky inside `.table-wrap` (`max-height:60vh; overflow:auto`). OU tree 500+ nodes: collapsed beyond depth 1 plus filter. |
@@ -176,7 +176,7 @@ Org default
 
 **API / data**
 
-- `GET /api/rules` (doc §3): ordered group rules, OU rules, `missing`, live member count, governs count, org default. **Additions (Studio call):** `rules_version` (hash of current rules + default, same inputs as the fingerprint's first part) and `drift: {changes, orphaned, detected_at} | null` from the latest `rule_drift_detected` event. Reason: computing drift with `POST /api/rules/preview` on page load writes a plan row every visit.
+- `GET /api/rules` (doc §3): ordered group rules, OU rules, `missing`, live member count, governs count, org default. **Additions (console UX call):** `rules_version` (hash of current rules + default, same inputs as the fingerprint's first part) and `drift: {changes, orphaned, detected_at} | null` from the latest `rule_drift_detected` event. Reason: computing drift with `POST /api/rules/preview` on page load writes a plan row every visit.
 - `GET /api/directory/groups` for the OU tree and picker. **Addition:** `external_id` on `DirectoryGroupOut` (rules key on it, doc §2).
 - `GET /api/directory/status` for which providers are configured.
 - `GET /api/templates` for names.
@@ -250,7 +250,7 @@ Org default
 | Template same as resolved for all members | No warning (preview will show 0 changes). |
 | Permission denied | Global pattern; drawer closes, draft kept. |
 
-**API / data:** none written. Reads `GET /api/directory/groups`, `GET /api/templates`. **Thumbnail:** no template preview route exists today. **Studio call:** add `GET /api/templates/{id}/preview` rendering a fixed sample person (no real user data); until it ships, show the text summary.
+**API / data:** none written. Reads `GET /api/directory/groups`, `GET /api/templates`. **Thumbnail:** no template preview route exists today. **UX call:** add `GET /api/templates/{id}/preview` rendering a fixed sample person (no real user data); until it ships, show the text summary.
 
 ## 5. Screen 3: Review changes and apply
 
@@ -295,14 +295,14 @@ Applying rules changes the template stored for each user. Mailboxes don't change
 
 - **Summary cards:** `evaluated`, `changes`, `conflicts` (multi-group), `orphaned_rules`, plus 0-member rules and unsynced-source rules from preview warnings (doc §3).
 - **Breakdowns:** two small tables, from→to pairs and by source, sorted by count desc. Click sets the table filter.
-- **Table columns:** Name, Email, From (template name + muted source `override|rule|default`), To (same), Reason (`rule id + label`, `override`, `default`), Flags (`multi_group` → "Matched 2 rules, won by priority"; **Studio call** `drift` → "Directory change"), Gmail push (`gmail_eligible` → "Eligible"; M365 users → "M365"; ineligible Google → "Not eligible").
+- **Table columns:** Name, Email, From (template name + muted source `override|rule|default`), To (same), Reason (`rule id + label`, `override`, `default`), Flags (`multi_group` → "Matched 2 rules, won by priority"; **UX call** `drift` → "Directory change"), Gmail push (`gmail_eligible` → "Eligible"; M365 users → "M365"; ineligible Google → "Not eligible").
 - **Filters:** search (name/email substring), From, To, Source, Flag. Server-side.
-- **Paging:** 100 per page, server-side via `GET /api/rules/plans/{id}`. Sort: email asc (**Studio call**).
+- **Paging:** 100 per page, server-side via `GET /api/rules/plans/{id}`. Sort: email asc (**UX call**).
 - **Export CSV:** all items of the plan, all pages, ignoring filters; columns `name,email,source,from_template,from_source,to_template,to_source,reason,flags,gmail_eligible`. Filename `signops-rule-plan-{id}.csv`.
 - **Countdown:** mm:ss from `expires_at` (15 min). At 0 → Expired state.
 - **Confirm form:** existing Gmail pattern. Button disabled until `Number(input) === changes`. Button label carries the number.
 
-**Studio call: 0 changes.** If the draft changes rules but no user (e.g. reorder with no overlap), the input is replaced by text "No licensed users change. Applying stores the new rule set." and the button reads "Apply rules (0 changes)", sending `{confirm: 0}` (doc §3: N must equal `changes`).
+**UX call: 0 changes.** If the draft changes rules but no user (e.g. reorder with no overlap), the input is replaced by text "No licensed users change. Applying stores the new rule set." and the button reads "Apply rules (0 changes)", sending `{confirm: 0}` (doc §3: N must equal `changes`).
 
 **States**
 
@@ -312,7 +312,7 @@ Applying rules changes the template stored for each user. Mailboxes don't change
 | Populated | As wireframe. |
 | Drift-only review | Title "Review drift"; subtitle "No rule changes. These licensed users' stored templates no longer match the current rules." |
 | 0 changes, no rule change | `p.empty`: "Nothing to apply. Every licensed user already has the template these rules give them." Only "Back to rules". |
-| Large list (e.g. 5,000) | Same table, paged 100; summary and breakdowns carry the totals; search/filters server-side; CSV for the full list. Confirm number shown with thousands separator in text, typed without ("Type 5000"). Input accepts "5,000" and "5000" (**Studio call**: strip commas/spaces before compare). |
+| Large list (e.g. 5,000) | Same table, paged 100; summary and breakdowns carry the totals; search/filters server-side; CSV for the full list. Confirm number shown with thousands separator in text, typed without ("Type 5000"). Input accepts "5,000" and "5000" (**UX call**: strip commas/spaces before compare). |
 | Large change | `.status` warning banner above summary (doc §3 threshold). Not an extra toggle. |
 | Applying | Button disabled, label "Applying…", `#status`: "Applying {N} changes…" |
 | Applied | View swaps to result (below). |
@@ -354,9 +354,9 @@ Mailboxes don't change until you run a push.
 **API / data**
 
 - `POST /api/rules/preview` body: `{group_rules:[{id?, source, group_external_id, template_id, enabled}] (array order = priority), ou_rules:[{id?, group_external_id, template_id, include_sub_ous, enabled}], default_template_id}`; omit body for drift. Returns plan id, `expires_at`, summary counts, warnings, first page of items (doc §3).
-- `GET /api/rules/plans/{id}?page=&page_size=100` (doc §3, paginated). **Additions (Studio call):** query `q, from_template_id, to_template_id, source, flag`; response `breakdown_by_pair`, `breakdown_by_source`; item fields `name`, from/to template **names**.
-- **Addition (Studio call):** `GET /api/rules/plans/{id}/items.csv` (streams all items; same auth). Without it the client pages through all items, which is slow at 5,000.
-- **Addition (Studio call):** `drift` value in item `flags` when the change comes from the current rules (not the draft). The doc's diff already computes both sets.
+- `GET /api/rules/plans/{id}?page=&page_size=100` (doc §3, paginated). **Additions (console UX call):** query `q, from_template_id, to_template_id, source, flag`; response `breakdown_by_pair`, `breakdown_by_source`; item fields `name`, from/to template **names**.
+- **Addition (console UX call):** `GET /api/rules/plans/{id}/items.csv` (streams all items; same auth). Without it the client pages through all items, which is slow at 5,000.
+- **Addition (console UX call):** `drift` value in item `flags` when the change comes from the current rules (not the draft). The doc's diff already computes both sets.
 - `POST /api/rules/plans/{id}/apply` `{confirm: N}`; 409 stale, plus expired / confirm_mismatch / already_used (doc §4 `rules_apply_refused` reasons). **Ask backend:** return the reason as `detail.code` like 2b does, so the UI can pick the copy.
 
 ## 6. Screen 4: "Why this template?" (dialog drawer)
@@ -392,7 +392,7 @@ Opened from People row "Why?" and from a Review table row (name link).
 
 **Rows:** the four precedence levels always shown in order. Each level lists every matching rule; the winner is bold with "✓" and `aria-current="true"`; non-matching levels show "none" / "no match". M365 user or M365-only org: the OU row is omitted (not "n/a"). CSV user: group and OU rows omitted, note "CSV users have no groups: only an override or the org default applies."
 
-**Set override flow (inline confirm, Studio call)**
+**Set override flow (inline confirm, console UX call)**
 
 1. Pick template → "Set override".
 2. Inline `.status` replaces the button row: "1 licensed user changes: Ana Ruiz, Sales → Partner (override). Stored now; mailbox unchanged until a push. Open rule previews will need to be run again." **[Confirm override] [Cancel]**
@@ -411,7 +411,7 @@ Opened from People row "Why?" and from a Review table row (name link).
 | Loading | "Loading…" row in table |
 | Populated | As above |
 | Pending drift for this person | `.status`: "Rules now resolve this person to Support, but Sales is stored. It changes when drift is reviewed and applied. [Review drift]" |
-| Inactive user | Header adds "Inactive"; `.status`: "Inactive users are not evaluated. Their stored template is kept as is." Override controls disabled (**Studio call**). |
+| Inactive user | Header adds "Inactive"; `.status`: "Inactive users are not evaluated. Their stored template is kept as is." Override controls disabled (**UX call**). |
 | Override on default template (backfill ambiguity, doc §2) | No special state; "Set override" to the default template is allowed so IT can re-pin. |
 | Error | `.status.err`: "Couldn't load the explanation: {detail}." [Retry] |
 | Override save error | Inline `.status.err`: "Override not saved: {detail}." |
@@ -423,7 +423,7 @@ Opened from People row "Why?" and from a Review table row (name link).
 
 **Purpose.** Answer "what changed, when, under which plan, for whom".
 
-New tab **Audit log** (`#panel-audit`), **Studio call** (no audit UI exists today).
+New tab **Audit log** (`#panel-audit`), **UX call** (no audit UI exists today).
 
 ```
 Audit log
@@ -452,7 +452,7 @@ Every admin action, newest first. Details never contain signature HTML or tokens
 | Gmail push, Directory sync, Templates, Other | existing actions grouped by prefix |
 
 - **Plan #:** narrows to one plan's events, including its per-user `template_assignment_changed` rows. Prefilled from screen 3 "View in audit log".
-- **Grouping (Studio call):** per-user `template_assignment_changed` rows are folded under their `rules_applied` row in a `details` element ("37 user changes · Show"); the nested list pages 100 at a time. With "Plan #" set they're shown flat.
+- **Grouping (console UX call):** per-user `template_assignment_changed` rows are folded under their `rules_applied` row in a `details` element ("37 user changes · Show"); the nested list pages 100 at a time. With "Plan #" set they're shown flat.
 - **Action labels:** human label in the column, raw action in `title` attribute.
 - **Detail:** raw `key=value` text via `textContent`, one line, truncated with `▸` expanding to full.
 - **Export CSV:** current filter, all pages: `time,actor,action,detail`.
@@ -469,7 +469,7 @@ Every admin action, newest first. Details never contain signature HTML or tokens
 | Error | `#status.err`: "Couldn't load the audit log: {detail}." |
 | Permission denied | Global pattern (`/api/audit` sits behind the console's admin gate) |
 
-**API / data:** `GET /api/audit` exists but returns the last 50 with no filter. **Additions (Studio call):** `?category=rules|overrides|…&plan_id=&q=&before_id=&limit=50`, plus `GET /api/audit.csv` with the same filters. `plan_id` filtering needs the plan id parsed from `detail` or stored as a column; backend's call.
+**API / data:** `GET /api/audit` exists but returns the last 50 with no filter. **Additions (console UX call):** `?category=rules|overrides|…&plan_id=&q=&before_id=&limit=50`, plus `GET /api/audit.csv` with the same filters. `plan_id` filtering needs the plan id parsed from `detail` or stored as a column; backend's call.
 
 ## 8. Screen 6: People table columns
 
@@ -491,8 +491,8 @@ Directory
 - **Template:** stored `template_id` name. Null (pre-backfill edge) → "Org default (Corporate)".
 - **Assigned by:** `Override` | `Rule: {group_label}` (OU rules show the path, e.g. "Rule: /Sales") | `Default`. Rule deleted since → "Rule #12 (deleted)". Missing group → "Rule: Partners (missing)". Inactive suffix "· Inactive" in `.meta` color.
 - **Why?** opens screen 4. **Preview** keeps today's behavior.
-- **Filters (client-side, Studio call):** search name/email, Assigned by (Any / Override / Rule / Default), Template. Paging 100 per page client-side (`/api/employees` already returns everything).
-- **Rollout tab copy change (Studio call):** "Assign template to department" becomes "Pin template for a department (sets an override)" and its success line "Pinned {template} as an override for {n} people in {dept}." (doc §1, §4: department bulk-assign is now an override.)
+- **Filters (client-side, console UX call):** search name/email, Assigned by (Any / Override / Rule / Default), Template. Paging 100 per page client-side (`/api/employees` already returns everything).
+- **Rollout tab copy change (console UX call):** "Assign template to department" becomes "Pin template for a department (sets an override)" and its success line "Pinned {template} as an override for {n} people in {dept}." (doc §1, §4: department bulk-assign is now an override.)
 
 **States**
 

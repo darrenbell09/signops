@@ -12,6 +12,8 @@ def test_every_response_carries_csp_and_nosniff(client, path):
     r = client.get(path)
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["content-security-policy"] == CSP
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "no-referrer"
 
 
 def test_host_refusals_carry_the_headers_too(client):
@@ -114,4 +116,6 @@ def test_unhandled_exception_500_is_generic_and_carries_the_headers(client, monk
     assert r.headers["content-type"].startswith("text/plain")
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["content-security-policy"] == CSP
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "no-referrer"
     assert "SECRET" not in r.text and "RuntimeError" not in r.text and "Traceback" not in r.text

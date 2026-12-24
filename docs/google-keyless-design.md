@@ -129,7 +129,7 @@ The exact YAML for the *managed* constraint has not been run by us: **UNVERIFIED
 ## Code plan (slice 2g, follow-up PR)
 
 Not in this PR because it adds a new auth dependency and a credential-file trust boundary, touches
-both Google adapters, and should get its own Devin review.
+both Google adapters, and should get its own code review.
 
 - Settings: `GOOGLE_AUTH_MODE=key_file|keyless` (default `key_file` while a key file is set, so
   current installs do not change) and `GOOGLE_SERVICE_ACCOUNT_EMAIL`. Names are proposals until 2g.
@@ -169,7 +169,7 @@ both Google adapters, and should get its own Devin review.
   fallback) must be an IAM Credentials `generateAccessToken` URL; X.509 certificate sources are
   refused for now. File: regular file, owned by root or the SignOps user, not group/other
   writable (it may be world readable, as Google says it holds no secret).
-- Review hardening (Devin, PR #11): the WIF file is opened once with `O_NOFOLLOW|O_NONBLOCK`,
+- Review hardening (code review, PR #11): the WIF file is opened once with `O_NOFOLLOW|O_NONBLOCK`,
   checked with `fstat` on that handle (regular file, owner, not group/other writable) and read
   up to 64 KB from the same handle; only known keys are accepted at the top level and in
   `credential_source`/`format`/`executable`/`service_account_impersonation`; the audience must
