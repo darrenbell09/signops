@@ -4,17 +4,16 @@
 # project signops-test) -> IAM Credentials generateAccessToken for signops-sync with the four
 # admin.directory.*.readonly scopes -> SignOps' real directory sync into a throwaway SQLite DB.
 # No service account key and no secrets in the repo. The Google side only trusts this exact
-# workflow file on this branch, started by workflow_dispatch (see docs/keyless-github-actions.md).
+# workflow file on the pin you configure (see docs/keyless-github-actions.md).
 #
-# The push trigger exists only so GitHub registers the workflow from this branch (a
-# workflow_dispatch-only file must otherwise be on the default branch first). Push runs do no
-# Google calls: they run the offline tests for the live-check script.
+# Push runs register the workflow and exercise offline tests only (no Google calls). Live runs
+# are workflow_dispatch on the branch your WIF attribute condition pins (typically main).
 name: keyless-live-test
 
 on:
   workflow_dispatch:
   push:
-    branches: [feature/keyless-wif-test]
+    branches: [main]
     paths:
       - .github/workflows/keyless-live-test.yml
       - scripts/keyless_live_check.py
@@ -44,7 +43,7 @@ jobs:
         run: .venv/bin/python -m pytest -q tests/test_keyless_live_check.py tests/test_google_keyless.py
 
   live-directory-sync:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/keyless-wif-test'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -82,7 +82,9 @@ class _Sanitizer(HTMLParser):
             return
         if tag in DROP_WITH_CONTENT:
             self.warnings.add(f"removed_{tag}")
-            if tag not in VOID_TAGS and tag not in {"base", "link", "meta", "input"}:
+            # Void / self-closing-ish drop tags must not open a drop_depth region: there is no
+            # matching end tag, and a later </script> would otherwise clear an unrelated drop.
+            if tag not in VOID_TAGS and tag not in {"base", "link", "meta", "input", "embed", "frame"}:
                 self.drop_tag, self.drop_depth = tag, 1
             return
         if tag not in ALLOWED_TAGS:
@@ -103,10 +105,21 @@ class _Sanitizer(HTMLParser):
             self.stack.append(tag)
 
     def handle_startendtag(self, tag, attrs):
+        # Self-closing form of a DROP_WITH_CONTENT tag (e.g. <script/>) must not leave drop_depth
+        # stuck open, or trailing signature HTML is discarded.
+        tag_l = tag.lower()
+        was_dropping = self.drop_depth
+        drop_tag = self.drop_tag
         self.handle_starttag(tag, attrs)
-        tag = tag.lower()
-        if tag not in VOID_TAGS and self.stack and self.stack[-1] == tag and not self.drop_depth:
-            self.handle_endtag(tag)
+        if self.drop_depth > was_dropping and self.drop_tag == tag_l:
+            self.drop_depth = was_dropping
+            if was_dropping == 0:
+                self.drop_tag = ""
+            else:
+                self.drop_tag = drop_tag
+            return
+        if tag_l not in VOID_TAGS and self.stack and self.stack[-1] == tag_l and not self.drop_depth:
+            self.handle_endtag(tag_l)
 
     def handle_endtag(self, tag):
         tag = tag.lower()
@@ -167,9 +180,10 @@ class _Sanitizer(HTMLParser):
             scheme = _scheme(value)
             if scheme == "http":
                 if self.block_http_links:
+                    # Drop the href so Copy HTML / export / push never emit http:// links.
                     self.errors.add("http_link_not_allowed")
-                else:
-                    self.warnings.add("http_link")
+                    return None
+                self.warnings.add("http_link")
                 return name, value
             if scheme not in LINK_SCHEMES:
                 self.warnings.add("removed_unsafe_link")

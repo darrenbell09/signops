@@ -33,6 +33,7 @@ def stored_invalid_links(db: Session) -> dict[str, int]:
         "template cta_url": db.query(models.SignatureTemplate.cta_url),
         "person linkedin_url": db.query(models.Employee.linkedin_url),
         "person x_url": db.query(models.Employee.x_url),
+        "person photo_url": db.query(models.Employee.photo_url),
     }
     out = {}
     for label, query in checks.items():
@@ -126,7 +127,7 @@ def import_csv(db: Session, org: models.Organization, raw: bytes) -> dict:
             # Never overwrite its fields or reactivate a leaver from a CSV.
             conflicts += 1
             continue
-        for key, label in (("linkedin_url", "LinkedIn"), ("x_url", "X")):
+        for key, label in (("linkedin_url", "LinkedIn"), ("x_url", "X"), ("photo_url", "photo")):
             if is_valid_link(fields[key]):
                 fields[key] = fields[key].strip()
             else:
@@ -152,7 +153,9 @@ def import_csv(db: Session, org: models.Organization, raw: bytes) -> dict:
     if bad_links:
         db.rollback()
         shown = ", ".join(bad_links[:5]) + (f" and {len(bad_links) - 5} more" if len(bad_links) > 5 else "")
-        raise ValueError(f"CSV not imported: each LinkedIn and X link {LINK_ERROR}. Fix {shown} and import again.")
+        raise ValueError(
+            f"CSV not imported: each LinkedIn, X and photo link {LINK_ERROR}. Fix {shown} and import again."
+        )
     audit(
         db,
         org.id,
@@ -408,8 +411,17 @@ def render_employee(
     include_legal: bool = True,
     deploy: bool = True,
 ) -> dict:
+    from app.signature_html import sanitize_signature
+
     ctx = build_render_context(db, org, employee, include_legal=include_legal)
-    html = render_signature(ctx)
+    # Always sanitize before Copy HTML / bulk export so stored legal HTML and any other markup
+    # never emit scripts, handlers or unsafe schemes on those paths.
+    settings = get_settings()
+    clean = sanitize_signature(
+        render_signature(ctx),
+        block_http_links=settings.gmail_block_http_links,
+    )
+    html = clean.html
     plain = plain_text_fallback(ctx)
     deploy_info = {}
     if deploy:

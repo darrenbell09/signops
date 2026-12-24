@@ -1,5 +1,25 @@
 # Security Policy
 
+## Security model (summary)
+
+SignOps is a self-hosted IT console for email signatures. In short:
+
+- **Admin surface:** management APIs and the console require a bearer admin token and/or IT
+  sign-in (OIDC). Fail closed when neither is configured for a protected route.
+- **Outlook add-in:** only `/addin/outlook/*`, `/.well-known/microsoft-officeaddins-allowed.json`,
+  `/assets/*`, and `/` need to be internet-reachable; keep `/api/*` (except the token-protected
+  add-in signature route) and the admin console on IT networks or behind proxy auth + SSO.
+- **Rendered HTML:** signature and legal HTML are allowlist-sanitized before Copy HTML, bulk
+  export, Gmail push, and the add-in. Person/org links (including `photo_url`) must be `https://`
+  or empty; hex brand colors are validated before they enter inline styles.
+- **Directory and push:** Google/Microsoft adapters use least-privilege scopes; keyless Google
+  is preferred. Cross-process leases serialize sync and push across workers.
+- **Transport:** when `PUBLIC_BASE_URL` is `https://` (or the request is HTTPS), responses include
+  HSTS. Local `http://` installs do not.
+
+See `docs/self-hosted-setup.md`, `docs/phase2d-outlook-addin.md`, and this file's reporting
+section for operational detail.
+
 ## Reporting Security Vulnerabilities
 
 If you discover a security vulnerability in SignOps, please report it via GitHub's private vulnerability reporting:

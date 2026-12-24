@@ -137,43 +137,51 @@ def run_sync(
         db.add(run)
         db.commit()
         try:
-            snapshot = provider.fetch()
-            apply_snapshot(db, org, snapshot, run, allow_deactivations=allow_deactivations)
-            run.status = "success"
-            db.flush()  # holds the SQLite write lock from here to COMMIT ...
-            leases.assert_held_in(db, lease, ttl=lease_ttl())  # ... so this check (and renewal) is fenced
-        except leases.LeaseLost:
-            db.rollback()
-            run.status = "failed"
-            run.error = LOST_LOCK_ERROR
-            log.error("directory sync for %s not saved: lost the directory lease", provider.name)
-        except DirectoryError as exc:
-            db.rollback()
-            run.status = "failed"
-            run.error = str(exc)[:500]
-            log.warning("directory sync failed: %s", run.error)
-        except Exception as exc:  # never leak internals (could include request data) to the UI
-            db.rollback()
-            run.status = "failed"
-            run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
-            log.exception("directory sync crashed for %s", provider.name)
-        run.finished_at = utcnow()
-        detail = (
-            f"provider={provider.name} status={run.status} created={run.created} "
-            f"updated={run.updated} deactivated={run.deactivated} groups={run.groups}"
-        )
-        if trigger != "manual":
-            detail += f" trigger={trigger} sync_run={run.id}"
-        db.add(models.AuditEvent(organization_id=org.id, actor=actor, action="directory_sync", detail=detail))
-        db.commit()
-        db.refresh(run)
-        if run.status == "success":
-            # Pending drift for IT review (never applied here). Failures are logged, not raised.
-            from app import rules
-
-            rules.record_drift_after_sync(db, org.id, run.id)
+            try:
+                snapshot = provider.fetch()
+                apply_snapshot(db, org, snapshot, run, allow_deactivations=allow_deactivations)
+                run.status = "success"
+                db.flush()  # holds the SQLite write lock from here to COMMIT ...
+                leases.assert_held_in(db, lease, ttl=lease_ttl())  # ... so this check (and renewal) is fenced
+            except leases.LeaseLost:
+                db.rollback()
+                run.status = "failed"
+                run.error = LOST_LOCK_ERROR
+                log.error("directory sync for %s not saved: lost the directory lease", provider.name)
+            except DirectoryError as exc:
+                db.rollback()
+                run.status = "failed"
+                run.error = str(exc)[:500]
+                log.warning("directory sync failed: %s", run.error)
+            except Exception as exc:  # never leak internals (could include request data) to the UI
+                db.rollback()
+                run.status = "failed"
+                run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
+                log.exception("directory sync crashed for %s", provider.name)
+            run.finished_at = utcnow()
+            detail = (
+                f"provider={provider.name} status={run.status} created={run.created} "
+                f"updated={run.updated} deactivated={run.deactivated} groups={run.groups}"
+            )
+            if trigger != "manual":
+                detail += f" trigger={trigger} sync_run={run.id}"
+            db.add(models.AuditEvent(organization_id=org.id, actor=actor, action="directory_sync", detail=detail))
+            db.commit()
             db.refresh(run)
-        return run
+            if run.status == "success":
+                # Pending drift for IT review (never applied here). Failures are logged, not raised.
+                from app import rules
+
+                rules.record_drift_after_sync(db, org.id, run.id)
+                db.refresh(run)
+            return run
+        finally:
+            close = getattr(provider, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # never mask the sync outcome
+                    log.warning("directory provider close failed for %s", provider.name)
 
 
 def apply_snapshot(

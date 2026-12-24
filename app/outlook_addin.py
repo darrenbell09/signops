@@ -344,7 +344,11 @@ def render_for(db: Session, org: models.Organization, emp: models.Employee) -> s
     from app.signature_html import sanitize_signature
 
     s = get_settings()
-    ctx = services.build_render_context(db, org, emp, include_legal=True)
+    try:
+        ctx = services.build_render_context(db, org, emp, include_legal=True)
+    except ValueError:
+        # Missing default template (or other render misconfig): 404 render_failed, not HTTP 500.
+        return None
     result = sanitize_signature(
         render_signature(ctx),
         OUTLOOK_SIGNATURE_MAX_CHARS,

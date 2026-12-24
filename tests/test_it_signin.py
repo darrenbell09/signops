@@ -511,6 +511,10 @@ def test_verify_id_token_unit_cases(sso_client, idp):
     assert sso.verify_id_token(cfg, make_jwt(skew), "n")
     with pytest.raises(sso.TokenError, match="malformed_token"):
         sso.verify_id_token(cfg, make_jwt({**base, "exp": "soon"}), "n")
+    with pytest.raises(sso.TokenError, match="malformed_token"):
+        sso.verify_id_token(cfg, make_jwt({**base, "nbf": True}), "n")
+    with pytest.raises(sso.TokenError, match="malformed_token"):
+        sso.verify_id_token(cfg, make_jwt({**base, "exp": True}), "n")
     weak = rsa.generate_private_key(public_exponent=65537, key_size=1024)
     idp.keys = [jwk(weak, "weak")]
     sso.jwks_cache.clear()

@@ -7,6 +7,7 @@ Credentials come from the customer's own Entra app registration via environment 
 from __future__ import annotations
 
 import hashlib
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -71,11 +72,13 @@ class Microsoft365DirectoryProvider:
     ) -> None:
         self._settings = settings or get_settings()
         self._client = client
+        self._owns_client = client is None
         self._sleep = sleep
         self._token: str | None = None
         self._token_expires = 0.0
         self._clock = time.monotonic
         self._deadline = float("inf")
+        self._lock = threading.RLock()
 
     # ---- configuration -------------------------------------------------
 
@@ -119,9 +122,18 @@ class Microsoft365DirectoryProvider:
     # ---- auth ----------------------------------------------------------
 
     def _http(self) -> httpx.Client:
-        if self._client is None:
-            self._client = httpx.Client(timeout=DEFAULT_TIMEOUT)
-        return self._client
+        with self._lock:
+            if self._client is None:
+                self._client = httpx.Client(timeout=DEFAULT_TIMEOUT)
+                self._owns_client = True
+            return self._client
+
+    def close(self) -> None:
+        """Close the lazy httpx client when this provider owns it (not an injected test client)."""
+        with self._lock:
+            if self._owns_client and self._client is not None:
+                self._client.close()
+                self._client = None
 
     def _token_url(self) -> str:
         tenant = quote(self._settings.m365_tenant_id or "", safe="")

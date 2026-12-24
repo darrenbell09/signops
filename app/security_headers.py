@@ -1,9 +1,11 @@
-"""Security response headers (CSP, nosniff, framing, referrer) for every response except the
+"""Security response headers (CSP, nosniff, framing, referrer, HSTS) for every response except the
 dev-only API docs."""
 
 from __future__ import annotations
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+HSTS = "max-age=31536000; includeSubDomains"
 
 # Baseline policy plus img-src (signature previews show logos/photos hosted on email-safe HTTPS
 # URLs) and form-action. The console loads no third-party scripts, styles or fonts.
@@ -66,7 +68,14 @@ def _deny_framing(path: str) -> bool:
     return path != ADDIN_HTML_PATH
 
 
-def header_pairs(path: str) -> list[tuple[str, str]]:
+def want_hsts(*, scheme: str = "", public_base_url: str = "") -> bool:
+    """Emit HSTS only when the install is HTTPS (local http:// installs must not get it)."""
+    if (public_base_url or "").strip().lower().startswith("https://"):
+        return True
+    return (scheme or "").lower() == "https"
+
+
+def header_pairs(path: str, *, https: bool = False) -> list[tuple[str, str]]:
     """The headers this module adds, for responses built outside the middleware (see main's
     unhandled-exception handler)."""
     pairs = [
@@ -78,6 +87,8 @@ def header_pairs(path: str) -> list[tuple[str, str]]:
     csp = _csp_for(path)
     if csp:
         pairs.append(("Content-Security-Policy", csp))
+    if https:
+        pairs.append(("Strict-Transport-Security", HSTS))
     return pairs
 
 
@@ -86,6 +97,7 @@ _STRIP_HEADERS = (
     b"x-content-type-options",
     b"x-frame-options",
     b"referrer-policy",
+    b"strict-transport-security",
 )
 
 
@@ -100,6 +112,13 @@ class SecurityHeadersMiddleware:
         path = scope.get("path", "")
         csp = _csp_for(path)
         deny_frame = _deny_framing(path)
+        try:
+            from app.config import get_settings
+
+            public_base = get_settings().public_base_url
+        except Exception:  # settings must never break header emission
+            public_base = ""
+        hsts = want_hsts(scheme=scope.get("scheme", ""), public_base_url=public_base)
 
         async def send_wrapper(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -111,6 +130,8 @@ class SecurityHeadersMiddleware:
                     headers.append((b"x-frame-options", b"DENY"))
                 if csp:
                     headers.append((b"content-security-policy", csp.encode("latin-1")))
+                if hsts:
+                    headers.append((b"strict-transport-security", HSTS.encode("latin-1")))
                 message = {**message, "headers": headers}
             await send(message)
 

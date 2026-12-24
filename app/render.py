@@ -150,10 +150,11 @@ def _link_row(items: list[tuple[str, str]], accent: str, font: str) -> str:
 def render_signature(ctx: RenderContext) -> str:
     name = " ".join(p for p in [ctx.first_name, ctx.last_name] if p).strip() or ctx.email
     photo_cell = ""
-    if ctx.show_photo and ctx.photo_url:
+    photo = _https(ctx.photo_url)
+    if ctx.show_photo and photo:
         photo_cell = (
             f'<td style="vertical-align:top;padding:0 14px 0 0;">'
-            f'<img src="{_e(ctx.photo_url)}" width="72" height="72" alt="" '
+            f'<img src="{_e(photo)}" width="72" height="72" alt="" '
             f'style="display:block;border-radius:8px;border:0;"/></td>'
         )
 

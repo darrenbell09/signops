@@ -1,6 +1,6 @@
 # Phase 2d: the committed Outlook add-in bundle must be exactly what the source and the pinned
 # lockfile produce. Rebuilds it (npm ci --ignore-scripts, esbuild) and fails on any difference.
-# Also runs the add-in's behavioural tests (node:test, no npm deps; Devin #36 follow-up).
+# Also runs the add-in's behavioural tests (node:test, no npm deps).
 # Runs on pull requests and pushes to main that touch addin/ or this file; a newer push to the same
 # PR cancels the run in progress. Read-only token, no secrets, no deployment.
 name: addin-bundle

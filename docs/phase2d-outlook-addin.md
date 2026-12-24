@@ -190,8 +190,10 @@ every add-in URL is 404 and `/api/health` reports `outlook_addin: "off"` or `"mi
 ## 7. Hosting needs
 
 - The add-in files must be served over **HTTPS with a publicly trusted certificate** from a hostname Outlook clients can reach (including phones off the corporate network). SignOps serves them itself from `PUBLIC_BASE_URL`; no separate static host or CDN.
-- So the SignOps host must be reachable from the internet (or at least from wherever users run Outlook) for the add-in routes. The console can stay behind IT sign-in; only `/addin/outlook/*`, `/.well-known/microsoft-officeaddins-allowed.json` and `/api/addin/outlook/signature` (token-protected) need to be reachable.
-- **Open question for Darren / Ship (cost):** the SignOps host today runs locally. A real pilot needs a public HTTPS host (reverse proxy + certificate, e.g. a small VM or container service with a free ACME certificate). Nothing has been created; that choice and any cost are yours.
+- **Reverse-proxy split (recommended for internet-exposed installs).** Put a reverse proxy in front of SignOps and expose only what Outlook needs publicly:
+  - Public (internet / Outlook clients): `/addin/outlook/*`, `/.well-known/microsoft-officeaddins-allowed.json`, `/assets/*` (signature images), and `/` (SupportUrl probe). The signature API `/api/addin/outlook/signature` is token-protected (NAA bearer) and may also be public.
+  - Private (IT networks, or the same host behind proxy auth + SSO): the admin console (`/directory`, `/static/*`) and management APIs (`/api/*` except the add-in signature route). Do not publish `SIGNOPS_ADMIN_TOKEN` or the IT console to the open internet.
+- A real pilot needs that public HTTPS front door (reverse proxy + certificate, e.g. a small VM or container service with a free ACME certificate).
 
 ## 8. Customer setup (IT, about 15 minutes)
 
@@ -212,6 +214,8 @@ Users install nothing.
 ## 9. Security notes
 
 - The add-in can only ever obtain the signed-in user's own signature: the server derives the person from the verified token and has no parameter to name another.
+- **Identity is `oid` first, then `preferred_username`.** Synced Microsoft 365 people match `external_id = oid`. Only CSV (or non-M365) rows without a directory identity may fall back to the token's `preferred_username` (UPN). A recreated Entra account with a new `oid` and the same UPN does not inherit the old row's signature.
+- **Entra "Assignment required".** On the add-in app registration (Enterprise applications → the add-in → Properties), turn **Assignment required?** on and assign only the pilot / licensed users who should get signatures. Unassigned users cannot obtain a token for the add-in API, even if they can open Outlook.
 - Signature HTML is public-facing content anyway (it goes in every email), but the endpoint still requires a token so the roster can't be enumerated.
 - The add-in app registration has no secret and no Graph permission; a stolen token for it only reads that user's own signature for about an hour.
 - MSAL is pinned by version and integrity hash and bundled; Office.js comes from Microsoft's CDN, as Office requires. MSAL's MIT licence ships next to the bundle in `addin/outlook/THIRD_PARTY_NOTICES.md`.

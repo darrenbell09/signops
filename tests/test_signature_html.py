@@ -18,6 +18,16 @@ def test_scripts_styles_and_embeds_are_dropped_with_content():
     assert {"removed_script", "removed_style", "removed_iframe", "removed_svg"} <= set(r.warnings)
 
 
+def test_void_drop_tags_and_self_closing_script_do_not_swallow_trailing_html():
+    """embed/frame must not open drop_depth; <script/> must not leave drop_depth stuck."""
+    r = sanitize_signature('<div>a<embed src="x">b<frame src="y">c</div>')
+    assert r.html == "<div>abc</div>"
+    assert {"removed_embed", "removed_frame"} <= set(r.warnings)
+    r = sanitize_signature("<div>before<script/>after</div>")
+    assert r.html == "<div>beforeafter</div>"
+    assert "removed_script" in r.warnings
+
+
 def test_event_handlers_and_unknown_attributes_removed():
     r = sanitize_signature('<td onclick="x()" data-x="1" class="c" style="color:red">t</td>')
     assert r.html == '<td style="color:red">t</td>'

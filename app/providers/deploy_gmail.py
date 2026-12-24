@@ -88,11 +88,12 @@ class GmailDeployProvider:
     ) -> None:
         self._settings = settings or get_settings()
         self._client = client
+        self._owns_client = client is None
         self._sleep = sleep
         self._clock = clock
         self._deadline = float("inf")
         self._tokens: dict[str, tuple[str, float]] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._key: dict | None = None
         self._runtime_identity = runtime
 
@@ -169,23 +170,34 @@ class GmailDeployProvider:
     # ---- auth ----------------------------------------------------------
 
     def _http(self) -> httpx.Client:
-        if self._client is None:
-            self._client = httpx.Client(timeout=DEFAULT_TIMEOUT)
-        return self._client
+        with self._lock:
+            if self._client is None:
+                self._client = httpx.Client(timeout=DEFAULT_TIMEOUT)
+                self._owns_client = True
+            return self._client
 
     def _load_key(self) -> dict:
-        if self._key is None:
-            env_name, path = self.key_setting()
-            try:
-                self._key = load_service_account_key(path, "gmail", env_name)
-            except DirectoryConfigError as exc:
-                raise GmailPushError("config_error", str(exc), fatal=True) from None
-        return self._key
+        with self._lock:
+            if self._key is None:
+                env_name, path = self.key_setting()
+                try:
+                    self._key = load_service_account_key(path, "gmail", env_name)
+                except DirectoryConfigError as exc:
+                    raise GmailPushError("config_error", str(exc), fatal=True) from None
+            return self._key
 
     def _runtime(self) -> google_keyless.RuntimeIdentity:
-        if self._runtime_identity is None:
-            self._runtime_identity = google_keyless.RuntimeIdentity(self._settings)
-        return self._runtime_identity
+        with self._lock:
+            if self._runtime_identity is None:
+                self._runtime_identity = google_keyless.RuntimeIdentity(self._settings)
+            return self._runtime_identity
+
+    def close(self) -> None:
+        """Close the lazy httpx client when this provider owns it (not an injected test client)."""
+        with self._lock:
+            if self._owns_client and self._client is not None:
+                self._client.close()
+                self._client = None
 
     def _assertion(self, user_email: str) -> str:
         """JWT for the DWD grant: ``sub`` = this user, exactly gmail.settings.basic."""

@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -5,6 +6,10 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StrictI
 
 from app.links import https_link_or_empty
 from app.server_rule import valid_font_stack
+from app.signature_html import sanitize_signature
+
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+HEX_COLOR_ERROR = "must be a 6-digit hex color (for example #0B3D2E)"
 
 
 def _not_null(value):
@@ -18,6 +23,14 @@ def _not_null(value):
 def _link(value: str | None) -> str | None:
     # None (field omitted / explicit null) is handled by each model's own rules.
     return None if value is None else https_link_or_empty(value)
+
+
+def _hex_color(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if not HEX_COLOR_RE.fullmatch(value):
+        raise ValueError(HEX_COLOR_ERROR)
+    return value
 
 
 def _font(value: str | None) -> str | None:
@@ -40,6 +53,11 @@ class OrgCreate(BaseModel):
     @classmethod
     def _https_links(cls, value):
         return _link(value)
+
+    @field_validator("primary_color", "accent_color")
+    @classmethod
+    def _hex_colors(cls, value):
+        return _hex_color(value)
 
     @field_validator("font_stack")
     @classmethod
@@ -64,6 +82,11 @@ class OrgUpdate(BaseModel):
     @classmethod
     def _font_stack(cls, value):
         return _font(value)
+
+    @field_validator("primary_color", "accent_color")
+    @classmethod
+    def _hex_colors(cls, value):
+        return _hex_color(value)
 
     @field_validator("website_url")
     @classmethod
@@ -90,6 +113,16 @@ class LegalCreate(BaseModel):
     dedup_marker: str = "SIGNOPS-LEGAL"
     apply_external: bool = True
     apply_internal: bool = False
+
+    @field_validator("body_html")
+    @classmethod
+    def _sanitize_body(cls, value: str) -> str:
+        # Same allowlist as signature push / Copy HTML: scripts, handlers and unsafe links never
+        # persist. Empty after sanitization is refused so IT cannot save a blank notice by mistake.
+        result = sanitize_signature(value or "", block_http_links=True)
+        if not result.html.strip():
+            raise ValueError("body_html must contain some allowed content after sanitization")
+        return result.html
 
 
 class LegalOut(BaseModel):
@@ -251,7 +284,7 @@ class EmployeeUpdate(BaseModel):
     def _no_null(cls, value):
         return _not_null(value)
 
-    @field_validator("linkedin_url", "x_url")
+    @field_validator("linkedin_url", "x_url", "photo_url")
     @classmethod
     def _https_links(cls, value):
         return _link(value)

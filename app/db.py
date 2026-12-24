@@ -48,6 +48,8 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 # One-off data migrations, recorded in app_meta so each runs exactly once.
 MIGRATION_2C = "migration:2c_assignment_rules"
+# Serializes migrate() across workers on Postgres (same pattern as pending-login in app/sso.py).
+_MIGRATE_LOCK_KEY = 0x516E0B06
 
 # Test hook: called inside the migration transaction after the columns are added
 # (regression test for pysqlite autocommitting ALTER TABLE outside an explicit BEGIN).
@@ -90,6 +92,9 @@ def migrate(eng: Engine) -> None:
                 raise
         else:
             with conn.begin():
+                if conn.dialect.name == "postgresql":
+                    # Two instances starting together must not both INSERT the same app_meta key.
+                    conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _MIGRATE_LOCK_KEY})
                 _run_migrate_body(conn)
 
 
@@ -166,9 +171,13 @@ def _backfill_2c(conn: Connection) -> None:
     - any other same-org template              -> 'override'
     Nothing renders differently afterwards, so a rules preview right after shows 0 changes.
     """
+    # Portable NULL-safe inequality (SQLite < 3.39 has no IS DISTINCT FROM):
+    # a IS DISTINCT FROM b  ≡  a IS NULL AND b IS NOT NULL OR a IS NOT NULL AND b IS NULL OR a <> b.
+    # template_id IN (same-org) already excludes NULL, so this is: no default, or not equal to it.
     conn.execute(text(
         f"UPDATE employees SET template_source = 'override', template_rule_id = NULL "
-        f"WHERE template_id IN ({_SAME_ORG_TEMPLATE}) AND template_id IS DISTINCT FROM {_ORG_DEFAULT}"
+        f"WHERE template_id IN ({_SAME_ORG_TEMPLATE}) "
+        f"AND ({_ORG_DEFAULT} IS NULL OR template_id <> {_ORG_DEFAULT})"
     ))
     conn.execute(text(
         f"UPDATE employees SET template_source = 'legacy', template_rule_id = NULL "
