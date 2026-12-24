@@ -1,0 +1,44 @@
+name: decode-readme-screenshots
+
+on:
+  push:
+    branches: [docs/readme-screenshots]
+    paths:
+      - ".github/workflows/decode-readme-screenshots.yml"
+      - ".github/readme-shots-b64/**"
+
+permissions:
+  contents: write
+
+jobs:
+  decode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: docs/readme-screenshots
+      - name: Decode base64 screenshots to binary PNGs
+        run: |
+          set -euo pipefail
+          mkdir -p docs/images
+          for f in template-studio preview-export rollout; do
+            base64 -d ".github/readme-shots-b64/$f.png.b64" > "docs/images/$f.png"
+            python3 - "$f" <<'PY'
+          import pathlib, sys
+          f = sys.argv[1]
+          b = pathlib.Path(f"docs/images/{f}.png").read_bytes()
+          assert b[:8] == bytes.fromhex("89504e470d0a1a0a"), (f, b[:8].hex())
+          print(f, len(b), b[:8].hex())
+          PY
+          done
+          rm -rf .github/readme-shots-b64
+      - name: Commit binary PNGs to this branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs/images .github/readme-shots-b64
+          git status --short
+          git commit -m "Decode README screenshots to binary PNG"
+          git push origin HEAD:docs/readme-screenshots
