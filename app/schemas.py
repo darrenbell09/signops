@@ -178,6 +178,28 @@ class TemplateOut(BaseModel):
     created_at: datetime
 
 
+class TemplateDraftPreview(BaseModel):
+    """Unsaved template fields for the live sample-person preview (no persist)."""
+
+    name: str = "Draft"
+    layout: str = "classic"
+    show_photo: bool = False
+    show_logo: bool = True
+    cta_label: str = ""
+    cta_url: str = ""
+    social_linkedin: bool = True
+    social_x: bool = False
+    social_website: bool = True
+    locked: bool = True
+    legal_notice_id: StrictInt | None = None
+    include_legal: bool = True
+
+    @field_validator("cta_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+
 class EmployeeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -7,7 +7,7 @@ CSP img-src 'self' policy in sandboxed preview iframes blocks cross-host image l
 
 Fix: signature API (/api/employees/{id}/signature) returns both html (absolute URLs for
 Copy HTML) and preview_html (rewritten, scoped to PUBLIC_BASE_URL). Template preview
-(/api/templates/{id}/preview) rewrites html on the server. Gmail push, Outlook render,
+(/api/templates/{id}/preview) matches that contract. Gmail push, Outlook render,
 and export keep absolute https:// URLs.
 """
 
@@ -172,18 +172,18 @@ def test_signature_api_returns_absolute_urls_for_copy_html(env, world_with_logo)
 
 
 def test_template_preview_rewrites_to_relative_urls(env, world_with_logo):
-    """Template preview API rewrites local asset URLs to relative for sandboxed iframes."""
+    """Template preview returns absolute html for copy and relative preview_html for iframes."""
     templates = env.get("/api/templates", headers=AUTH).json()
     default_template = next(t for t in templates if t["is_default"])
 
     pv = env.get(f"/api/templates/{default_template['id']}/preview", headers=AUTH)
     assert pv.status_code == 200, pv.text
-    pv_html = pv.json()["html"]
-
-    # Template preview must use relative URLs
-    assert f'/assets/{world_with_logo["provider_ref"]}' in pv_html
-    # Must not contain the full absolute URL
-    assert world_with_logo["public_url"] not in pv_html
+    data = pv.json()
+    # Absolute URLs for Copy HTML (same contract as employee signature)
+    assert world_with_logo["public_url"] in data["html"]
+    # Relative URLs in preview_html for sandboxed iframes
+    assert f'/assets/{world_with_logo["provider_ref"]}' in data["preview_html"]
+    assert world_with_logo["public_url"] not in data["preview_html"]
 
 
 def test_logo_image_is_accessible(env, world_with_logo):

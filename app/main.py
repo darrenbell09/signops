@@ -612,9 +612,8 @@ def _rewrite_asset_urls_for_preview(html: str) -> str:
     Only rewrites URLs matching PUBLIC_BASE_URL + /assets/{org_id}/ pattern.
     External CDN URLs (https://cdn.example.com/assets/...) are preserved.
 
-    Used only for template preview API (/api/templates/{id}/preview).
-    Employee signature API (/api/employees/{id}/signature) returns absolute URLs for
-    IT to copy/paste into Gmail/Outlook. Client-side preview rewriting happens in app.js.
+    Used for preview_html on template preview and employee signature APIs.
+    Those responses keep absolute URLs in html for Copy HTML / paste into Gmail/Outlook.
     """
     settings = get_settings()
     base_url = settings.public_base_url.rstrip("/")
@@ -1171,22 +1170,80 @@ SAMPLE_PERSON = dict(
 )
 
 
-@app.get("/api/templates/{template_id}/preview", response_model=schemas.RenderOut)
-def template_preview(template_id: int, db: Session = Depends(get_db)) -> schemas.RenderOut:
-    """Render a template for a fixed sample person (no real user data)."""
+def _sample_render(
+    db: Session,
+    org: models.Organization,
+    template: models.SignatureTemplate,
+    *,
+    include_legal: bool = True,
+) -> schemas.RenderOut:
+    """Render a fixed sample person against a template (saved or unbound draft). No real user data."""
     from app.render import plain_text_fallback, render_signature
 
+    sample = models.Employee(organization_id=org.id, template_id=getattr(template, "id", None), **SAMPLE_PERSON)
+    ctx = services.build_render_context(
+        db, org, sample, include_legal=include_legal, template_override=template,
+    )
+    html = render_signature(ctx)
+    return schemas.RenderOut(
+        employee_id=0,
+        email=sample.email,
+        html=html,  # absolute URLs for Copy HTML
+        plain_text=plain_text_fallback(ctx),
+        deploy={},
+        preview_html=_rewrite_asset_urls_for_preview(html),
+    )
+
+
+@app.get("/api/templates/{template_id}/preview", response_model=schemas.RenderOut)
+def template_preview(
+    template_id: int,
+    include_legal: bool = True,
+    db: Session = Depends(get_db),
+) -> schemas.RenderOut:
+    """Render a saved template for a fixed sample person (no real user data)."""
     org = _org(db)
     tpl = db.get(models.SignatureTemplate, template_id)
     if not tpl or tpl.organization_id != org.id:
         raise HTTPException(404, "Template not found")
-    sample = models.Employee(organization_id=org.id, template_id=tpl.id, **SAMPLE_PERSON)
-    ctx = services.build_render_context(db, org, sample, include_legal=True)
-    html = render_signature(ctx)
-    # Server-side rewrite for preview iframe (no Copy HTML button here).
-    html = _rewrite_asset_urls_for_preview(html)
-    return schemas.RenderOut(employee_id=0, email=sample.email, html=html,
-                             plain_text=plain_text_fallback(ctx), deploy={})
+    return _sample_render(db, org, tpl, include_legal=include_legal)
+
+
+@app.post("/api/templates/preview", response_model=schemas.RenderOut)
+def template_draft_preview(
+    payload: schemas.TemplateDraftPreview,
+    db: Session = Depends(get_db),
+) -> schemas.RenderOut:
+    """Render unsaved template fields for the sample person (live Template-tab preview)."""
+    org = _org(db)
+    legal_id = payload.legal_notice_id
+    if legal_id is None and payload.include_legal:
+        active = (
+            db.query(models.LegalNotice)
+            .filter(
+                models.LegalNotice.organization_id == org.id,
+                models.LegalNotice.is_active.is_(True),
+            )
+            .order_by(models.LegalNotice.version.desc())
+            .first()
+        )
+        legal_id = active.id if active else None
+    draft = models.SignatureTemplate(
+        organization_id=org.id,
+        name=payload.name or "Draft",
+        layout=payload.layout,
+        show_photo=payload.show_photo,
+        show_logo=payload.show_logo,
+        cta_label=payload.cta_label,
+        cta_url=payload.cta_url,
+        social_linkedin=payload.social_linkedin,
+        social_x=payload.social_x,
+        social_website=payload.social_website,
+        locked=payload.locked,
+        legal_notice_id=legal_id,
+        is_default=False,
+    )
+    return _sample_render(db, org, draft, include_legal=payload.include_legal)
 
 
 # ---- Slice 3a: server-side legal notice (Microsoft 365 mail flow rule scripts) -----------------

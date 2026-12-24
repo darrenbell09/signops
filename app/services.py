@@ -293,9 +293,15 @@ def build_render_context(
     employee: models.Employee,
     *,
     include_legal: bool = True,
+    template_override: models.SignatureTemplate | None = None,
 ) -> RenderContext:
     template = None
-    if employee.template_id:
+    if template_override is not None:
+        # Draft / sample preview: never render another org's template.
+        if template_override.organization_id != org.id:
+            raise ValueError("No signature template configured")
+        template = template_override
+    elif employee.template_id:
         template = db.get(models.SignatureTemplate, employee.template_id)
         if template is not None and template.organization_id != org.id:
             template = None  # never render another org's template (same rule as the 2c backfill)
