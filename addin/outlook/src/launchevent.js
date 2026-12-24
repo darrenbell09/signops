@@ -1,0 +1,263 @@
+/*
+ * SignOps Outlook add-in: event-based signature insertion (Phase 2d).
+ * See docs/phase2d-outlook-addin.md.
+ *
+ * On OnNewMessageCompose: get an access token for SignOps' own API through nested app
+ * authentication (silent only), fetch the signed-in user's own rendered signature, and set it
+ * with body.setSignatureAsync. Any failure inserts nothing; the user's own Outlook signature
+ * stays and email is never blocked. Every path calls event.completed().
+ *
+ * Classic Outlook on Windows runs this file in a JavaScript-only runtime: one file, no imports
+ * at runtime (MSAL is bundled in by build.sh), Office.onReady callbacks don't run there, absolute
+ * URLs only. Outlook on the web and new Outlook load it from commands.html instead, and there the
+ * add-in MUST call Office.onReady(): office.js only sets up nested app auth for MSAL
+ * (window.__initializeNestedAppAuth) after Office.onReady() or Office.initialize.
+ * SignOps prepends `var SIGNOPS_ADDIN_CONFIG = {...};` (host, client ID, tenant) when serving.
+ * Logs carry short reason codes only: never tokens, addresses or signature HTML.
+ */
+/* global Office, SIGNOPS_ADDIN_CONFIG, console, fetch, setTimeout, clearTimeout */
+
+import { createNestablePublicClientApplication } from "@azure/msal-browser";
+
+const TOKEN_TIMEOUT_MS = 10000; // client creation plus the silent call
+const FETCH_TIMEOUT_MS = 8000;
+const GUARD_MS = 20000; // well under the 60 s mobile and ~300 s desktop limits; > TOKEN + FETCH
+const MAX_SIGNATURE_CHARS = 30000; // Office.Body.setSignatureAsync limit
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let pcaPromise = null;
+
+function log(code) {
+  try {
+    console.log("SignOps add-in: " + code);
+  } catch (e) {
+    // logging must never throw
+  }
+}
+
+function readConfig() {
+  const cfg = typeof SIGNOPS_ADDIN_CONFIG !== "undefined" ? SIGNOPS_ADDIN_CONFIG : null;
+  if (
+    !cfg ||
+    typeof cfg.apiBase !== "string" ||
+    cfg.apiBase.indexOf("https://") !== 0 ||
+    !GUID_RE.test(cfg.clientId || "") ||
+    !GUID_RE.test(cfg.tenantId || "")
+  ) {
+    return null;
+  }
+  return cfg;
+}
+
+function naaSupported() {
+  try {
+    return Office.context.requirements.isSetSupported("NestedAppAuth", "1.1");
+  } catch (e) {
+    return false;
+  }
+}
+
+function getPca(cfg) {
+  if (!pcaPromise) {
+    pcaPromise = createNestablePublicClientApplication({
+      auth: {
+        clientId: cfg.clientId,
+        authority: "https://login.microsoftonline.com/" + cfg.tenantId,
+      },
+      cache: { cacheLocation: "memoryStorage" },
+    }).catch((e) => {
+      pcaPromise = null;
+      throw e;
+    });
+  }
+  return pcaPromise;
+}
+
+// Drop the cached client, unless another event already replaced it.
+function forgetPca(promise) {
+  if (pcaPromise === promise) pcaPromise = null;
+}
+
+async function getToken(cfg) {
+  const current = getPca(cfg);
+  // Silent only: event handlers can't show UI. Admin consent is granted in advance.
+  let result;
+  try {
+    // One limit for creating the client and the silent call: either can hang (a host whose
+    // nested app auth bridge never answers). Without it the guard completes the event but the
+    // hung client stays cached, so every later compose would hang on it too.
+    result = await withTimeout(
+      current.then((pca) =>
+        pca.acquireTokenSilent({
+          scopes: ["api://" + cfg.clientId + "/access_as_user"],
+        })
+      ),
+      TOKEN_TIMEOUT_MS,
+      "token_timeout"
+    );
+  } catch (e) {
+    // If an event fired before office.js had set up nested app auth, MSAL fell back to its
+    // non-nested client and every later silent call would fail the same way for the life of
+    // this runtime. Forget the client (failed or timed out) so the next compose creates a
+    // fresh one.
+    forgetPca(current);
+    throw e;
+  }
+  if (!result || typeof result.accessToken !== "string" || !result.accessToken) {
+    forgetPca(current);
+    throw new Error("no_token");
+  }
+  return result.accessToken;
+}
+
+function withTimeout(promise, ms, code) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(code)), ms);
+  });
+  return Promise.race([promise, timeout]).then(
+    (v) => {
+      clearTimeout(timer);
+      return v;
+    },
+    (e) => {
+      clearTimeout(timer);
+      throw e;
+    }
+  );
+}
+
+async function fetchSignature(cfg, token) {
+  const res = await withTimeout(
+    fetch(cfg.apiBase + "/api/addin/outlook/signature", {
+      method: "GET",
+      headers: { Authorization: "Bearer " + token },
+      credentials: "omit",
+      cache: "no-cache",
+    }),
+    FETCH_TIMEOUT_MS,
+    "fetch_timeout"
+  );
+  if (res.status !== 200) {
+    throw new Error("http_" + res.status);
+  }
+  const body = await res.json();
+  if (
+    !body ||
+    typeof body.html !== "string" ||
+    !body.html ||
+    body.html.length > MAX_SIGNATURE_CHARS ||
+    !Array.isArray(body.addresses)
+  ) {
+    throw new Error("bad_response");
+  }
+  return body;
+}
+
+// The compose From address, or "" when it can't be read. Fails closed: no fallback to the
+// mailbox owner's address, because a shared or delegated From must never get the user's
+// signature. item.from.getAsync is Mailbox 1.7; setSignatureAsync (required) is 1.10.
+function fromAddress(item) {
+  return new Promise((resolve) => {
+    if (!item || !item.from || typeof item.from.getAsync !== "function") {
+      resolve("");
+      return;
+    }
+    try {
+      item.from.getAsync((r) => {
+        if (r && r.status === Office.AsyncResultStatus.Succeeded && r.value && r.value.emailAddress) {
+          resolve(String(r.value.emailAddress).toLowerCase());
+        } else {
+          resolve("");
+        }
+      });
+    } catch (e) {
+      resolve("");
+    }
+  });
+}
+
+function setSignature(item, html) {
+  return new Promise((resolve, reject) => {
+    item.body.setSignatureAsync(html, { coercionType: Office.CoercionType.Html }, (r) => {
+      if (r.status === Office.AsyncResultStatus.Succeeded) {
+        resolve();
+      } else {
+        reject(new Error("set_failed"));
+      }
+    });
+  });
+}
+
+async function insertSignature(isDone) {
+  const cfg = readConfig();
+  if (!cfg) throw new Error("not_configured");
+  if (!naaSupported()) throw new Error("naa_unsupported");
+  const item = Office.context.mailbox.item;
+  if (!item || !item.body || typeof item.body.setSignatureAsync !== "function") {
+    throw new Error("set_signature_unsupported");
+  }
+  const token = await getToken(cfg);
+  const sig = await fetchSignature(cfg, token);
+  const from = await fromAddress(item);
+  const addresses = sig.addresses.map((a) => String(a).toLowerCase());
+  // A shared or delegated mailbox: SignOps only knows the signed-in user's own signature.
+  if (!from) throw new Error("from_unavailable");
+  if (addresses.indexOf(from) === -1) throw new Error("from_not_user");
+  // The guard already completed the event: never touch the message after that.
+  if (isDone()) throw new Error("too_late");
+  await setSignature(item, sig.html);
+}
+
+function onNewMessageComposeHandler(event) {
+  let done = false;
+  let guard = null;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (guard !== null) clearTimeout(guard);
+    try {
+      event.completed();
+    } catch (e) {
+      log("complete_failed");
+    }
+  };
+  guard = setTimeout(() => {
+    log("guard_timeout");
+    finish();
+  }, GUARD_MS);
+  let work;
+  try {
+    work = insertSignature(() => done);
+  } catch (e) {
+    work = Promise.reject(e);
+  }
+  work.then(
+    () => {
+      log("inserted");
+      finish();
+    },
+    (e) => {
+      const code = e && /^[a-z0-9_]{1,40}$/.test(e.message || "") ? e.message : "error";
+      log(code);
+      finish();
+    }
+  );
+}
+
+// Outlook on the web / new Outlook: without this, office.js never initializes nested app auth
+// ("Your add-in should call Office.onReady() ... before using Nested App Auth"), MSAL gets no NAA
+// bridge, acquireTokenSilent fails and no signature is inserted. Harmless in classic Outlook on
+// Windows. associate stays at top level (not inside onReady) so that runtime still registers it.
+if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
+  try {
+    const ready = Office.onReady(() => {});
+    if (ready && typeof ready.catch === "function") ready.catch(() => {});
+  } catch (e) {
+    log("onready_failed");
+  }
+}
+
+if (typeof Office !== "undefined" && Office.actions && Office.actions.associate) {
+  Office.actions.associate("onNewMessageComposeHandler", onNewMessageComposeHandler);
+}

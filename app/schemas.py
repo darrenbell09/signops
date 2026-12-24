@@ -1,0 +1,451 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StrictInt, field_validator
+
+from app.links import https_link_or_empty
+from app.server_rule import valid_font_stack
+
+
+def _not_null(value):
+    # Omit a field to leave it unchanged. An explicit null for a NOT NULL column used to reach
+    # the database and 500 on IntegrityError; it is a validation error (422) instead.
+    if value is None:
+        raise ValueError("may be omitted but not null")
+    return value
+
+
+def _link(value: str | None) -> str | None:
+    # None (field omitted / explicit null) is handled by each model's own rules.
+    return None if value is None else https_link_or_empty(value)
+
+
+def _font(value: str | None) -> str | None:
+    # Font stacks go into style attributes (signatures and the server-side notice): family names
+    # only, never url(, semicolons, braces or anything else that can end the declaration.
+    if value is not None and not valid_font_stack(value):
+        raise ValueError("font stack: comma-separated family names (letters, digits, spaces, "
+                         "hyphens, optionally quoted), at most 200 characters")
+    return value
+
+
+class OrgCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    primary_color: str = "#0B3D2E"
+    accent_color: str = "#C45C26"
+    font_stack: str = "Arial, Helvetica, sans-serif"
+    website_url: str = ""
+
+    @field_validator("website_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+    @field_validator("font_stack")
+    @classmethod
+    def _font_stack(cls, value):
+        return _font(value)
+
+
+class OrgUpdate(BaseModel):
+    name: str | None = None
+    primary_color: str | None = None
+    accent_color: str | None = None
+    font_stack: str | None = None
+    website_url: str | None = None
+    logo_asset_id: StrictInt | None = None  # nullable column: null removes the logo; "1", true and 1.0 -> 422
+
+    @field_validator("name", "primary_color", "accent_color", "font_stack", "website_url")
+    @classmethod
+    def _no_null(cls, value):
+        return _not_null(value)
+
+    @field_validator("font_stack")
+    @classmethod
+    def _font_stack(cls, value):
+        return _font(value)
+
+    @field_validator("website_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+
+class OrgOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    primary_color: str
+    accent_color: str
+    font_stack: str
+    website_url: str
+    logo_asset_id: int | None
+    created_at: datetime
+
+
+class LegalCreate(BaseModel):
+    title: str = "Legal notice"
+    body_html: str = Field(min_length=1)
+    dedup_marker: str = "SIGNOPS-LEGAL"
+    apply_external: bool = True
+    apply_internal: bool = False
+
+
+class LegalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    title: str
+    body_html: str
+    dedup_marker: str
+    apply_external: bool
+    apply_internal: bool
+    version: int
+    is_active: bool
+    created_at: datetime
+
+
+class TemplateCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    layout: str = "classic"
+    show_photo: bool = False
+    show_logo: bool = True
+    cta_label: str = ""
+    cta_url: str = ""
+    social_linkedin: bool = True
+    social_x: bool = False
+    social_website: bool = True
+    locked: bool = True
+    legal_notice_id: StrictInt | None = None  # "1", true and 1.0 are refused (422)
+    is_default: bool = False
+
+    @field_validator("cta_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+
+class TemplateUpdate(BaseModel):
+    name: str | None = None
+    layout: str | None = None
+    show_photo: bool | None = None
+    show_logo: bool | None = None
+    cta_label: str | None = None
+    cta_url: str | None = None
+    social_linkedin: bool | None = None
+    social_x: bool | None = None
+    social_website: bool | None = None
+    locked: bool | None = None
+    legal_notice_id: StrictInt | None = None  # "1", true and 1.0 are refused (422)
+    is_default: bool | None = None
+
+    # Omit a field to leave it unchanged. An explicit null for a NOT NULL column used to reach
+    # the database and 500 on IntegrityError; reject it as a validation error (422) instead.
+    # legal_notice_id may be null (no legal notice).
+    @field_validator(
+        "name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",
+        "social_x", "social_website", "locked", "is_default",
+    )
+    @classmethod
+    def _no_null(cls, v):
+        return _not_null(v)
+
+    @field_validator("cta_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+
+class TemplateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    name: str
+    layout: str
+    show_photo: bool
+    show_logo: bool
+    cta_label: str
+    cta_url: str
+    social_linkedin: bool
+    social_x: bool
+    social_website: bool
+    locked: bool
+    legal_notice_id: int | None
+    is_default: bool
+    created_at: datetime
+
+
+class EmployeeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    email: str
+    first_name: str
+    last_name: str
+    job_title: str
+    department: str
+    phone: str
+    mobile: str
+    linkedin_url: str
+    x_url: str
+    photo_url: str
+    template_id: int | None
+    active: bool
+    display_name: str = ""
+    office: str = ""
+    company: str = ""
+    source: str = "csv"
+    template_source: str | None = "default"
+    template_rule_id: int | None = None
+    template_assigned_at: datetime | None = None
+
+
+class EmployeeUpdate(BaseModel):
+    # B3: template_id is not editable here. A template change goes through a one-user
+    # override preview and confirm (POST /api/employees/{id}/template-override/preview).
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = None
+    last_name: str | None = None
+    job_title: str | None = None
+    department: str | None = None
+    phone: str | None = None
+    mobile: str | None = None
+    linkedin_url: str | None = None
+    x_url: str | None = None
+    photo_url: str | None = None
+    active: bool | None = None
+
+    # Every column behind these fields is NOT NULL; "" still clears a text field.
+    @field_validator(
+        "first_name", "last_name", "job_title", "department", "phone", "mobile", "linkedin_url",
+        "x_url", "photo_url", "active",
+    )
+    @classmethod
+    def _no_null(cls, value):
+        return _not_null(value)
+
+    @field_validator("linkedin_url", "x_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+
+class AssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    provider: str
+    provider_ref: str
+    filename: str
+    content_type: str
+    public_url: str
+    content_hash: str
+
+
+class AssetUrlCreate(BaseModel):
+    public_url: str = Field(min_length=8, max_length=1000)
+    filename: str = ""
+    content_type: str = "image/png"
+    set_as_logo: bool = False
+
+
+class AssignByDepartment(BaseModel):
+    department: str = Field(min_length=1, max_length=200)
+    template_id: int
+
+
+class RenderOut(BaseModel):
+    employee_id: int
+    email: EmailStr | str
+    html: str
+    plain_text: str
+    deploy: dict
+    preview_html: str | None = None  # Rewritten for preview iframe only; html is for Copy HTML
+
+
+class ProvidersOut(BaseModel):
+    directory: str
+    assets: str
+    deploy: str
+    planned_adapters: list[str]
+
+
+class DirectoryProviderStatus(BaseModel):
+    provider: str
+    label: str
+    configured: bool
+    auth_method: str | None
+    credential_mode: str | None = None  # Google only: "keyless" or "key_file"
+    missing: list[str]
+    permissions: list[str]
+    warnings: list[str]
+    last_run: "DirectorySyncRunOut | None" = None
+
+
+class DirectorySyncRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    provider: str
+    status: str
+    created: int
+    updated: int
+    unchanged: int
+    deactivated: int
+    skipped: int
+    conflicts: int
+    groups: int
+    error: str
+    started_at: datetime
+    finished_at: datetime | None
+    trigger: str = "manual"
+
+
+class DirectoryScheduleOut(BaseModel):
+    enabled: bool
+    minutes: int  # 0 when off
+    providers: list[str]
+    disabled_reason: str | None = None
+    next_due: dict[str, datetime | None] = {}  # provider -> next run time (None = due now)
+
+
+class DirectoryStatusOut(BaseModel):
+    admin_guard: str  # "token" | "sso" | "sso+token" (IT sign-in with the break-glass token allowed)
+    providers: list[DirectoryProviderStatus]
+    synced_people: int
+    groups: int
+    schedule: DirectoryScheduleOut | None = None
+
+
+class DirectoryGroupOut(BaseModel):
+    id: int
+    external_id: str = ""
+    source: str
+    kind: str
+    name: str
+    email: str
+    member_count: int
+
+
+DirectoryProviderStatus.model_rebuild()
+
+
+# ---- Slice 2b: Gmail signature push ------------------------------------------
+
+
+class GmailPushStatusOut(BaseModel):
+    provider: str
+    label: str
+    configured: bool
+    auth_method: str | None
+    credential_mode: str | None = None  # "keyless" or "key_file"
+    key_env: str | None
+    missing: list[str]
+    permissions: list[str]
+    warnings: list[str]
+    eligible_users: int
+    concurrency: int
+    max_failure_pct: float
+    max_signature_chars: int
+
+
+class GmailPreviewIn(BaseModel):
+    target: Literal["all", "group", "user"]
+    group_id: int | None = None
+    employee_id: int | None = None
+
+
+class GmailPushIn(BaseModel):
+    confirm: int = Field(ge=0)
+
+
+class GmailPushRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    provider: str
+    target_kind: str
+    target_ref: str
+    status: str
+    targeted: int
+    planned_updates: int
+    unchanged: int
+    blocked: int
+    read_errors: int
+    updated: int
+    failed: int
+    skipped: int
+    not_attempted: int
+    error_code: str
+    error: str
+    created_at: datetime
+    expires_at: datetime | None
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class GmailPreviewItemOut(BaseModel):
+    employee_id: int
+    email: str
+    action: str
+    error_code: str = ""
+    message: str = ""
+    warnings: list[str] = []
+    diff: list[str] = []
+
+
+class GmailPreviewOut(BaseModel):
+    run: GmailPushRunOut
+    confirm_required: int
+    items: list[GmailPreviewItemOut]
+
+
+class GmailPushResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    employee_id: int
+    email: str
+    action: str
+    outcome: str
+    error_code: str
+    warnings: str
+    finished_at: datetime | None
+
+
+class GmailPushRunDetailOut(BaseModel):
+    run: GmailPushRunOut
+    results: list[GmailPushResultOut]
+
+
+# ---- Slice 2c: assignment rules ----------------------------------------------------------
+
+
+class RuleApplyIn(BaseModel):
+    confirm: int
+
+
+class OverridePreviewIn(BaseModel):
+    template_id: int | None  # null clears the override
+
+
+# ---- Slice 3a: server-side legal notice (Microsoft 365 mail flow rule scripts) --------------
+
+
+class ServerRuleMarkerIn(BaseModel):
+    rotate: StrictBool = False  # true replaces an existing marker; false only creates a missing one
+
+
+class ServerRuleScriptsIn(BaseModel):
+    group: str = Field(..., max_length=256)  # pilot or all-staff group (FromMemberOf)
+    priority: StrictInt = Field(0, ge=0, le=999)
+    expiry: str | None = Field(None, max_length=12)  # digits only, yyyyMMddHHmm
+    clear_expiry: StrictBool = False
+    # Also except the legacy SIGNOPS-LEGAL marker (signatures rendered before the per-org marker
+    # still carry it). Turn off once every signature has been redeployed.
+    legacy_marker_exception: StrictBool = True

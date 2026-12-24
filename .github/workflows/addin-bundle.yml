@@ -1,0 +1,52 @@
+# Phase 2d: the committed Outlook add-in bundle must be exactly what the source and the pinned
+# lockfile produce. Rebuilds it (npm ci --ignore-scripts, esbuild) and fails on any difference.
+# Also runs the add-in's behavioural tests (node:test, no npm deps; Devin #36 follow-up).
+# Runs on pull requests and pushes to main that touch addin/ or this file; a newer push to the same
+# PR cancels the run in progress. Read-only token, no secrets, no deployment.
+name: addin-bundle
+
+on:
+  pull_request:
+    paths:
+      - "addin/**"
+      - ".github/workflows/addin-bundle.yml"
+  push:
+    branches: [main]
+    paths:
+      - "addin/**"
+      - ".github/workflows/addin-bundle.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rebuild-and-diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+      - name: Behavioural tests (src/launchevent.js)
+        working-directory: addin/outlook
+        run: node --test test/launchevent.test.js
+      - name: Rebuild the bundle from the lockfile
+        run: bash addin/outlook/build.sh
+      - name: Bundle smoke test (Office.onReady before nested app auth)
+        working-directory: addin/outlook
+        run: node --test test/bundle-naa.test.js
+      - name: Committed bundle matches the rebuild
+        run: |
+          if ! git diff --exit-code --stat -- addin/outlook/launchevent.bundle.js; then
+            echo "::error file=addin/outlook/launchevent.bundle.js::Bundle differs from a clean rebuild. Run bash addin/outlook/build.sh and commit the result."
+            exit 1
+          fi
+          test -z "$(git status --porcelain -- addin/outlook ':!addin/outlook/node_modules')" \
+            || { git status --porcelain -- addin/outlook; echo "::error::Build changed tracked files"; exit 1; }

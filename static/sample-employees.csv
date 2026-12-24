@@ -1,0 +1,4 @@
+email,first_name,last_name,job_title,department,phone,mobile,linkedin_url,x_url
+alex.rivera@acme.example,Alex,Rivera,Head of IT,Information Technology,+1-555-0100,+1-555-0101,https://www.linkedin.com/in/example,
+jordan.lee@acme.example,Jordan,Lee,Marketing Manager,Marketing,+1-555-0102,,https://www.linkedin.com/in/example,https://x.com/example
+sam.okonkwo@acme.example,Sam,Okonkwo,Legal Counsel,Legal,+1-555-0103,+1-555-0104,,

@@ -1,0 +1,51 @@
+# Security Policy
+
+## Reporting Security Vulnerabilities
+
+If you discover a security vulnerability in SignOps, please report it via GitHub's private vulnerability reporting:
+
+1. Go to the [Security Advisories](https://github.com/darrenbell09/signops/security/advisories) page
+2. Click "Report a vulnerability"
+3. Fill in the details of the vulnerability
+4. Submit the report
+
+GitHub's private vulnerability reporting ensures that the vulnerability details remain confidential until a fix is available.
+
+## What to Include in Your Report
+
+When reporting a security vulnerability, please include:
+
+- A description of the vulnerability
+- Steps to reproduce the issue
+- Potential impact of the vulnerability
+- Any suggested fixes or mitigations (optional)
+
+## Response Timeline
+
+We take security vulnerabilities seriously and will respond as quickly as possible. You can expect:
+
+- An initial acknowledgment within 48 hours
+- Regular updates on our progress
+- Credit for responsible disclosure (if desired)
+
+## Support Channels
+
+For questions about SignOps security or this policy:
+
+- **GitHub Issues**: For general security questions
+
+**Do not use this channel to report vulnerabilities.** Use GitHub's private vulnerability reporting instead.
+
+## Out of Scope
+
+- Vulnerabilities in third-party dependencies (report these to the respective maintainers)
+- Issues that require physical access to a user's machine
+- Social engineering attacks
+
+## Security Updates
+
+Security updates will be released as patches to affected versions. We recommend:
+
+- Subscribe to GitHub notifications for this repository
+- Keep your SignOps installation up to date
+- Review the changelog table in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for security-related updates

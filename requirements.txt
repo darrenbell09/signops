@@ -1,0 +1,43 @@
+fastapi==0.159.1
+starlette==1.9.0
+uvicorn[standard]==0.34.0
+sqlalchemy==2.0.36
+psycopg==3.2.9
+# Explicit binary wheel: some hosts do not resolve extras from psycopg[binary].
+psycopg-binary==3.2.9
+pydantic==2.10.4
+pydantic-settings==2.7.0
+email-validator==2.2.0
+python-multipart==0.0.32
+httpx==0.28.1
+cryptography==50.0.2
+google-auth==2.62.0
+requests==2.34.2
+pyasn1==0.6.4
+pyasn1-modules==0.4.2
+urllib3==2.8.0
+charset-normalizer==3.5.2
+certifi==2026.10.19
+
+# Indirect dependencies, pinned (from pip freeze of a clean install of the lines above).
+# Test-only packages are in requirements-dev.txt. requirements.lock adds hashes (see README).
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.15.1
+cffi==2.1.1
+click==8.5.0
+dnspython==2.9.0
+h11==0.16.0
+httpcore==1.0.9
+httptools==0.9.0
+idna==3.20
+opentelemetry-api==1.45.1
+pycparser==3.11
+pydantic_core==2.27.2
+python-dotenv==1.2.4
+PyYAML==6.0.3
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+uvloop==0.23.0; sys_platform != "win32" and sys_platform != "cygwin" and platform_python_implementation != "PyPy"
+watchfiles==1.3.0
+websockets==17.3

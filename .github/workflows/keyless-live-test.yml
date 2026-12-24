@@ -1,0 +1,68 @@
+# Live keyless Google Workspace directory-sync test (read-only, counts only).
+#
+# GitHub OIDC -> Workload Identity Federation (pool signops-github, provider signops-gha in
+# project signops-test) -> IAM Credentials generateAccessToken for signops-sync with the four
+# admin.directory.*.readonly scopes -> SignOps' real directory sync into a throwaway SQLite DB.
+# No service account key and no secrets in the repo. The Google side only trusts this exact
+# workflow file on this branch, started by workflow_dispatch (see docs/keyless-github-actions.md).
+#
+# The push trigger exists only so GitHub registers the workflow from this branch (a
+# workflow_dispatch-only file must otherwise be on the default branch first). Push runs do no
+# Google calls: they run the offline tests for the live-check script.
+name: keyless-live-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/keyless-wif-test]
+    paths:
+      - .github/workflows/keyless-live-test.yml
+      - scripts/keyless_live_check.py
+      - tests/test_keyless_live_check.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyless-live-test
+  cancel-in-progress: false
+
+jobs:
+  offline-tests:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install (pinned, hashed)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --require-hashes -r requirements-dev.lock
+      - name: Offline tests (no network, no Google)
+        run: .venv/bin/python -m pytest -q tests/test_keyless_live_check.py tests/test_google_keyless.py
+
+  live-directory-sync:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/keyless-wif-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC token for Workload Identity Federation; nothing else
+    env:
+      WIF_AUDIENCE: //iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/signops-github/providers/signops-gha
+      GOOGLE_SERVICE_ACCOUNT_EMAIL: signops-sync@signops-test.iam.gserviceaccount.com
+      GOOGLE_AUTH_MODE: keyless
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install (pinned, hashed)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --require-hashes -r requirements.lock
+      - name: Read-only keyless directory sync (prints counts and PASS/FAIL only)
+        env:
+          GOOGLE_CUSTOMER_ID: ${{ secrets.SIGNOPS_TEST_GOOGLE_CUSTOMER_ID }}
+        run: .venv/bin/python scripts/keyless_live_check.py --github-oidc

@@ -1,0 +1,676 @@
+"""Slice 2d: Outlook add-in. No network: access tokens are signed with in-process RSA keys and
+the tenant JWKS is served through httpx.MockTransport (same seam as the IT sign-in tests)."""
+
+import hashlib
+import json
+import re
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import httpx
+import pytest
+
+from tests.rules_fixtures import ADMIN, AUTH, session
+from tests.test_it_signin import KEY, OTHER_KEY, jwk, make_jwt
+
+TENANT = "11111111-2222-3333-4444-555555555555"
+OTHER_TENANT = "99999999-2222-3333-4444-555555555555"
+CLIENT = "0a0b0c0d-1111-2222-3333-444444444444"
+ISS = f"https://login.microsoftonline.com/{TENANT}/v2.0"
+JWKS = f"https://login.microsoftonline.com/{TENANT}/discovery/v2.0/keys"
+OID = "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+ROOT = Path(__file__).resolve().parent.parent
+SIG = "/api/addin/outlook/signature"
+
+
+class FakeJwks:
+    def __init__(self):
+        self.fetches = 0
+        self.keys = [jwk(KEY, "k1")]
+        self.status = 200
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and str(request.url) == JWKS:
+            self.fetches += 1
+            if self.status != 200:
+                return httpx.Response(self.status)
+            return httpx.Response(200, json={"keys": self.keys})
+        return httpx.Response(404)
+
+
+@pytest.fixture()
+def idp(monkeypatch):
+    from app import outlook_addin, sso
+
+    fake = FakeJwks()
+    monkeypatch.setattr(sso, "http_client_factory", lambda: httpx.Client(transport=httpx.MockTransport(fake.handle)))
+    sso.jwks_cache.clear()
+    outlook_addin.signature_cache.clear()
+    yield fake
+    sso.jwks_cache.clear()
+    outlook_addin.signature_cache.clear()
+
+
+def configure(monkeypatch, **extra):
+    from app.config import get_settings
+
+    values = {
+        "PUBLIC_BASE_URL": "https://testserver",
+        "OUTLOOK_ADDIN_ENABLED": "true",
+        "OUTLOOK_ADDIN_CLIENT_ID": CLIENT,
+        "OUTLOOK_ADDIN_TENANT_ID": TENANT,
+    }
+    values.update(extra)
+    for name, value in values.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+
+
+@pytest.fixture()
+def addin(env, monkeypatch, idp):
+    configure(monkeypatch)
+    yield env
+
+
+def claims(**override):
+    now = int(time.time())
+    base = {"iss": ISS, "aud": CLIENT, "azp": CLIENT, "tid": TENANT, "ver": "2.0", "oid": OID,
+            "scp": "access_as_user", "preferred_username": "Ada.Lovelace@contoso.example",
+            "idp": ISS, "iat": now, "nbf": now, "exp": now + 3600, "sub": "s"}
+    base.update(override)
+    return {k: v for k, v in base.items() if v is not None}
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def add_employee(email="ada.lovelace@contoso.example", source="m365", ext=OID, active=True, **fields):
+    from app import models, services
+
+    db = session()
+    try:
+        org = services.get_or_bootstrap_org(db)
+        emp = models.Employee(organization_id=org.id, email=email, first_name=fields.pop("first_name", "Ada"),
+                              last_name="Lovelace", job_title=fields.pop("job_title", "Engineer"),
+                              source=source, external_id=ext, active=active, **fields)
+        db.add(emp)
+        db.commit()
+        return emp.id
+    finally:
+        db.close()
+
+
+def set_employee(emp_id, **fields):
+    from app import models
+
+    db = session()
+    try:
+        emp = db.get(models.Employee, emp_id)
+        for k, v in fields.items():
+            setattr(emp, k, v)
+        db.commit()
+    finally:
+        db.close()
+
+
+# ---- off by default / misconfigured --------------------------------------------------------------
+
+PUBLIC_ROUTES = ["/addin/outlook/commands.html", "/addin/outlook/launchevent.js",
+                 "/.well-known/microsoft-officeaddins-allowed.json", "/addin/outlook/icon-64.png", SIG]
+
+
+def test_everything_404s_when_off(env, idp):
+    for path in PUBLIC_ROUTES:
+        assert env.get(path).status_code == 404, path
+    assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code == 404
+    assert env.options(SIG).status_code == 404
+    assert env.get("/api/health").json()["outlook_addin"] == "off"
+    assert idp.fetches == 0
+
+
+@pytest.mark.parametrize("extra", [
+    {"OUTLOOK_ADDIN_CLIENT_ID": "not-a-guid"},
+    {"OUTLOOK_ADDIN_CLIENT_ID": None},
+    {"OUTLOOK_ADDIN_TENANT_ID": "common"},
+    {"OUTLOOK_ADDIN_TENANT_ID": "contoso.onmicrosoft.com"},
+    {"PUBLIC_BASE_URL": "http://testserver"},
+    {"PUBLIC_BASE_URL": "https://testserver/signops"},
+])
+def test_misconfigured_stays_off(env, monkeypatch, idp, extra):
+    configure(monkeypatch, **extra)
+    assert env.get("/api/health").json()["outlook_addin"] == "misconfigured"
+    for path in PUBLIC_ROUTES:
+        assert env.get(path).status_code == 404, path
+    assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code == 404
+
+
+def test_health_on_shows_no_ids(addin):
+    body = addin.get("/api/health")
+    assert body.json()["outlook_addin"] == "on"
+    assert CLIENT not in body.text and TENANT not in body.text
+
+
+# ---- signature endpoint --------------------------------------------------------------------------
+
+
+def test_happy_path_returns_own_signature(addin, idp):
+    add_employee()
+    res = addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["email"] == "ada.lovelace@contoso.example"
+    assert body["addresses"] == ["ada.lovelace@contoso.example"]
+    assert "Ada" in body["html"] and "<script" not in body["html"].lower()
+    assert res.headers["access-control-allow-origin"] == "*"
+    assert "access-control-allow-credentials" not in res.headers
+    assert res.headers["vary"] == "Authorization"
+    assert res.headers["cache-control"] == "private, max-age=300"
+    assert re.fullmatch(r'"[0-9a-f]{32}"', res.headers["etag"])
+    assert res.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
+
+
+def test_admin_token_is_not_needed_and_not_accepted(addin):
+    add_employee()
+    assert addin.get(SIG).json() == {"error": "missing_token"}
+    res = addin.get(SIG, headers=AUTH)
+    assert res.status_code == 401 and res.headers["www-authenticate"] == 'Bearer error="invalid_token"'
+    assert ADMIN not in res.text
+
+
+def test_upn_alias_is_listed_when_different(addin):
+    add_employee(email="ada@contoso.example")
+    body = addin.get(SIG, headers=bearer(make_jwt(claims()))).json()
+    assert body["addresses"] == ["ada@contoso.example", "ada.lovelace@contoso.example"]
+
+
+def test_falls_back_to_unique_upn_for_csv_rows(addin):
+    add_employee(source="csv", ext="")
+    res = addin.get(SIG, headers=bearer(make_jwt(claims(oid="00000000-0000-0000-0000-000000000001"))))
+    assert res.status_code == 200 and res.json()["email"] == "ada.lovelace@contoso.example"
+
+
+def test_ambiguous_upn_gets_nothing(addin):
+    add_employee(source="csv", ext="")
+    add_employee(email="ADA.LOVELACE@contoso.example", source="google", ext="g1")
+    res = addin.get(SIG, headers=bearer(make_jwt(claims(oid="00000000-0000-0000-0000-000000000001"))))
+    assert res.status_code == 404 and res.json() == {"error": "no_signature"}
+
+
+def test_inactive_person_gets_nothing(addin):
+    add_employee(active=False)
+    # an active CSV row with the same UPN must not be picked up for a disabled synced person
+    add_employee(source="csv", ext="")
+    res = addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert res.status_code == 404 and res.json() == {"error": "no_signature"}
+
+
+def test_upn_never_claims_a_row_linked_to_another_entra_identity(addin, caplog):
+    # Review BLOCKER (IDOR): Grace's synced row is bound to her object ID. A valid token for a
+    # different object ID that carries her UPN (recreated account, reassigned address) must not
+    # get her signature through the email fallback.
+    grace_oid = "7a7a7a7a-1111-4222-8333-944444444444"
+    add_employee(email="grace@contoso.example", ext=grace_oid, first_name="Grace")
+    caplog.set_level("INFO", logger="signops.outlook_addin")
+    tok = make_jwt(claims(oid="00000000-0000-0000-0000-000000000001", preferred_username="grace@contoso.example"))
+    res = addin.get(SIG, headers=bearer(tok))
+    assert res.status_code == 404 and res.json() == {"error": "no_signature"}
+    assert "Grace" not in res.text and "grace@" not in res.text
+    assert "linked_to_other_identity" in caplog.text
+    assert grace_oid not in caplog.text and "grace@contoso.example" not in caplog.text
+    # her own token still works
+    own = make_jwt(claims(oid=grace_oid, preferred_username="grace@contoso.example"))
+    assert addin.get(SIG, headers=bearer(own)).json()["email"] == "grace@contoso.example"
+
+
+def test_upn_can_claim_an_m365_row_without_an_object_id(addin):
+    add_employee(source="m365", ext="")
+    res = addin.get(SIG, headers=bearer(make_jwt(claims(oid="00000000-0000-0000-0000-000000000001"))))
+    assert res.status_code == 200 and res.json()["email"] == "ada.lovelace@contoso.example"
+
+
+@pytest.mark.parametrize("source,ext", [("google", "103456789012345678901"), ("csv", "EMP-0042")])
+def test_non_m365_rows_with_an_external_id_stay_claimable_by_email(addin, source, ext):
+    """Devin #35 follow-up: only an m365 row with an object ID is bound to one Entra identity.
+    A Google row (its external_id is a Google user ID) or a CSV row that still carries an ID has
+    no Entra identity, so the token's UPN still claims it (the add-in signature lookup)."""
+    add_employee(source=source, ext=ext)
+    res = addin.get(SIG, headers=bearer(make_jwt(claims(oid="00000000-0000-0000-0000-000000000001"))))
+    assert res.status_code == 200, res.text
+    assert res.json()["email"] == "ada.lovelace@contoso.example"
+
+
+def test_inactive_linked_row_sharing_an_email_with_an_active_csv_row(addin):
+    """Documented in docs/phase2d-outlook-addin.md: the linked person's own token (matching object
+    ID) gets nothing, while a token with a different object ID falls back to the email lookup,
+    which only sees active rows, and gets the active CSV row."""
+    add_employee(active=False)  # m365, linked to OID, disabled
+    add_employee(source="csv", ext="", first_name="Csvada")
+    own = addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert own.status_code == 404 and own.json() == {"error": "no_signature"}
+    other = addin.get(SIG, headers=bearer(make_jwt(claims(oid="00000000-0000-0000-0000-000000000001"))))
+    assert other.status_code == 200 and "Csvada" in other.json()["html"]
+
+
+def test_inactive_email_only_person_gets_nothing(addin):
+    add_employee(source="csv", ext="", active=False)
+    res = addin.get(SIG, headers=bearer(make_jwt(claims(oid="00000000-0000-0000-0000-000000000001"))))
+    assert res.status_code == 404 and res.json() == {"error": "no_signature"}
+
+
+def test_unknown_person_gets_nothing(addin):
+    add_employee(email="someone.else@contoso.example", ext="6f1c2d3e-0000-4c6d-8e9f-0a1b2c3d4e5f")
+    res = addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert res.status_code == 404
+
+
+def test_only_ever_the_callers_own_signature(addin):
+    add_employee()
+    add_employee(email="grace@contoso.example", ext="7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f", first_name="Grace")
+    for q in ("?email=grace@contoso.example", "?id=2", "?oid=7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"):
+        body = addin.get(SIG + q, headers=bearer(make_jwt(claims()))).json()
+        assert body["email"] == "ada.lovelace@contoso.example" and "Grace" not in body["html"]
+
+
+@pytest.mark.parametrize("override,reason", [
+    ({"tid": OTHER_TENANT}, "wrong_tenant"),
+    ({"iss": f"https://login.microsoftonline.com/{OTHER_TENANT}/v2.0"}, "wrong_issuer"),
+    ({"iss": f"https://sts.windows.net/{TENANT}/"}, "wrong_issuer"),
+    ({"ver": "1.0"}, "wrong_token_version"),
+    ({"ver": None}, "wrong_token_version"),
+    ({"aud": f"api://{CLIENT}"}, "wrong_audience"),
+    ({"aud": "00000003-0000-0000-c000-000000000000"}, "wrong_audience"),
+    ({"aud": [CLIENT]}, "wrong_audience"),
+    ({"azp": "deadbeef-1111-2222-3333-444444444444"}, "wrong_client"),
+    ({"azp": None}, "wrong_client"),
+    ({"scp": "User.Read"}, "missing_scope"),
+    ({"scp": "access_as_user_x"}, "missing_scope"),
+    ({"scp": None, "roles": ["access_as_user"]}, "missing_scope"),
+    ({"idtyp": "app"}, "app_token"),
+    ({"idp": "https://sts.windows.net/99999999-2222-3333-4444-555555555555/"}, "guest_account"),
+    ({"idp": "live.com"}, "guest_account"),
+    ({"acct": 1}, "guest_account"),
+    ({"acct": "1"}, "guest_account"),
+    ({"exp": int(time.time()) - 600}, "token_expired"),
+    ({"exp": None}, "malformed_token"),
+    ({"exp": True}, "malformed_token"),
+    ({"iat": int(time.time()) + 600}, "token_not_yet_valid"),
+    ({"nbf": int(time.time()) + 600}, "token_not_yet_valid"),
+    ({"oid": None}, "missing_identity"),
+    ({"oid": "not-a-guid"}, "missing_identity"),
+])
+def test_token_claims_refused(addin, override, reason):
+    add_employee()
+    res = addin.get(SIG, headers=bearer(make_jwt(claims(**override))))
+    assert res.status_code == 401, res.text
+    assert res.json() == {"error": reason}
+    assert res.headers["access-control-allow-origin"] == "*"
+    assert res.headers["cache-control"] == "no-store"
+
+
+def test_member_idp_forms_accepted(addin):
+    add_employee()
+    for idp_value in (None, ISS, f"https://sts.windows.net/{TENANT}/"):
+        assert addin.get(SIG, headers=bearer(make_jwt(claims(idp=idp_value)))).status_code == 200
+    assert addin.get(SIG, headers=bearer(make_jwt(claims(acct=0)))).status_code == 200
+
+
+def test_small_clock_skew_accepted(addin):
+    add_employee()
+    now = int(time.time())
+    tok = make_jwt(claims(exp=now - 60, iat=now + 60, nbf=now + 60))
+    assert addin.get(SIG, headers=bearer(tok)).status_code == 200
+
+
+@pytest.mark.parametrize("make,reason", [
+    (lambda: make_jwt(claims(), alg="HS256"), "bad_algorithm"),
+    (lambda: make_jwt(claims(), alg="none"), "bad_algorithm"),
+    (lambda: make_jwt(claims(), header_extra={"crit": ["exp"]}), "bad_algorithm"),
+    (lambda: make_jwt(claims(), header_extra={"nonce": "graph-style"}), "wrong_audience"),
+    (lambda: make_jwt(claims(), kid=None), "unknown_signing_key"),
+    (lambda: make_jwt(claims(), kid="k-unknown"), "unknown_signing_key"),
+    (lambda: make_jwt(claims(), key=OTHER_KEY), "bad_signature"),
+    (lambda: "a.b", "malformed_token"),
+    (lambda: "x" * 20000 + ".a.b", "malformed_token"),
+    (lambda: "!!!.###.$$$", "malformed_token"),
+])
+def test_token_shape_refused(addin, make, reason):
+    add_employee()
+    res = addin.get(SIG, headers=bearer(make()))
+    assert res.status_code == 401
+    assert res.json() == {"error": reason}
+
+
+def test_tampered_payload_refused(addin):
+    add_employee()
+    good = make_jwt(claims())
+    h, _, s = good.split(".")
+    import base64
+    forged = base64.urlsafe_b64encode(json.dumps(claims(oid="7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f")).encode())
+    res = addin.get(SIG, headers=bearer(f"{h}.{forged.rstrip(b'=').decode()}.{s}"))
+    assert res.status_code == 401 and res.json() == {"error": "bad_signature"}
+
+
+def test_non_bearer_schemes_refused(addin):
+    add_employee()
+    tok = make_jwt(claims())
+    for value in (f"Basic {tok}", tok, "Bearer ", "Bearer"):
+        res = addin.get(SIG, headers={"Authorization": value})
+        assert res.status_code == 401 and res.json() == {"error": "missing_token"}
+
+
+def test_jwks_outage_is_503_and_reason_only(addin, idp):
+    add_employee()
+    idp.status = 500
+    res = addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert res.status_code == 503 and res.json() == {"error": "jwks_unavailable"}
+
+
+def test_refusals_log_reason_not_token(addin, caplog):
+    add_employee()
+    tok = make_jwt(claims(tid=OTHER_TENANT))
+    with caplog.at_level("INFO"):
+        addin.get(SIG, headers=bearer(tok))
+    text = caplog.text
+    assert "wrong_tenant" in text
+    assert tok not in text and tok.split(".")[1] not in text and OID not in text
+
+
+def test_uses_only_configured_tenant_jwks(addin, idp):
+    add_employee()
+    addin.get(SIG, headers=bearer(make_jwt(claims())))
+    addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert idp.fetches == 1  # cached by the shared JWKS cache
+
+
+# ---- cache and conditional requests --------------------------------------------------------------
+
+
+def test_etag_304(addin):
+    add_employee()
+    tok = make_jwt(claims())
+    first = addin.get(SIG, headers=bearer(tok))
+    etag = first.headers["etag"]
+    again = addin.get(SIG, headers={**bearer(tok), "If-None-Match": etag})
+    assert again.status_code == 304 and again.content == b""
+    assert again.headers["etag"] == etag
+    assert addin.get(SIG, headers={**bearer(tok), "If-None-Match": '"nope"'}).status_code == 200
+
+
+def test_cache_serves_until_ttl_then_rerenders(addin, monkeypatch):
+    emp = add_employee()
+    tok = make_jwt(claims())
+    first = addin.get(SIG, headers=bearer(tok)).json()
+    set_employee(emp, job_title="Chief Analytical Engine Officer")
+    assert addin.get(SIG, headers=bearer(tok)).json()["html"] == first["html"]  # within TTL
+    from app import outlook_addin
+
+    outlook_addin.signature_cache.clear()
+    assert "Chief Analytical Engine Officer" in addin.get(SIG, headers=bearer(tok)).json()["html"]
+
+
+def test_cache_zero_disables_cache(addin, monkeypatch):
+    configure(monkeypatch, OUTLOOK_ADDIN_CACHE_SECONDS="0")
+    emp = add_employee()
+    tok = make_jwt(claims())
+    res = addin.get(SIG, headers=bearer(tok))
+    assert res.headers["cache-control"] == "no-store"
+    set_employee(emp, job_title="Chief Analytical Engine Officer")
+    assert "Chief Analytical Engine Officer" in addin.get(SIG, headers=bearer(tok)).json()["html"]
+
+
+def test_cache_never_serves_a_leaver(addin):
+    emp = add_employee()
+    tok = make_jwt(claims())
+    assert addin.get(SIG, headers=bearer(tok)).status_code == 200
+    set_employee(emp, active=False)
+    assert addin.get(SIG, headers=bearer(tok)).status_code == 404
+
+
+def test_cache_hit_is_dropped_when_the_email_changes(addin):
+    emp = add_employee()
+    tok = make_jwt(claims())
+    assert addin.get(SIG, headers=bearer(tok)).json()["email"] == "ada.lovelace@contoso.example"
+    set_employee(emp, email="ada.byron@contoso.example")
+    body = addin.get(SIG, headers=bearer(tok)).json()
+    assert body["email"] == "ada.byron@contoso.example"
+    assert body["addresses"] == ["ada.byron@contoso.example", "ada.lovelace@contoso.example"]
+    assert "ada.byron@contoso.example" in body["html"]
+
+
+def test_cache_ttl_is_clamped(monkeypatch, env):
+    from app import outlook_addin
+
+    configure(monkeypatch, OUTLOOK_ADDIN_CACHE_SECONDS="999999")
+    assert outlook_addin.cache_seconds() == 3600
+    configure(monkeypatch, OUTLOOK_ADDIN_CACHE_SECONDS="-5")
+    assert outlook_addin.cache_seconds() == 0
+
+
+def test_cache_is_bounded():
+    from app import outlook_addin
+
+    cache = outlook_addin._SignatureCache()
+    item = outlook_addin.CachedSignature(expires=time.monotonic() + 60, html="x", etag='"e"', email="a@b.c")
+    for i in range(outlook_addin.CACHE_MAX_ENTRIES + 50):
+        cache.put(i, item)
+    assert len(cache) == outlook_addin.CACHE_MAX_ENTRIES
+    assert cache.get(0) is None and cache.get(outlook_addin.CACHE_MAX_ENTRIES + 49) is item
+
+
+def test_render_failure_is_404_not_unsafe_html(addin, monkeypatch):
+    add_employee()
+    from app import outlook_addin
+
+    monkeypatch.setattr(outlook_addin, "render_for", lambda db, org, emp: None)
+    res = addin.get(SIG, headers=bearer(make_jwt(claims())))
+    assert res.status_code == 404 and res.json() == {"error": "render_failed"}
+
+
+def test_sanitizer_hard_limit_keyword():
+    from app.signature_html import GMAIL_SIGNATURE_MAX_CHARS, sanitize_signature
+
+    html = "<p>" + ("a" * 15000) + "</p>"
+    assert not sanitize_signature(html).ok  # Gmail default unchanged
+    assert not sanitize_signature(html, 30000).ok  # max_chars alone can't raise the Gmail cap
+    assert sanitize_signature(html, 30000, hard_limit=30000).ok
+    assert not sanitize_signature("<p>" + "a" * 31000 + "</p>", 30000, hard_limit=30000).ok
+    assert GMAIL_SIGNATURE_MAX_CHARS == 10000
+
+
+# ---- CORS, CSP and the auth gate -----------------------------------------------------------------
+
+
+def test_preflight(addin):
+    res = addin.options(SIG, headers={"Origin": "https://outlook.office.com",
+                                      "Access-Control-Request-Method": "GET",
+                                      "Access-Control-Request-Headers": "authorization"})
+    assert res.status_code == 204
+    assert res.headers["access-control-allow-origin"] == "*"
+    assert res.headers["access-control-allow-headers"] == "Authorization"
+    assert res.headers["access-control-allow-methods"] == "GET, OPTIONS"
+    assert res.headers["access-control-max-age"] == "600"
+    assert "access-control-allow-credentials" not in res.headers
+
+
+def test_commands_page_and_csp(addin):
+    res = addin.get("/addin/outlook/commands.html")
+    assert res.status_code == 200
+    assert '<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>' in res.text
+    assert '<script src="launchevent.js"></script>' in res.text
+    assert re.search(r"<script>[^<]", res.text) is None  # no inline script
+    csp = res.headers["content-security-policy"]
+    assert "script-src 'self' https://appsforoffice.microsoft.com" in csp
+    assert "connect-src 'self' https://login.microsoftonline.com" in csp
+    assert "frame-ancestors https://outlook.office.com" in csp
+    assert "unsafe-eval" not in csp
+
+
+def test_global_csp_unchanged(addin):
+    from app.security_headers import CSP
+
+    assert addin.get("/").headers["content-security-policy"] == CSP
+    assert "frame-ancestors 'none'" in CSP
+
+
+def test_script_injects_config_safely(addin, monkeypatch):
+    res = addin.get("/addin/outlook/launchevent.js")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/javascript")
+    first = res.text.split("\n", 1)[0]
+    assert first == ('var SIGNOPS_ADDIN_CONFIG = {"apiBase":"https://testserver","clientId":"%s","tenantId":"%s"};'
+                     % (CLIENT, TENANT))
+    assert "onNewMessageComposeHandler" in res.text
+    assert res.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
+    from app import outlook_addin
+
+    cfg = outlook_addin.AddinConfig(client_id=CLIENT, tenant_id=TENANT, origin="https://x</script><b>&")
+    out = outlook_addin.script_config(cfg)
+    assert "<" not in out and ">" not in out and "&" not in out
+    assert json.loads(out.split("=", 1)[1].strip().rstrip(";"))["apiBase"] == "https://x</script><b>&"
+
+
+def test_well_known_allow_list(addin):
+    res = addin.get("/.well-known/microsoft-officeaddins-allowed.json")
+    assert res.json() == {"allowed": ["https://testserver/addin/outlook/launchevent.js"]}
+
+
+def test_icons_are_png(addin):
+    for n in (16, 32, 64, 80, 128):
+        res = addin.get(f"/addin/outlook/icon-{n}.png")
+        assert res.status_code == 200 and res.content.startswith(b"\x89PNG\r\n\x1a\n")
+        assert int.from_bytes(res.content[16:20], "big") == n
+    assert addin.get("/addin/outlook/icon-48.png").status_code in (401, 404)
+
+
+def test_manifest_needs_admin(addin):
+    assert addin.get("/addin/outlook/manifest.xml").status_code == 401
+    assert addin.get("/addin/outlook/manifest.xml", headers=bearer(make_jwt(claims()))).status_code == 401
+
+
+def test_manifest_content(addin):
+    res = addin.get("/addin/outlook/manifest.xml", headers=AUTH)
+    assert res.status_code == 200 and res.headers["content-type"].startswith("application/xml")
+    assert "attachment" in res.headers["content-disposition"]
+    root = ET.fromstring(res.content)
+    ns = {"o": "http://schemas.microsoft.com/office/appforoffice/1.1",
+          "v": "http://schemas.microsoft.com/office/mailappversionoverrides/1.1",
+          "bt": "http://schemas.microsoft.com/office/officeappbasictypes/1.0"}
+    assert root.find("o:Permissions", ns).text == "ReadWriteItem"
+    assert root.find("o:Version", ns).text == "1.0.1.0"
+    # Mailbox 1.5 on purpose: Outlook on iOS/Android only supports up to 1.5 for event-based add-ins
+    # (setSignatureAsync is an exception there), so a higher DefaultMinVersion would drop mobile.
+    (sets,) = root.iter("{%s}Sets" % ns["bt"])
+    assert sets.get("DefaultMinVersion") == "1.5"
+    assert [s.get("Name") for s in sets] == ["Mailbox"]
+    from app import outlook_addin
+
+    cfg = outlook_addin.config()
+    assert root.find("o:Id", ns).text == outlook_addin.manifest_id(cfg)
+    events = [e.attrib for e in root.iter("{%s}LaunchEvent" % ns["v"])]
+    assert events == [{"Type": "OnNewMessageCompose", "FunctionName": "onNewMessageComposeHandler"}] * 2
+    urls = {u.get("id"): u.get("DefaultValue") for u in root.iter("{%s}Url" % ns["bt"])}
+    assert urls == {"SignOps.Runtime.Url": "https://testserver/addin/outlook/commands.html",
+                    "SignOps.Script.Url": "https://testserver/addin/outlook/launchevent.js"}
+    text = res.text
+    assert "ReadWriteMailbox" not in text and "ExtensionPoint xsi:type=\"MessageComposeCommandSurface\"" not in text
+    assert CLIENT not in text and TENANT not in text  # IDs live in the served script, not the manifest
+    assert all(u.startswith("https://testserver/") for u in re.findall(r'DefaultValue="(https://[^"]+)"', text))
+
+
+def test_manifest_id_is_stable_and_install_specific(monkeypatch, env):
+    from app import outlook_addin
+
+    a = outlook_addin.AddinConfig(CLIENT, TENANT, "https://a.example")
+    assert outlook_addin.manifest_id(a) == outlook_addin.manifest_id(outlook_addin.AddinConfig(CLIENT, TENANT, "https://a.example"))
+    assert outlook_addin.manifest_id(a) != outlook_addin.manifest_id(outlook_addin.AddinConfig(CLIENT, TENANT, "https://b.example"))
+
+
+def test_manifest_escapes_provider_name(addin, monkeypatch):
+    from app import outlook_addin
+
+    xml = outlook_addin.manifest_xml(outlook_addin.config(), 'Acme <"&">')
+    assert "<ProviderName>Acme &lt;\"&amp;\"&gt;</ProviderName>" in xml
+    ET.fromstring(xml.encode())
+
+
+def test_manifest_provider_name_is_cut_before_escaping(addin):
+    from app import outlook_addin
+
+    xml = outlook_addin.manifest_xml(outlook_addin.config(), "A" * 124 + "&B")
+    root = ET.fromstring(xml.encode())
+    names = [e.text for e in root.iter() if e.tag.endswith("ProviderName")]
+    assert names == ["A" * 124 + "&"]
+
+
+def test_other_console_routes_still_gated(addin):
+    assert addin.get("/api/employees").status_code == 401
+    assert addin.get("/addin/outlook/../../api/employees").status_code in (401, 404)
+
+
+# ---- committed bundle ----------------------------------------------------------------------------
+
+
+def test_bundle_matches_source_and_lockfile():
+    bundle = (ROOT / "addin/outlook/launchevent.bundle.js").read_text(encoding="utf-8")
+    src = (ROOT / "addin/outlook/src/launchevent.js").read_bytes()
+    header = bundle.split("\n", 1)[0]
+    m = re.search(r"sha256=([0-9a-f]{64}); @azure/msal-browser (\S+) \(MIT\)", header)
+    assert m, header
+    assert m.group(1) == hashlib.sha256(src).hexdigest(), "rebuild with addin/outlook/build.sh"
+    lock = json.loads((ROOT / "addin/outlook/package-lock.json").read_text())
+    assert lock["packages"]["node_modules/@azure/msal-browser"]["version"] == m.group(2)
+    pkg = json.loads((ROOT / "addin/outlook/package.json").read_text())
+    assert pkg["dependencies"]["@azure/msal-browser"] == m.group(2)  # exact pin, no ranges
+    assert "eval(" not in src.decode()
+    assert "localStorage" not in src.decode()
+
+
+def test_web_runtime_calls_office_onready_before_associate():
+    # Outlook on the web / new Outlook load launchevent.js from commands.html. office.js only sets
+    # up nested app auth (window.__initializeNestedAppAuth) after Office.onReady() or
+    # Office.initialize; without it MSAL has no NAA bridge, acquireTokenSilent fails and nothing is
+    # inserted (found in the 2026-10-22 live test). associate stays at top level for the classic
+    # Outlook on Windows JavaScript-only runtime, which doesn't run onReady callbacks.
+    src = (ROOT / "addin/outlook/src/launchevent.js").read_text(encoding="utf-8")
+    lines = src.splitlines()
+    code = [l for l in lines if not l.lstrip().startswith(("//", "*", "/*"))]
+    ready_guard = 'if (typeof Office !== "undefined" && typeof Office.onReady === "function") {'
+    assoc_guard = 'if (typeof Office !== "undefined" && Office.actions && Office.actions.associate) {'
+    assert ready_guard in code, "launchevent.js must call Office.onReady() at top level (web runtime NAA)"
+    assert assoc_guard in code, "Office.actions.associate must stay at top level"
+    ready_at, assoc_at = code.index(ready_guard), code.index(assoc_guard)
+    assert ready_at < assoc_at
+    assert any("Office.onReady(" in l for l in code[ready_at:assoc_at])
+    assert not any(l.startswith("function ") for l in code[ready_at:]), "both blocks close the file, outside any function"
+    bundle = (ROOT / "addin/outlook/launchevent.bundle.js").read_text(encoding="utf-8")
+    assert ".onReady(" in bundle
+
+
+def test_from_check_fails_closed():
+    src = (ROOT / "addin/outlook/src/launchevent.js").read_text(encoding="utf-8")
+    body = src[src.index("function fromAddress(item)"):src.index("function setSignature(")]
+    assert "userProfile" not in src  # never the mailbox owner's address in place of From
+    assert body.count('resolve("")') == 3
+
+
+def test_third_party_notices_match_the_lockfile():
+    notices = (ROOT / "addin/outlook/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    lock = json.loads((ROOT / "addin/outlook/package-lock.json").read_text())
+    for name in ("@azure/msal-browser", "@azure/msal-common"):
+        version = lock["packages"][f"node_modules/{name}"]["version"]
+        assert f"## {name} {version}" in notices
+    assert notices.count("Permission is hereby granted, free of charge") == 2
+
+
+def test_bundle_ci_workflow_is_locked_down():
+    wf = (ROOT / ".github/workflows/addin-bundle.yml").read_text(encoding="utf-8")
+    assert "permissions:\n  contents: read" in wf
+    assert "secrets." not in wf and "pull_request_target" not in wf
+    uses = re.findall(r"uses: (\S+)", wf)
+    assert uses and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in uses)
+    assert "git diff --exit-code" in wf and "bash addin/outlook/build.sh" in wf
+    assert wf.index("bash addin/outlook/build.sh") < wf.index("node --test test/bundle-naa.test.js")

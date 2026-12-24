@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>SignOps — Directory sync and Gmail push</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <div>
+          <p class="brand-name">SignOps</p>
+          <p class="brand-tag">Directory sync (read-only) · Gmail push</p>
+        </div>
+      </div>
+      <div class="top-meta"><a class="btn ghost" href="/">Back to console</a></div>
+    </header>
+
+    <main>
+      <p class="status" id="status" hidden></p>
+
+      <section class="panel active">
+        <h1>Directory sync</h1>
+        <p class="lede">Read-only pull of licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant. SignOps never writes to the directory. Credentials stay in server environment variables and are never shown here.</p>
+
+        <div id="signinBox" class="inline-form" hidden>
+          <span class="meta">Sign in with your IT account (you'll return to the main console; then open Directory sync again).</span>
+          <span id="signinButtons"></span>
+        </div>
+
+        <form id="tokenForm" class="inline-form" autocomplete="off">
+          <label>Admin token
+            <input type="password" name="token" required autocomplete="off" spellcheck="false" />
+          </label>
+          <button type="submit" class="btn primary">Unlock</button>
+        </form>
+        <p class="meta">The token is held in this tab's memory only and is cleared when you close or reload it.</p>
+
+        <div id="providers" class="card-list"></div>
+
+        <h2>Recent runs</h2>
+        <div class="table-wrap">
+          <table id="runsTable">
+            <thead>
+              <tr>
+                <th>Provider</th><th>Status</th><th>Created</th><th>Updated</th>
+                <th>Unchanged</th><th>Deactivated</th><th>Skipped</th><th>Conflicts</th>
+                <th>Groups</th><th>Finished</th><th>Error</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <h2>Groups and OUs</h2>
+        <div class="table-wrap">
+          <table id="groupsTable">
+            <thead><tr><th>Source</th><th>Kind</th><th>Name</th><th>Email</th><th>Members</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel active" id="gmailPush">
+        <h1>Gmail signature push</h1>
+        <p class="lede">Sets each targeted user's signature on their primary Gmail address. Only active licensed users synced from Google Workspace are eligible. Always preview first: nothing is written until you confirm the exact number of updates.</p>
+        <div id="gmailStatus" class="card-list"></div>
+
+        <form id="gmailPreviewForm" class="inline-form" autocomplete="off">
+          <label>Target
+            <select name="target">
+              <option value="all">All Google Workspace users</option>
+              <option value="group">One group or OU</option>
+              <option value="user">One user</option>
+            </select>
+          </label>
+          <label>Group / OU
+            <select name="group_id"><option value="">—</option></select>
+          </label>
+          <label>User
+            <select name="employee_id"><option value="">—</option></select>
+          </label>
+          <button type="submit" class="btn primary">Preview changes</button>
+        </form>
+
+        <div id="gmailPreview" hidden>
+          <h2>Preview</h2>
+          <p class="meta" id="gmailSummary"></p>
+          <div class="table-wrap">
+            <table id="gmailItems">
+              <thead><tr><th>User</th><th>Action</th><th>Issues</th><th>Changes</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <form id="gmailPushForm" class="inline-form" autocomplete="off">
+            <label>Type the number of signatures to update to confirm
+              <input type="number" name="confirm" min="0" required />
+            </label>
+            <button type="submit" class="btn primary" disabled>Push to Gmail</button>
+          </form>
+        </div>
+
+        <div id="gmailResults" hidden>
+          <h2>Last push results</h2>
+          <p class="meta" id="gmailResultsSummary"></p>
+          <div class="table-wrap">
+            <table id="gmailResultsTable">
+              <thead><tr><th>User</th><th>Outcome</th><th>Error code</th><th>Finished</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <h2>Recent pushes</h2>
+        <div class="table-wrap">
+          <table id="gmailRuns">
+            <thead>
+              <tr>
+                <th>Run</th><th>Target</th><th>Status</th><th>Targeted</th><th>Planned</th>
+                <th>Updated</th><th>Unchanged</th><th>Blocked</th><th>Failed</th>
+                <th>Not attempted</th><th>Created</th><th>Error</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel active" id="serverRule" hidden>
+        <h1>Server-side legal notice (Microsoft 365)</h1>
+        <p class="lede">Generates PowerShell scripts that add your active legal notice to outgoing mail with one Exchange Online mail flow rule, for mail sent from phones, CRMs or anywhere the signature is missing. SignOps never connects to Exchange: IT reviews and runs the scripts. Messages that already carry the notice (from the signature or the quoted thread) are skipped by a hidden per-org marker. See the runbook in docs/self-hosted-setup.md.</p>
+        <div id="serverRuleStatus" class="card-list"></div>
+        <div class="inline-form">
+          <button type="button" class="btn" id="serverRuleMarker">Generate marker</button>
+          <span class="meta" id="serverRuleMarkerNote"></span>
+        </div>
+
+        <h2>Notice as the rule will append it</h2>
+        <p class="meta" id="serverRulePreviewNote"></p>
+        <div id="serverRulePreview"></div>
+
+        <h2>Generate scripts</h2>
+        <form id="serverRuleForm" class="inline-form" autocomplete="off">
+          <label>Group (pilot of 10-20 licensed users, or all staff)
+            <input type="text" name="group" maxlength="256" required spellcheck="false" />
+          </label>
+          <label>Priority (0 is first; review existing rules first)
+            <input type="number" name="priority" min="0" max="999" value="0" required />
+          </label>
+          <label>Expiry in UTC, not your local time (optional)
+            <input type="datetime-local" name="expiry" />
+          </label>
+          <label><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
+          <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+            carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
+          <button type="submit" class="btn primary">Generate scripts</button>
+        </form>
+        <ul id="serverRuleFiles" class="card-list"></ul>
+      </section>
+    </main>
+  </div>
+  <script src="/static/directory.js" type="module"></script>
+</body>
+</html>

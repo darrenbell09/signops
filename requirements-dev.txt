@@ -1,0 +1,16 @@
+# Test-only dependencies. Production installs use requirements.txt / requirements.lock only.
+-r requirements.txt
+pytest==9.1.1
+pytest-asyncio==1.4.0
+# Per-test time limit (pytest.ini), so a regressed regex fails instead of hanging CI.
+pytest-timeout==2.4.0
+# Test client for starlette.testclient (replaces its deprecated httpx path).
+httpx2==2.15.1
+
+# Indirect test-only dependencies, pinned.
+httpcore2==2.15.1
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+Pygments==2.21.0
+truststore==0.10.5

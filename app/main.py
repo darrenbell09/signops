@@ -1,0 +1,1309 @@
+import logging
+import os
+import re
+import stat
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import BinaryIO
+
+from fastapi import Body, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+
+from app import directory_sync, gmail_push, install_key, models, rules, scheduler, schemas, server_rule, services
+from app.auth import admin_gate, admin_required, configured_admin_token, require_admin
+from app.config import ASSETS_DIR, get_settings
+import app.db as dbmod
+from app.db import get_db, init_db
+from app.hosts import HostAllowlistMiddleware
+from app.images import ALLOWED, ALLOWED_TYPES_TEXT, HEADER_BYTES, detect_image_type, safe_filename
+from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs
+from app.upload_limit import MAX_UPLOAD_BYTES, TOO_LARGE, UploadLimitMiddleware
+from app import sso  # slice 2e: IT sign-in (OIDC), off unless SSO_PROVIDERS is set
+from app import outlook_addin  # slice 2d: Outlook add-in, off unless OUTLOOK_ADDIN_ENABLED
+
+ROOT = Path(__file__).resolve().parent.parent
+log = logging.getLogger("signops.main")
+STATIC = ROOT / "static"
+
+def on_startup() -> None:
+    init_db()
+    install_key.startup_check()  # raises on a relative SIGNOPS_INSTALL_KEY_FILE
+    sso.startup_check()
+    outlook_addin.startup_check()
+    db = next(get_db())
+    try:
+        # S-a: pre-2c code (after a downgrade) can leave template_id NULL. Pin those rows to the
+        # default they render now, so a later default flip cannot move them without a plan.
+        for org in db.query(models.Organization).order_by(models.Organization.id):
+            rules.fill_null_templates(db, org.id)
+        db.commit()
+        services.get_or_bootstrap_org(db)
+        bad = services.stored_invalid_links(db)
+        if bad:
+            # Saved before the link rule (app.links) existed or was tightened. Rendering applies the
+            # same rule and leaves these links out; the next save of that org, template or person
+            # asks for a valid https:// link (or empty).
+            log.warning("stored links that fail the link rule (left out of signatures): %s",
+                        ", ".join(f"{label}={n}" for label, n in bad.items()))
+        unservable = _unservable_asset_counts(db)
+        if unservable:
+            # Stored before assets were checked: local files answer 404 at /assets/*, and URL
+            # logos are left out of signatures (services.url_logo_ok).
+            log.warning("stored assets that fail the image rules: %s", ", ".join(
+                f"{label}={n} ({'not served' if label == 'local' else 'not rendered as a logo'})"
+                for label, n in unservable.items()))
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Same work as the former @app.on_event("startup") hook (sync, run once before serving).
+    on_startup()
+    # Scheduled directory sync: off unless DIRECTORY_SYNC_SCHEDULE_MINUTES/_PROVIDERS are set.
+    sched = scheduler.start(dbmod.SessionLocal)
+    try:
+        yield
+    finally:
+        if sched is not None:
+            sched.stop()
+        install_key.flush_held_back()  # held-back log counts aren't lost at shutdown
+
+
+# admin_gate: every API route needs a bearer token or IT sign-in session
+# (public: /, /directory, /static/*, /assets/*, /api/health). See app/auth.py.
+app = FastAPI(
+    lifespan=lifespan,
+    title="SignOps",
+    version="0.1.0",
+    dependencies=[Depends(admin_gate)],
+    docs_url=None,  # served by the guarded routes below instead
+    redoc_url=None,
+    openapi_url=None,
+)
+app.add_middleware(UploadLimitMiddleware)  # 413 while the body streams in, before parsing
+app.add_middleware(HostAllowlistMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)  # outermost: every response, incl. host refusals
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.include_router(sso.router)  # /auth/* sign-in flow and /api/admins (console users)
+app.include_router(outlook_addin.router)  # slice 2d; every route 404s unless the add-in is on
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception) -> PlainTextResponse:
+    """Starlette runs this handler in ServerErrorMiddleware, which sits outside every middleware
+    we add, so the security headers are set here directly. The body is generic: no exception
+    type, message or traceback reaches the client (Starlette still re-raises for the server log)."""
+    return PlainTextResponse("Internal Server Error", status_code=500,
+                             headers=dict(header_pairs(request.url.path)))
+
+
+def _org(db: Session) -> models.Organization:
+    return services.get_or_bootstrap_org(db)
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/directory")
+def directory_page() -> FileResponse:
+    return FileResponse(STATIC / "directory.html")
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {
+        "ok": True,
+        "app": get_settings().app_name,
+        "admin_required": admin_required(),
+        "admin_token_configured": bool(configured_admin_token()),
+        # Slice 2e: IT sign-in. Provider names only; never IDs, tenants or secrets.
+        "sso_enabled": sso.sso_enabled(),
+        "admin_token_accepted": sso.token_accepted(),
+        # Slice 2d: "off", "on" or "misconfigured". Never IDs.
+        "outlook_addin": outlook_addin.status(),
+    }
+
+
+def _api_docs_allowed(request: Request) -> None:
+    """API docs only when ENABLE_API_DOCS=true; the admin gate already authenticated the caller."""
+    if not get_settings().enable_api_docs:
+        raise HTTPException(404, "Not Found")
+
+
+@app.get("/openapi.json", include_in_schema=False)
+def openapi_schema(request: Request) -> dict:
+    _api_docs_allowed(request)
+    return app.openapi()
+
+
+@app.get("/docs", include_in_schema=False)
+def swagger_docs(request: Request):
+    _api_docs_allowed(request)
+    return get_swagger_ui_html(openapi_url="/openapi.json", title="SignOps API")
+
+
+@app.get("/redoc", include_in_schema=False)
+def redoc_docs(request: Request):
+    _api_docs_allowed(request)
+    return get_redoc_html(openapi_url="/openapi.json", title="SignOps API")
+
+
+@app.get("/api/providers", response_model=schemas.ProvidersOut)
+def providers() -> schemas.ProvidersOut:
+    s = get_settings()
+    return schemas.ProvidersOut(
+        directory=s.directory_provider,
+        assets=s.asset_provider,
+        deploy=s.deploy_provider,
+        planned_adapters=[
+            "url-assets (live)",
+            "sharepoint-assets",
+            "s3-assets",
+            "google-drive-assets",
+            "m365-directory (2a, read-only sync)",
+            "google-directory (2a, read-only sync)",
+            "scim-directory",
+            "gmail-push (2b, preview + confirm, gmail.settings.basic via DWD)",
+            "m365-deploy",
+            "server-side-relay",
+        ],
+    )
+
+
+def _check_asset(db: Session, org_id: int, asset_id: int | None) -> None:
+    """An org may only use one of its own assets as its logo (null clears the logo)."""
+    if asset_id is None:
+        return
+    asset = db.get(models.Asset, asset_id)
+    if not asset or asset.organization_id != org_id:
+        raise HTTPException(400, {"code": "unknown_asset", "message": "Organization references an unknown asset"})
+
+
+@app.get("/api/org", response_model=schemas.OrgOut)
+def get_org(db: Session = Depends(get_db)) -> models.Organization:
+    return _org(db)
+
+
+@app.patch("/api/org", response_model=schemas.OrgOut)
+def patch_org(payload: schemas.OrgUpdate, db: Session = Depends(get_db)) -> models.Organization:
+    org = _org(db)
+    data = payload.model_dump(exclude_unset=True)
+    if "logo_asset_id" in data:
+        _check_asset(db, org.id, data["logo_asset_id"])
+    for key, value in data.items():
+        setattr(org, key, value)
+    services.audit(db, org.id, "org_update", ", ".join(data.keys()))
+    db.commit()
+    db.refresh(org)
+    return org
+
+
+@app.get("/api/legal", response_model=list[schemas.LegalOut])
+def list_legal(db: Session = Depends(get_db)) -> list[models.LegalNotice]:
+    org = _org(db)
+    return (
+        db.query(models.LegalNotice)
+        .filter(models.LegalNotice.organization_id == org.id)
+        .order_by(models.LegalNotice.id.desc())
+        .all()
+    )
+
+
+@app.post("/api/legal", response_model=schemas.LegalOut)
+def create_legal(payload: schemas.LegalCreate, db: Session = Depends(get_db)) -> models.LegalNotice:
+    org = _org(db)
+    active = (
+        db.query(models.LegalNotice)
+        .filter(
+            models.LegalNotice.organization_id == org.id,
+            models.LegalNotice.is_active.is_(True),
+        )
+        .all()
+    )
+    version = (max((n.version for n in active), default=0) + 1) if active else 1
+    for notice in active:
+        notice.is_active = False
+    notice = models.LegalNotice(
+        organization_id=org.id,
+        title=payload.title,
+        body_html=payload.body_html,
+        dedup_marker=payload.dedup_marker,
+        apply_external=payload.apply_external,
+        apply_internal=payload.apply_internal,
+        version=version,
+        is_active=True,
+    )
+    db.add(notice)
+    db.flush()
+    for tpl in (
+        db.query(models.SignatureTemplate)
+        .filter(models.SignatureTemplate.organization_id == org.id)
+        .all()
+    ):
+        tpl.legal_notice_id = notice.id
+    services.audit(db, org.id, "legal_create", f"v{version}")
+    db.commit()
+    db.refresh(notice)
+    return notice
+
+
+@app.get("/api/templates", response_model=list[schemas.TemplateOut])
+def list_templates(db: Session = Depends(get_db)) -> list[models.SignatureTemplate]:
+    org = _org(db)
+    return (
+        db.query(models.SignatureTemplate)
+        .filter(models.SignatureTemplate.organization_id == org.id)
+        .order_by(models.SignatureTemplate.id)
+        .all()
+    )
+
+
+def _check_legal_notice(db: Session, org_id: int, legal_notice_id: int | None) -> None:
+    """A template may only point at a legal notice of its own organization."""
+    if legal_notice_id is None:
+        return
+    notice = db.get(models.LegalNotice, legal_notice_id)
+    if not notice or notice.organization_id != org_id:
+        raise HTTPException(400, {"code": "unknown_legal_notice",
+                                  "message": "Template references an unknown legal notice"})
+
+
+@app.post("/api/templates", response_model=schemas.TemplateOut)
+def create_template(
+    payload: schemas.TemplateCreate, db: Session = Depends(get_db)
+) -> models.SignatureTemplate:
+    org = _org(db)
+    _check_legal_notice(db, org.id, payload.legal_notice_id)
+    if payload.is_default:
+        # S-a: pin NULL rows to the default they render today BEFORE it changes.
+        rules.fill_null_templates(db, org.id)
+        db.flush()
+        for tpl in (
+            db.query(models.SignatureTemplate)
+            .filter(models.SignatureTemplate.organization_id == org.id)
+            .all()
+        ):
+            tpl.is_default = False
+    tpl = models.SignatureTemplate(organization_id=org.id, **payload.model_dump())
+    if not tpl.legal_notice_id:
+        legal = (
+            db.query(models.LegalNotice)
+            .filter(
+                models.LegalNotice.organization_id == org.id,
+                models.LegalNotice.is_active.is_(True),
+            )
+            .order_by(models.LegalNotice.id.desc())
+            .first()
+        )
+        if legal:
+            tpl.legal_notice_id = legal.id
+    db.add(tpl)
+    services.audit(db, org.id, "template_create", tpl.name)
+    db.flush()
+    # B3: a new default only fills employees that have no template at all; everyone else
+    # keeps their stored template and shows up as pending drift for review.
+    rules.fill_null_templates(db, org.id)
+    db.commit()
+    db.refresh(tpl)
+    return tpl
+
+
+@app.patch("/api/templates/{template_id}", response_model=schemas.TemplateOut)
+def patch_template(
+    template_id: int, payload: schemas.TemplateUpdate, db: Session = Depends(get_db)
+) -> models.SignatureTemplate:
+    org = _org(db)
+    tpl = db.get(models.SignatureTemplate, template_id)
+    if not tpl or tpl.organization_id != org.id:
+        raise HTTPException(404, "Template not found")
+    data = payload.model_dump(exclude_unset=True)
+    if "legal_notice_id" in data:
+        _check_legal_notice(db, org.id, data["legal_notice_id"])
+    if "is_default" in data and bool(data["is_default"]) != bool(tpl.is_default):
+        # S-a: setting OR clearing the default changes what NULL rows render; pin them to
+        # the default they render today first.
+        rules.fill_null_templates(db, org.id)
+        db.flush()
+    if data.get("is_default"):
+        for other in (
+            db.query(models.SignatureTemplate)
+            .filter(models.SignatureTemplate.organization_id == org.id)
+            .all()
+        ):
+            other.is_default = False
+    for key, value in data.items():
+        setattr(tpl, key, value)
+    services.audit(db, org.id, "template_update", tpl.name)
+    db.flush()
+    rules.fill_null_templates(db, org.id)
+    db.commit()
+    db.refresh(tpl)
+    return tpl
+
+
+@app.get("/api/employees", response_model=list[schemas.EmployeeOut])
+def list_employees(db: Session = Depends(get_db)) -> list[models.Employee]:
+    org = _org(db)
+    return (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id)
+        .order_by(models.Employee.last_name, models.Employee.first_name)
+        .all()
+    )
+
+
+@app.patch("/api/employees/{employee_id}", response_model=schemas.EmployeeOut)
+def patch_employee(
+    employee_id: int, payload: schemas.EmployeeUpdate, db: Session = Depends(get_db)
+) -> models.Employee:
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    data = payload.model_dump(exclude_unset=True)
+    changes = []
+    for key, value in data.items():
+        if getattr(emp, key) != value:
+            changes.append(key)
+            if key == "active":  # B3: active is a resolver input; audit from -> to
+                services.audit(db, org.id, "employee_active_changed", f"email={emp.email} active={emp.active}->{value}")
+        setattr(emp, key, value)
+    services.audit(db, org.id, "employee_update", f"{emp.email} fields={','.join(sorted(changes)) or 'none'}")
+    db.commit()
+    db.refresh(emp)
+    return emp
+
+
+@app.post("/api/employees/import")
+async def import_employees(
+    file: UploadFile = File(...), db: Session = Depends(get_db)
+) -> dict:
+    org = _org(db)
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "Empty CSV")
+    try:
+        return services.import_csv(db, org, raw)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/assets", response_model=list[schemas.AssetOut])
+def list_assets(db: Session = Depends(get_db)) -> list[models.Asset]:
+    org = _org(db)
+    return (
+        db.query(models.Asset)
+        .filter(models.Asset.organization_id == org.id)
+        .order_by(models.Asset.id.desc())
+        .all()
+    )
+
+
+@app.post("/api/assets", response_model=schemas.AssetOut)
+async def upload_asset(
+    file: UploadFile = File(...),
+    set_as_logo: bool = False,
+    db: Session = Depends(get_db),
+) -> models.Asset:
+    org = _org(db)
+    content = bytearray()
+    while chunk := await file.read(64 * 1024):  # never more than the cap (+ one chunk) in memory
+        content += chunk
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, TOO_LARGE)
+    content = bytes(content)
+    if not content:
+        raise HTTPException(400, "Empty file")
+    # The bytes decide the type: the declared Content-Type and the filename are not trusted.
+    mime = detect_image_type(content)
+    if mime is None:
+        raise HTTPException(400, f"Only {ALLOWED_TYPES_TEXT} images can be uploaded (checked by file content)")
+    asset = services.store_asset(
+        db,
+        org,
+        filename=safe_filename(file.filename or "logo", mime),  # extension forced to the detected type
+        content=content,
+        content_type=mime,
+    )
+    if set_as_logo:
+        org.logo_asset_id = asset.id
+        services.audit(db, org.id, "logo_set", str(asset.id))
+        db.commit()
+    return asset
+
+
+@app.post("/api/assets/url", response_model=schemas.AssetOut)
+def register_asset_url(
+    payload: schemas.AssetUrlCreate, db: Session = Depends(get_db)
+) -> models.Asset:
+    """Register an email-safe absolute URL (SharePoint guest link, CDN, etc.)."""
+    org = _org(db)
+    try:
+        asset = services.register_asset_url(
+            db,
+            org,
+            public_url=payload.public_url,
+            filename=payload.filename,
+            content_type=payload.content_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if payload.set_as_logo:
+        org.logo_asset_id = asset.id
+        services.audit(db, org.id, "logo_set", str(asset.id))
+        db.commit()
+        db.refresh(asset)
+    return asset
+
+
+@app.post("/api/employees/assign-department")
+def assign_department(
+    payload: schemas.AssignByDepartment, db: Session = Depends(get_db)
+) -> dict:
+    org = _org(db)
+    try:
+        return services.assign_template_by_department(
+            db,
+            org,
+            department=payload.department,
+            template_id=payload.template_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+# O_NOFOLLOW: a symlink as the file itself fails to open (ELOOP). O_NONBLOCK: a FIFO cannot hang
+# the open (only regular files are served). Both are 0 where the OS lacks them.
+_ASSET_OPEN_FLAGS = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_BINARY", 0))
+_CHUNK = 64 * 1024
+
+
+def _open_servable(asset: models.Asset) -> tuple[BinaryIO, str, int] | None:
+    """Open a stored local asset for serving: (unbuffered file, type, size), or None when it is
+    not served.
+
+    Served only when its stored type is PNG/JPEG/GIF/WebP; its real path is exactly
+    ASSETS_DIR/<provider_ref> with no symlink anywhere below ASSETS_DIR (so never outside it);
+    the file opens with O_NOFOLLOW as a regular file that is the same file as that real path; and
+    its bytes match the stored type. The caller serves from the returned file, so the checked file
+    and the served file are the same open file. The caller owns the file and must close it; on
+    every refusal or error here it is already closed."""
+    if asset.content_type not in ALLOWED:
+        return None
+    root = os.path.realpath(ASSETS_DIR)
+    path = os.path.join(root, *asset.provider_ref.split("/"))
+    if os.path.realpath(path) != path or os.path.commonpath([root, path]) != root:
+        return None  # a symlink in the way, or a ref that leaves ASSETS_DIR
+    try:
+        fd = os.open(path, _ASSET_OPEN_FLAGS)
+    except OSError:
+        return None
+    try:
+        fh = os.fdopen(fd, "rb", buffering=0)  # from here on, closing fh closes fd (also on GC)
+    except BaseException:
+        os.close(fd)
+        raise
+    try:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or not os.path.samestat(st, os.stat(path, follow_symlinks=False)):
+            fh.close()
+            return None
+        head = fh.read(HEADER_BYTES + 1)
+        if detect_image_type(head) != asset.content_type:
+            fh.close()
+            return None
+        fh.seek(0)
+        return fh, asset.content_type, st.st_size
+    except OSError:
+        fh.close()
+        return None
+    except BaseException:
+        fh.close()
+        raise
+
+
+def _read_file(fh: BinaryIO) -> Iterator[bytes]:
+    with fh:
+        while chunk := fh.read(_CHUNK):
+            yield chunk
+
+
+class _FileStreamingResponse(StreamingResponse):
+    """Streams an already-open file and always closes it once the response is done, including
+    when the client disconnects (or sending fails) before the body iterator ever runs: the
+    iterator's own `with` cannot cover that case, because a generator that never started never
+    runs its cleanup."""
+
+    def __init__(self, fh: BinaryIO, **kwargs) -> None:
+        self._fh = fh
+        super().__init__(_read_file(fh), **kwargs)
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._fh.close()
+
+
+def _unservable_asset_counts(db: Session) -> dict[str, int]:
+    """Counts only (no names or URLs) of stored assets that fail today's image rules."""
+    out: dict[str, int] = {}
+    for asset in db.query(models.Asset):
+        if asset.provider == "local":
+            opened = _open_servable(asset)
+            if opened is None:
+                out["local"] = out.get("local", 0) + 1
+            else:
+                opened[0].close()
+        elif not services.url_logo_ok(asset):
+            out["url"] = out.get("url", 0) + 1
+    return out
+
+
+@app.get("/assets/{org_id}/{filename}")
+@app.head("/assets/{org_id}/{filename}", include_in_schema=False)
+def serve_asset(org_id: int, filename: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    """Public (email recipients load these images). Only a file that is a stored local asset of
+    the org named in the path is served (no stray files, never a row of another org, never
+    through a symlink), only as a PNG/JPEG/GIF/WebP whose bytes match its stored type, and never
+    with a type guessed from the filename. Anything else is a 404. HEAD: same headers, no body."""
+    ref = f"{org_id}/{filename}"
+    asset = (
+        db.query(models.Asset)
+        .filter(models.Asset.provider == "local", models.Asset.provider_ref == ref,
+                models.Asset.organization_id == org_id)
+        .first()
+    )
+    opened = _open_servable(asset) if asset is not None else None
+    if opened is None:
+        raise HTTPException(404, "Asset not found")
+    fh, mime, size = opened
+    try:
+        headers = {
+            "Content-Length": str(size),
+            "Content-Disposition": f'inline; filename="{safe_filename(asset.filename, mime)}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": ASSET_CSP,  # the middleware sets the same for /assets/*
+        }
+        if request.method == "HEAD":
+            fh.close()
+            return Response(b"", media_type=mime, headers=headers)
+        return _FileStreamingResponse(fh, media_type=mime, headers=headers)  # closes fh when done
+    except BaseException:
+        fh.close()
+        raise
+
+
+def _rewrite_asset_urls_for_preview(html: str) -> str:
+    """Rewrite local asset URLs from absolute to relative for server-rendered preview iframes.
+
+    When PUBLIC_BASE_URL host doesn't match the actual serving host (common in tests),
+    sandboxed preview iframes can't load cross-host images due to CSP img-src 'self'.
+    Relative URLs resolve against the parent and work in these cases.
+
+    Only rewrites URLs matching PUBLIC_BASE_URL + /assets/{org_id}/ pattern.
+    External CDN URLs (https://cdn.example.com/assets/...) are preserved.
+
+    Used only for template preview API (/api/templates/{id}/preview).
+    Employee signature API (/api/employees/{id}/signature) returns absolute URLs for
+    IT to copy/paste into Gmail/Outlook. Client-side preview rewriting happens in app.js.
+    """
+    settings = get_settings()
+    base_url = settings.public_base_url.rstrip("/")
+    # Match only URLs that start with our PUBLIC_BASE_URL followed by /assets/{org_id}/
+    pattern = re.escape(base_url) + r'(/assets/\d+/[^"]+)'
+    return re.sub(
+        f'(src="){pattern}',
+        r'\1\2',
+        html
+    )
+
+
+@app.get("/api/employees/{employee_id}/signature", response_model=schemas.RenderOut)
+def employee_signature(
+    employee_id: int,
+    include_legal: bool = True,
+    db: Session = Depends(get_db),
+) -> schemas.RenderOut:
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    try:
+        result = services.render_employee(
+            db, org, emp, include_legal=include_legal, deploy=True
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    # html: absolute URLs for Copy HTML button (IT pastes into Gmail/Outlook/Apple Mail)
+    # preview_html: rewritten for preview iframe (scoped to PUBLIC_BASE_URL)
+    result["preview_html"] = _rewrite_asset_urls_for_preview(result["html"])
+    return schemas.RenderOut(**result)
+
+
+@app.get("/api/export/all")
+def export_all(db: Session = Depends(get_db)) -> dict:
+    org = _org(db)
+    employees = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.active.is_(True),
+        )
+        .all()
+    )
+    items = []
+    for emp in employees:
+        try:
+            items.append(
+                services.render_employee(db, org, emp, include_legal=True, deploy=True)
+            )
+        except ValueError:
+            continue
+    services.audit(db, org.id, "bulk_export", f"count={len(items)}")
+    db.commit()
+    return {"count": len(items), "signatures": items}
+
+
+AUDIT_CATEGORIES = {
+    "rules": set(rules.RULE_ACTIONS),
+    "overrides": set(rules.OVERRIDE_ACTIONS),
+    "gmail": {"gmail_push_preview", "gmail_signature_push"},
+    "directory": {"directory_sync"},
+    "server_rule": {"server_rule_marker", "server_rule_scripts"},
+    "templates": {"template_create", "template_update", "legal_create", "org_update", "logo_set",
+                  "asset_upload", "asset_url_register"},
+}
+
+
+def _audit_query(db: Session, org_id: int, category: str, plan_id: int | None, q: str):
+    query = db.query(models.AuditEvent).filter(models.AuditEvent.organization_id == org_id)
+    if category and category != "all":
+        if category == "other":
+            known = set().union(*AUDIT_CATEGORIES.values())
+            query = query.filter(models.AuditEvent.action.notin_(known))
+        elif category in AUDIT_CATEGORIES:
+            query = query.filter(models.AuditEvent.action.in_(AUDIT_CATEGORIES[category]))
+        else:
+            raise HTTPException(400, "Unknown audit category")
+    if plan_id is not None:
+        query = query.filter(models.AuditEvent.plan_id == plan_id)
+    if q:
+        like = f"%{q.lower()}%"
+        from sqlalchemy import func
+
+        query = query.filter(func.lower(models.AuditEvent.detail).like(like))
+    return query.order_by(models.AuditEvent.id.desc())
+
+
+def _audit_json(e: models.AuditEvent) -> dict:
+    return {
+        "id": e.id,
+        "actor": e.actor,
+        "action": e.action,
+        "detail": e.detail,
+        "plan_id": e.plan_id,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+    }
+
+
+@app.get("/api/audit")
+def audit_log(
+    category: str = "",
+    plan_id: int | None = None,
+    q: str = Query("", max_length=200),
+    before_id: int | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    org = _org(db)
+    query = _audit_query(db, org.id, category, plan_id, q)
+    if before_id is not None:
+        query = query.filter(models.AuditEvent.id < before_id)
+    return [_audit_json(e) for e in query.limit(limit).all()]
+
+
+@app.get("/api/audit.csv")
+def audit_csv(
+    category: str = "",
+    plan_id: int | None = None,
+    q: str = Query("", max_length=200),
+    db: Session = Depends(get_db),
+) -> Response:
+    import csv
+    import io
+
+    org = _org(db)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["time", "actor", "action", "plan_id", "detail"])
+    for e in _audit_query(db, org.id, category, plan_id, q).limit(100000):
+        w.writerow([rules.safe_csv_cell(x) for x in (
+            e.created_at.isoformat() if e.created_at else "", e.actor, e.action, e.plan_id or "", e.detail,
+        )])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="signops-audit.csv"'})
+
+
+# ---- Phase 2a: read-only directory sync (admin token required) -----------------
+
+
+def _sync_provider(name: str):
+    providers = directory_sync.get_sync_providers()
+    if name not in providers:
+        raise HTTPException(404, "Unknown directory provider")
+    return providers[name]
+
+
+def _last_run(db: Session, org_id: int, provider: str) -> models.DirectorySyncRun | None:
+    return (
+        db.query(models.DirectorySyncRun)
+        .filter(
+            models.DirectorySyncRun.organization_id == org_id,
+            models.DirectorySyncRun.provider == provider,
+        )
+        .order_by(models.DirectorySyncRun.id.desc())
+        .first()
+    )
+
+
+def _admin_guard() -> str:
+    """How the directory endpoints are guarded right now: "token" (no IT sign-in), "sso" (IT
+    sign-in; the admin token is refused), or "sso+token" (IT sign-in plus the break-glass token,
+    SSO_ALLOW_ADMIN_TOKEN=true)."""
+    if not sso.sso_enabled():
+        return "token"
+    return "sso+token" if sso.token_accepted() else "sso"
+
+
+@app.get(
+    "/api/directory/status",
+    response_model=schemas.DirectoryStatusOut,
+    dependencies=[Depends(require_admin)],
+)
+def directory_status(db: Session = Depends(get_db)) -> schemas.DirectoryStatusOut:
+    org = _org(db)
+    statuses = []
+    for name, provider in directory_sync.get_sync_providers().items():
+        info = provider.status()
+        last = _last_run(db, org.id, name)
+        info["last_run"] = schemas.DirectorySyncRunOut.model_validate(last) if last else None
+        statuses.append(schemas.DirectoryProviderStatus(**info))
+    synced = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.source != "csv",
+            models.Employee.active.is_(True),
+        )
+        .count()
+    )
+    groups = (
+        db.query(models.DirectoryGroup)
+        .filter(models.DirectoryGroup.organization_id == org.id)
+        .count()
+    )
+    reason = scheduler.disabled_reason()
+    minutes = scheduler.schedule_minutes()
+    names = scheduler.schedule_providers()
+    schedule = schemas.DirectoryScheduleOut(
+        enabled=reason is None, minutes=minutes if reason is None else 0, providers=names,
+        disabled_reason=reason,
+        next_due={n: scheduler.next_due(db, org.id, n, minutes) for n in names} if reason is None else {},
+    )
+    return schemas.DirectoryStatusOut(
+        admin_guard=_admin_guard(), providers=statuses, synced_people=synced, groups=groups, schedule=schedule
+    )
+
+
+@app.post(
+    "/api/directory/sync/{provider_name}",
+    response_model=schemas.DirectorySyncRunOut,
+    dependencies=[Depends(require_admin)],
+)
+def directory_sync_now(
+    provider_name: str,
+    allow_deactivations: int = Query(0, ge=0, le=100000),
+    db: Session = Depends(get_db),
+) -> models.DirectorySyncRun:
+    org = _org(db)
+    provider = _sync_provider(provider_name)
+    missing = provider.status()["missing"]
+    if missing:
+        raise HTTPException(400, "Provider not configured. Missing: " + ", ".join(missing))
+    try:
+        return directory_sync.run_sync(
+            db, org, provider, allow_deactivations=allow_deactivations
+        )
+    except directory_sync.SyncInProgress as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get(
+    "/api/directory/runs",
+    response_model=list[schemas.DirectorySyncRunOut],
+    dependencies=[Depends(require_admin)],
+)
+def directory_runs(db: Session = Depends(get_db)) -> list[models.DirectorySyncRun]:
+    org = _org(db)
+    return (
+        db.query(models.DirectorySyncRun)
+        .filter(models.DirectorySyncRun.organization_id == org.id)
+        .order_by(models.DirectorySyncRun.id.desc())
+        .limit(20)
+        .all()
+    )
+
+
+@app.get(
+    "/api/directory/groups",
+    response_model=list[schemas.DirectoryGroupOut],
+    dependencies=[Depends(require_admin)],
+)
+def directory_groups(db: Session = Depends(get_db)) -> list[schemas.DirectoryGroupOut]:
+    org = _org(db)
+    rows = (
+        db.query(models.DirectoryGroup)
+        .filter(models.DirectoryGroup.organization_id == org.id)
+        .order_by(models.DirectoryGroup.source, models.DirectoryGroup.kind, models.DirectoryGroup.name)
+        .all()
+    )
+    return [
+        schemas.DirectoryGroupOut(
+            id=g.id,
+            external_id=g.external_id,
+            source=g.source,
+            kind=g.kind,
+            name=g.name,
+            email=g.email,
+            member_count=len(g.members),
+        )
+        for g in rows
+    ]
+
+
+# ---- Slice 2b: Gmail signature push (admin token required) ---------------------
+# Preview first (reads current signatures, records a plan), then push with an explicit
+# confirmation count. Only active Google-synced users are eligible.
+
+
+def _gmail_error(exc: gmail_push.GmailPushError, run_id: int | None = None) -> HTTPException:
+    status = {"dwd_not_authorized": 403, "config_error": 400, "deadline_exceeded": 504}.get(exc.code, 502)
+    detail = {"code": exc.code, "message": str(exc)}
+    if run_id is not None:
+        detail["run_id"] = run_id
+    return HTTPException(status, detail)
+
+
+def _gmail_provider_ready():
+    provider = gmail_push.get_gmail_provider()
+    missing = provider.missing_settings()
+    if missing:
+        raise HTTPException(400, "Gmail push not configured. Missing: " + ", ".join(missing))
+    return provider
+
+
+@app.get(
+    "/api/gmail/status",
+    response_model=schemas.GmailPushStatusOut,
+    dependencies=[Depends(require_admin)],
+)
+def gmail_status(db: Session = Depends(get_db)) -> schemas.GmailPushStatusOut:
+    org = _org(db)
+    s = get_settings()
+    info = gmail_push.get_gmail_provider().status()
+    return schemas.GmailPushStatusOut(
+        **info,
+        eligible_users=gmail_push._eligible(db, org).count(),
+        concurrency=gmail_push.concurrency(),
+        max_failure_pct=s.gmail_push_max_failure_pct,
+        max_signature_chars=min(s.gmail_signature_max_chars, 10000),
+    )
+
+
+@app.post(
+    "/api/gmail/preview",
+    response_model=schemas.GmailPreviewOut,
+    dependencies=[Depends(require_admin)],
+)
+def gmail_preview(payload: schemas.GmailPreviewIn, db: Session = Depends(get_db)) -> schemas.GmailPreviewOut:
+    org = _org(db)
+    provider = _gmail_provider_ready()
+    try:
+        run, items = gmail_push.preview(
+            db, org, provider, payload.target, group_id=payload.group_id, employee_id=payload.employee_id
+        )
+    except gmail_push.PushRequestError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except gmail_push.GmailPushError as exc:
+        raise _gmail_error(exc) from exc
+    return schemas.GmailPreviewOut(
+        run=schemas.GmailPushRunOut.model_validate(run),
+        confirm_required=run.planned_updates,
+        items=[schemas.GmailPreviewItemOut(**i) for i in items],
+    )
+
+
+@app.post(
+    "/api/gmail/runs/{run_id}/push",
+    response_model=schemas.GmailPushRunDetailOut,
+    dependencies=[Depends(require_admin)],
+)
+def gmail_push_run(
+    run_id: int, payload: schemas.GmailPushIn, db: Session = Depends(get_db)
+) -> schemas.GmailPushRunDetailOut:
+    org = _org(db)
+    provider = _gmail_provider_ready()
+    try:
+        run = gmail_push.push(db, org, provider, run_id, confirm=payload.confirm)
+    except gmail_push.PushRequestError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except gmail_push.PushInProgress as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if run.error_code == "dwd_not_authorized":
+        raise _gmail_error(gmail_push.GmailPushError(run.error_code, run.error, fatal=True), run.id)
+    return _gmail_run_detail(db, run)
+
+
+def _gmail_run_detail(db: Session, run: models.SignaturePushRun) -> schemas.GmailPushRunDetailOut:
+    results = (
+        db.query(models.SignaturePushResult)
+        .filter(models.SignaturePushResult.run_id == run.id)
+        .order_by(models.SignaturePushResult.email)
+        .all()
+    )
+    return schemas.GmailPushRunDetailOut(
+        run=schemas.GmailPushRunOut.model_validate(run),
+        results=[schemas.GmailPushResultOut.model_validate(r) for r in results],
+    )
+
+
+@app.get(
+    "/api/gmail/runs",
+    response_model=list[schemas.GmailPushRunOut],
+    dependencies=[Depends(require_admin)],
+)
+def gmail_runs(db: Session = Depends(get_db)) -> list[models.SignaturePushRun]:
+    org = _org(db)
+    return (
+        db.query(models.SignaturePushRun)
+        .filter(models.SignaturePushRun.organization_id == org.id)
+        .order_by(models.SignaturePushRun.id.desc())
+        .limit(20)
+        .all()
+    )
+
+
+@app.get(
+    "/api/gmail/runs/{run_id}",
+    response_model=schemas.GmailPushRunDetailOut,
+    dependencies=[Depends(require_admin)],
+)
+def gmail_run(run_id: int, db: Session = Depends(get_db)) -> schemas.GmailPushRunDetailOut:
+    org = _org(db)
+    run = db.get(models.SignaturePushRun, run_id)
+    if not run or run.organization_id != org.id:
+        raise HTTPException(404, "Push run not found")
+    return _gmail_run_detail(db, run)
+
+
+# ---- Slice 2c: group / OU -> template assignment rules (admin token required) -----------
+# Rules choose which template each licensed user gets. Every change is a previewed plan
+# (exact list of users, from -> to, why) applied once with a confirm count; nothing here
+# contacts Gmail or Graph. Directory drift waits for IT review.
+
+
+def _rule_error(exc: rules.RuleError) -> HTTPException:
+    return HTTPException(exc.status, {"code": exc.code, "message": str(exc)})
+
+
+def _plan_json(db: Session, plan: models.RulePlan, *, page: int = 1, page_size: int = 100, **filters) -> dict:
+    import json
+
+    templates = {t.id: t.name for t in db.query(models.SignatureTemplate).filter(
+        models.SignatureTemplate.organization_id == plan.organization_id)}
+    query = rules.plan_items_query(db, plan.id, **filters)
+    total = query.count()
+    items = query.offset((page - 1) * page_size).limit(page_size).all()
+    by_pair, by_source = rules.breakdowns(db, plan.id, templates)
+    return {
+        "plan": {
+            "id": plan.id, "kind": plan.kind, "status": plan.status,
+            "scope_employee_id": plan.scope_employee_id,
+            "evaluated": plan.evaluated, "changes": plan.changes, "reassignments": plan.reassignments,
+            "conflicts": plan.conflicts, "orphaned_rules": plan.orphaned_rules,
+            "legacy_pinned": plan.legacy_pinned, "rules_changed": plan.rules_changed,
+            "warnings": json.loads(plan.warnings_json or "[]"),
+            "created_at": plan.created_at.isoformat() if plan.created_at else None,
+            "expires_at": plan.expires_at.isoformat() if plan.expires_at else None,
+            "applied_at": plan.applied_at.isoformat() if plan.applied_at else None,
+            "applicable": bool(plan.changes or plan.reassignments or plan.rules_changed),
+        },
+        "confirm_required": plan.changes,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "items": [
+            {
+                "employee_id": i.employee_id, "name": i.name, "email": i.email, "source": i.source,
+                "kind": i.item_kind,
+                "from_template_id": i.from_template_id, "from_template_name": templates.get(i.from_template_id),
+                "from_source": i.from_source,
+                "to_template_id": i.to_template_id, "to_template_name": templates.get(i.to_template_id),
+                "to_source": i.to_source, "reason": i.reason,
+                "flags": [f for f in (i.flags or "").split(",") if f],
+                "gmail_eligible": i.gmail_eligible,
+            }
+            for i in items
+        ],
+        "breakdown_by_pair": by_pair,
+        "breakdown_by_source": by_source,
+    }
+
+
+def _own_plan(db: Session, org: models.Organization, plan_id: int) -> models.RulePlan:
+    plan = db.get(models.RulePlan, plan_id)
+    if not plan or plan.organization_id != org.id:
+        raise HTTPException(404, {"code": "not_found", "message": "Plan not found"})
+    return plan
+
+
+@app.get("/api/rules", dependencies=[Depends(require_admin)])
+def get_rules(db: Session = Depends(get_db)) -> dict:
+    org = _org(db)
+    return rules.rules_overview(db, org.id)
+
+
+@app.post("/api/rules/preview", dependencies=[Depends(require_admin)])
+def preview_rules(body: dict | None = Body(default=None), db: Session = Depends(get_db)) -> dict:
+    """Body: the full proposed rule set; omit it to re-evaluate the current rules (drift)."""
+    org = _org(db)
+    try:
+        plan = rules.preview_rules(db, org, body)
+    except rules.RuleError as exc:
+        raise _rule_error(exc) from exc
+    return _plan_json(db, plan)
+
+
+@app.post("/api/rules/release-legacy/preview", dependencies=[Depends(require_admin)])
+def preview_release_legacy(db: Session = Depends(get_db)) -> dict:
+    org = _org(db)
+    return _plan_json(db, rules.preview_release_legacy(db, org))
+
+
+@app.get("/api/rules/plans/{plan_id}", dependencies=[Depends(require_admin)])
+def get_rule_plan(
+    plan_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=500),
+    q: str = Query("", max_length=200),
+    from_template_id: int | None = None,
+    to_template_id: int | None = None,
+    source: str = Query("", max_length=20),
+    flag: str = Query("", max_length=40),
+    db: Session = Depends(get_db),
+) -> dict:
+    org = _org(db)
+    plan = _own_plan(db, org, plan_id)
+    return _plan_json(db, plan, page=page, page_size=page_size, q=q, from_template_id=from_template_id,
+                      to_template_id=to_template_id, source=source, flag=flag)
+
+
+@app.get("/api/rules/plans/{plan_id}/items.csv", dependencies=[Depends(require_admin)])
+def rule_plan_csv(plan_id: int, db: Session = Depends(get_db)) -> Response:
+    org = _org(db)
+    plan = _own_plan(db, org, plan_id)
+    templates = {t.id: t.name for t in db.query(models.SignatureTemplate).filter(
+        models.SignatureTemplate.organization_id == org.id)}
+    return Response(
+        rules.plan_items_csv(db, plan.id, templates),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="signops-rule-plan-{plan.id}.csv"'},
+    )
+
+
+@app.post("/api/rules/plans/{plan_id}/apply", dependencies=[Depends(require_admin)])
+def apply_rule_plan(plan_id: int, payload: schemas.RuleApplyIn, db: Session = Depends(get_db)) -> dict:
+    org = _org(db)
+    try:
+        applied_id = rules.apply_plan(org, plan_id, payload.confirm, dbmod.SessionLocal)
+    except rules.RuleError as exc:
+        raise _rule_error(exc) from exc
+    db.expire_all()
+    return _plan_json(db, db.get(models.RulePlan, applied_id))
+
+
+@app.get("/api/employees/{employee_id}/template-explain", dependencies=[Depends(require_admin)])
+def template_explain(employee_id: int, db: Session = Depends(get_db)) -> dict:
+    org = _org(db)
+    try:
+        return rules.explain(db, org.id, employee_id)
+    except rules.RuleError as exc:
+        raise _rule_error(exc) from exc
+
+
+@app.post("/api/employees/{employee_id}/template-override/preview", dependencies=[Depends(require_admin)])
+def preview_template_override(
+    employee_id: int, payload: schemas.OverridePreviewIn, db: Session = Depends(get_db)
+) -> dict:
+    """One-user plan: set (template_id) or clear (null) an override. Apply it with
+    POST /api/rules/plans/{id}/apply like any other plan."""
+    org = _org(db)
+    try:
+        plan = rules.preview_override(db, org, employee_id, payload.template_id)
+    except rules.RuleError as exc:
+        raise _rule_error(exc) from exc
+    return _plan_json(db, plan)
+
+
+SAMPLE_PERSON = dict(
+    email="alex.sample@example.com", first_name="Alex", last_name="Sample", job_title="Account Executive",
+    department="Sales", phone="+1 555 0100", mobile="+1 555 0101", linkedin_url="https://www.linkedin.com/in/example",
+    x_url="https://x.com/example", photo_url="",
+)
+
+
+@app.get("/api/templates/{template_id}/preview", response_model=schemas.RenderOut)
+def template_preview(template_id: int, db: Session = Depends(get_db)) -> schemas.RenderOut:
+    """Render a template for a fixed sample person (no real user data)."""
+    from app.render import plain_text_fallback, render_signature
+
+    org = _org(db)
+    tpl = db.get(models.SignatureTemplate, template_id)
+    if not tpl or tpl.organization_id != org.id:
+        raise HTTPException(404, "Template not found")
+    sample = models.Employee(organization_id=org.id, template_id=tpl.id, **SAMPLE_PERSON)
+    ctx = services.build_render_context(db, org, sample, include_legal=True)
+    html = render_signature(ctx)
+    # Server-side rewrite for preview iframe (no Copy HTML button here).
+    html = _rewrite_asset_urls_for_preview(html)
+    return schemas.RenderOut(employee_id=0, email=sample.email, html=html,
+                             plain_text=plain_text_fallback(ctx), deploy={})
+
+
+# ---- Slice 3a: server-side legal notice (Microsoft 365 mail flow rule scripts) -----------------
+# SignOps only writes PowerShell text here; it never connects to Exchange and requests no new
+# permission. Off by default (SERVER_RULE_ENABLED): while it's off, a signed-in admin gets 404.
+# The console gate (middleware) runs before any route dependency, so a caller without valid
+# auth gets the gate's 401 either way and learns nothing about which features are on.
+# Admin-only: require_admin (session or strong token; disabled when neither exists) plus the
+# console admin role, so a viewer can't read the scripts or the marker either. Unsafe methods
+# get the gate's CSRF check like every other admin route.
+
+
+def _server_rule_flag() -> None:
+    if not get_settings().server_rule_enabled:
+        raise HTTPException(404, "Not Found")
+
+
+SERVER_RULE_GUARDS = [Depends(_server_rule_flag), Depends(require_admin), Depends(sso.require_console_admin)]
+
+
+def _active_legal(db: Session, org: models.Organization) -> models.LegalNotice | None:
+    return (
+        db.query(models.LegalNotice)
+        .filter(models.LegalNotice.organization_id == org.id, models.LegalNotice.is_active.is_(True))
+        .order_by(models.LegalNotice.id.desc())
+        .first()
+    )
+
+
+def _marker_hint(marker: str | None) -> str:
+    return f"\u2026{marker[-4:]}" if server_rule.valid_marker(marker) else ""
+
+
+def _server_rule_error(exc: server_rule.RuleError) -> HTTPException:
+    return HTTPException(400, {"code": exc.code, "message": exc.message})
+
+
+def _notice_input(notice: models.LegalNotice) -> server_rule.NoticeInput:
+    return server_rule.NoticeInput(
+        notice_id=notice.id, version=notice.version or 1, body_html=notice.body_html or "",
+        apply_external=bool(notice.apply_external), apply_internal=bool(notice.apply_internal),
+    )
+
+
+@app.get("/api/server-rule/status", dependencies=SERVER_RULE_GUARDS)
+def server_rule_status(db: Session = Depends(get_db)) -> dict:
+    org = _org(db)
+    notice = _active_legal(db, org)
+    marker_ok = server_rule.valid_marker(org.legal_marker)
+    preview_html, preview_error = None, None
+    if notice is None:
+        preview_error = {"code": "no_notice", "message": "There is no active legal notice."}
+    elif not marker_ok:
+        preview_error = {"code": "bad_marker",
+                         "message": "Generate the organization's legal marker first."}
+    else:
+        try:
+            preview_html = server_rule.disclaimer_html(notice.body_html, org.legal_marker,
+                                                       server_rule.safe_font_stack(org.font_stack))
+        except server_rule.RuleError as exc:
+            preview_error = {"code": exc.code, "message": exc.message}
+    return {
+        "rule_name": server_rule.RULE_NAME,
+        "marker": {"state": "set" if marker_ok else "missing", "hint": _marker_hint(org.legal_marker)},
+        "notice": None if notice is None else {
+            "id": notice.id, "title": notice.title, "version": notice.version,
+            "apply_external": notice.apply_external, "apply_internal": notice.apply_internal,
+        },
+        "preview_html": preview_html,
+        "preview_error": preview_error,
+        # A stored font stack that fails today's check is replaced by the default, not an error.
+        "font_stack_default_used": not server_rule.valid_font_stack(org.font_stack),
+        "scripts": list(server_rule.SCRIPT_ORDER),
+    }
+
+
+@app.post("/api/server-rule/marker", dependencies=SERVER_RULE_GUARDS)
+def server_rule_marker(payload: schemas.ServerRuleMarkerIn, db: Session = Depends(get_db)) -> dict:
+    """Generate the per-org legal marker, or rotate it (rotate=true). After a rotation, run the
+    update script so the rule's exception matches the new marker."""
+    org = _org(db)
+    had = server_rule.valid_marker(org.legal_marker)
+    if had and not payload.rotate:
+        raise HTTPException(409, {"code": "marker_exists",
+                                  "message": "The marker already exists. Rotate it only if it leaked."})
+    org.legal_marker = server_rule.new_marker()
+    action = "rotated" if had else "generated"
+    services.audit(db, org.id, "server_rule_marker", f"{action} {_marker_hint(org.legal_marker)}")
+    db.commit()
+    return {"state": "set", "hint": _marker_hint(org.legal_marker), "action": action}
+
+
+@app.post("/api/server-rule/scripts", dependencies=SERVER_RULE_GUARDS)
+def server_rule_scripts(payload: schemas.ServerRuleScriptsIn, db: Session = Depends(get_db)) -> dict:
+    """The seven scripts, in run order, as text for IT to download and run. Nothing is sent to
+    Microsoft."""
+    org = _org(db)
+    notice = _active_legal(db, org)
+    if notice is None:
+        raise HTTPException(400, {"code": "no_notice", "message": "There is no active legal notice."})
+    try:
+        expiry = server_rule.parse_expiry(payload.expiry)
+        req = server_rule.RuleRequest(
+            org_id=org.id, marker=org.legal_marker or "", notice=_notice_input(notice),
+            font_stack=server_rule.safe_font_stack(org.font_stack), group=payload.group,
+            priority=server_rule.parse_priority(payload.priority), expiry=expiry,
+            clear_expiry=payload.clear_expiry, legacy_exception=payload.legacy_marker_exception,
+        )
+        files = server_rule.generate(req)
+    except server_rule.RuleError as exc:
+        raise _server_rule_error(exc) from exc
+    expiry_note = "set" if expiry else ("cleared" if payload.clear_expiry else "none")
+    services.audit(db, org.id, "server_rule_scripts",
+                   f"notice={notice.id} v{notice.version} priority={req.priority} expiry={expiry_note}"
+                   f" legacy_exception={'on' if req.legacy_exception else 'off'}")
+    db.commit()
+    return {
+        "notice_version": notice.version,
+        "files": [{"name": name, "content": content} for name, content in files.items()],
+    }

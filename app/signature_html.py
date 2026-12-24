@@ -1,0 +1,242 @@
+"""Sanitize and validate rendered signature HTML before it is pushed to a mailbox.
+
+Allowlist-based: only simple email-safe tags and attributes survive, scripts/styles/
+embeds are dropped with their content, links must be https/mailto/tel (http links are
+rejected by default, or kept and flagged when GMAIL_BLOCK_HTTP_LINKS=false), and images must load over https. The output is deterministic, so it
+can be hashed and compared for idempotent pushes.
+
+Errors block the push for that user; warnings are shown in the preview only.
+"""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import re
+from dataclasses import dataclass, field
+from html import escape
+from html.parser import HTMLParser
+from urllib.parse import urlparse
+
+GMAIL_SIGNATURE_MAX_CHARS = 10_000  # Gmail Help: "up to 10,000 characters"
+
+ALLOWED_TAGS = {
+    "a", "b", "br", "div", "em", "font", "hr", "i", "img", "p", "small", "span",
+    "strong", "table", "tbody", "td", "th", "thead", "tr", "u",
+}
+VOID_TAGS = {"br", "hr", "img"}
+DROP_WITH_CONTENT = {
+    "script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math",
+    "head", "title", "textarea", "select", "form", "button", "input", "frame", "frameset",
+    "applet", "base", "link", "meta",
+}
+GLOBAL_ATTRS = {
+    "style", "title", "align", "valign", "width", "height", "border", "cellpadding",
+    "cellspacing", "role", "colspan", "rowspan", "bgcolor", "dir", "hidden",
+}
+TAG_ATTRS = {
+    "a": {"href", "target", "rel"},
+    "img": {"src", "alt"},
+    "font": {"color", "face", "size"},
+}
+_SAFE_A_TARGETS = {"_blank", "_self"}
+_SAFE_A_REL = {"noopener", "noreferrer", "nofollow"}
+LINK_SCHEMES = {"https", "mailto", "tel"}
+# Anything that can load a resource, run script, hide text from the filter (CSS escapes,
+# comments) or overlay the message is rejected; the whole style attribute is dropped.
+UNSAFE_STYLE = re.compile(
+    r"\\|/\*|expression|url\s*\(|image-set|image\s*\(|cross-fade|javascript:|vbscript:"
+    r"|@import|behavior|-moz-binding|position\s*:\s*(fixed|absolute|sticky)|[<>]",
+    re.I,
+)
+
+
+@dataclass
+class SanitizeResult:
+    html: str
+    errors: list[str] = field(default_factory=list)  # block the push for this user
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+class _Sanitizer(HTMLParser):
+    def __init__(self, block_http_links: bool = False) -> None:
+        super().__init__(convert_charrefs=True)
+        self.block_http_links = block_http_links
+        self.out: list[str] = []
+        self.stack: list[str] = []
+        self.drop_depth = 0
+        self.drop_tag = ""
+        self.errors: set[str] = set()
+        self.warnings: set[str] = set()
+
+    # -- tags -----------------------------------------------------------
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if self.drop_depth:
+            if tag == self.drop_tag:
+                self.drop_depth += 1
+            return
+        if tag in DROP_WITH_CONTENT:
+            self.warnings.add(f"removed_{tag}")
+            if tag not in VOID_TAGS and tag not in {"base", "link", "meta", "input"}:
+                self.drop_tag, self.drop_depth = tag, 1
+            return
+        if tag not in ALLOWED_TAGS:
+            self.warnings.add(f"removed_tag_{tag}"[:64])
+            return  # unwrap: keep the text content
+        parts = [tag]
+        seen: set[str] = set()
+        for name, value in attrs:
+            name = name.lower()
+            if name in seen:
+                continue  # keep only the first of duplicate attributes (stable output/hash)
+            seen.add(name)
+            clean = self._attr(tag, name, value)
+            if clean is not None:
+                parts.append(f'{clean[0]}="{escape(clean[1], quote=True)}"')
+        self.out.append("<" + " ".join(parts) + ">")
+        if tag not in VOID_TAGS:
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        tag = tag.lower()
+        if tag not in VOID_TAGS and self.stack and self.stack[-1] == tag and not self.drop_depth:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self.drop_depth:
+            if tag == self.drop_tag:
+                self.drop_depth -= 1
+            return
+        if tag not in ALLOWED_TAGS or tag in VOID_TAGS or tag not in self.stack:
+            return
+        while self.stack:
+            open_tag = self.stack.pop()
+            self.out.append(f"</{open_tag}>")
+            if open_tag == tag:
+                break
+
+    def handle_data(self, data):
+        if not self.drop_depth:
+            self.out.append(escape(data, quote=False))
+
+    def handle_comment(self, data):
+        pass  # comments dropped (conditional comments can carry markup)
+
+    def handle_decl(self, decl):
+        pass
+
+    def handle_pi(self, data):
+        pass
+
+    def unknown_decl(self, data):
+        pass
+
+    # -- attributes ------------------------------------------------------
+    def _attr(self, tag: str, name: str, value: str | None) -> tuple[str, str] | None:
+        if name.startswith("on"):
+            self.warnings.add("removed_event_handler")
+            return None
+        if name not in GLOBAL_ATTRS and name not in TAG_ATTRS.get(tag, set()):
+            return None
+        value = (value or "").strip()
+        if name == "hidden":
+            return name, "hidden"
+        if name == "style" and UNSAFE_STYLE.search(value):
+            self.warnings.add("removed_unsafe_style")
+            return None
+        if name == "target":
+            lowered = value.lower()
+            if lowered not in _SAFE_A_TARGETS:
+                self.warnings.add("removed_unsafe_link")
+                return None
+            return name, lowered
+        if name == "rel":
+            tokens = {t.lower() for t in value.split() if t}
+            if not tokens or not tokens <= _SAFE_A_REL:
+                self.warnings.add("removed_unsafe_link")
+                return None
+            return name, " ".join(sorted(tokens))
+        if name == "href":
+            scheme = _scheme(value)
+            if scheme == "http":
+                if self.block_http_links:
+                    self.errors.add("http_link_not_allowed")
+                else:
+                    self.warnings.add("http_link")
+                return name, value
+            if scheme not in LINK_SCHEMES:
+                self.warnings.add("removed_unsafe_link")
+                return None
+        if name == "src":
+            if _scheme(value) != "https" or not urlparse(value).hostname:
+                self.errors.add("image_not_https")
+                return None
+        return name, value
+
+    def result(self) -> str:
+        while self.stack:
+            self.out.append(f"</{self.stack.pop()}>")
+        return "".join(self.out)
+
+
+def _scheme(url: str) -> str:
+    # Browsers ignore control characters and whitespace inside a scheme.
+    compact = re.sub(r"[\x00-\x20]", "", url)
+    return urlparse(compact).scheme.lower()
+
+
+def sanitize_signature(
+    html: str,
+    max_chars: int = GMAIL_SIGNATURE_MAX_CHARS,
+    *,
+    block_http_links: bool = True,
+    hard_limit: int = GMAIL_SIGNATURE_MAX_CHARS,
+) -> SanitizeResult:
+    """``hard_limit`` is the client's own ceiling (Gmail 10,000 by default; the Outlook add-in
+    passes 30,000); ``max_chars`` can only make it stricter."""
+    parser = _Sanitizer(block_http_links=block_http_links)
+    parser.feed(html or "")
+    parser.close()
+    clean = parser.result().strip()
+    errors = set(parser.errors)
+    limit = min(max_chars, hard_limit)
+    if not clean:
+        errors.add("empty_signature")
+    if len(clean) > limit:
+        errors.add("signature_too_large")
+    return SanitizeResult(html=clean, errors=sorted(errors), warnings=sorted(parser.warnings))
+
+
+def normalize_for_compare(html: str) -> str:
+    """Canonical form used to decide 'unchanged': sanitized, whitespace between tags collapsed."""
+    parser = _Sanitizer()
+    parser.feed(html or "")
+    parser.close()
+    text = parser.result()
+    text = re.sub(r">\s+<", "><", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def content_hash(html: str) -> str:
+    return hashlib.sha256((html or "").encode("utf-8")).hexdigest()
+
+
+def signature_diff(current: str, desired: str, max_lines: int = 300) -> list[str]:
+    """Unified diff with one tag per line, for the admin preview only (never logged)."""
+
+    def lines(html: str) -> list[str]:
+        return [ln for ln in re.sub(r">", ">\n", html or "").split("\n") if ln.strip()]
+
+    diff = list(
+        difflib.unified_diff(lines(current), lines(desired), "current", "new", n=1, lineterm="")
+    )
+    if len(diff) > max_lines:
+        diff = diff[:max_lines] + [f"... ({len(diff) - max_lines} more lines)"]
+    return diff

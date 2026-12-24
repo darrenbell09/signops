@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.env
+data/*.db
+data/assets/*
+!data/assets/.gitkeep
+.DS_Store
+node_modules/
+dist/
+*.egg-info/
+.playwright-mcp/
+artifacts/
+# Credentials must never be committed
+*.pem
+*.key
+# install_key.py's temp file while it creates the key (normally removed at once)
+.install.key.*.tmp
+*.pfx
+secrets/

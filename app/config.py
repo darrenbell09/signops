@@ -1,0 +1,147 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+ASSETS_DIR = DATA_DIR / "assets"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "SignOps"
+    database_url: str = f"sqlite:///{DATA_DIR / 'signops.db'}"
+    asset_provider: str = "local"
+    directory_provider: str = "csv"
+    deploy_provider: str = "export"
+    public_base_url: str = "http://127.0.0.1:8742"
+    # Extra Host header values to accept (comma-separated), e.g. a reverse-proxy hostname.
+    allowed_hosts: str = ""
+    # Interactive API docs (/docs, /redoc, /openapi.json). Off by default; when enabled they
+    # still require a valid admin token or IT sign-in session (same gate as other API routes).
+    enable_api_docs: bool = False
+
+    # Admin guard for directory sync endpoints. Unset = those endpoints stay disabled.
+    signops_admin_token: SecretStr | None = None
+
+    # Directory sync safety limits.
+    # A run may deactivate at most max(5, this % of currently active synced people)
+    # unless the admin passes an explicit ?allow_deactivations=N override.
+    directory_sync_max_deactivate_pct: float = 10.0
+    directory_sync_timeout_seconds: int = 900  # overall deadline for one provider fetch
+
+    # Cross-process lock (app/leases.py) for directory sync, rules apply and Gmail push: a
+    # holder renews every TTL/3; a crashed worker's lock frees itself after at most one TTL.
+    # Clamped to 30..3600 seconds.
+    lock_lease_ttl_seconds: int = 120
+
+    # Scheduled directory sync (in-app scheduler). Off by default. To enable it, set BOTH a
+    # cadence and the providers to sync, e.g. DIRECTORY_SYNC_SCHEDULE_MINUTES=360 and
+    # DIRECTORY_SYNC_SCHEDULE_PROVIDERS=google. It also needs a guard for the directory data: IT sign-in
+    # (SSO_PROVIDERS) or SIGNOPS_ADMIN_TOKEN. Cadence is clamped to 15..10080 minutes. Scheduled runs never override the
+    # mass-deactivation guard and never apply rule drift (it waits for IT review).
+    # An external cron can call POST /api/directory/sync/{provider} with the admin token instead.
+    directory_sync_schedule_minutes: int = 0
+    directory_sync_schedule_providers: str = ""
+
+    # Microsoft 365 / Entra ID directory sync (app-only, customer's own app registration).
+    # Certificate is preferred; client secret is supported as a fallback.
+    m365_tenant_id: str | None = None
+    m365_client_id: str | None = None
+    m365_client_cert_path: str | None = None  # PEM with private key + certificate
+    m365_client_cert_password: SecretStr | None = None
+    m365_client_secret: SecretStr | None = None
+
+    # Google credentials (slice 2g), chosen explicitly:
+    #   GOOGLE_AUTH_MODE=keyless  (recommended) no key file. The SignOps runtime identity
+    #     (attached service account on Google Cloud, or Workload Identity Federation via
+    #     GOOGLE_APPLICATION_CREDENTIALS) holds Token Creator on GOOGLE_SERVICE_ACCOUNT_EMAIL
+    #     and uses the IAM Credentials API (generateAccessToken / signJwt).
+    #   GOOGLE_AUTH_MODE=key_file (fallback) JSON key files below.
+    # Unset keeps older installs working: key_file when a key file is set, else not configured.
+    google_auth_mode: str = ""
+    google_service_account_email: str = ""  # e.g. signops-sync@PROJECT.iam.gserviceaccount.com
+    # Keyless outside Google Cloud: path to a Workload Identity Federation credential
+    # configuration (type external_account; contains no private key). Validated before use.
+    # Unset = the Google Cloud metadata server (attached service account).
+    google_application_credentials: str | None = None
+    # Executable-sourced WIF configurations are refused unless this is true (google-auth also
+    # needs GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1 in the environment).
+    google_wif_allow_executable: bool = False
+    # Directories a file-sourced WIF subject token may be read from (comma-separated). SignOps'
+    # own key files, .env and the WIF configuration itself are always refused.
+    google_wif_token_dirs: str = "/var/run/secrets,/run/secrets"
+
+    # Google Workspace directory sync (customer-owned service account).
+    google_service_account_key_file: str | None = None  # key_file mode: path to JSON key; never the key itself
+    # Your Workspace customer ID (C0xxxxxxx; Admin console > Account > Account settings >
+    # Customer ID). Required when the service account calls as itself: Google's
+    # "my_customer" alias only resolves for a user, i.e. with GOOGLE_ADMIN_SUBJECT set.
+    google_customer_id: str = ""
+    # Optional: impersonate an admin via domain-wide delegation instead of assigning
+    # the read-only custom role to the service account itself (recommended).
+    google_admin_subject: str | None = None
+
+    # Gmail signature push (slice 2b): customer-owned service account with domain-wide
+    # delegation for exactly https://www.googleapis.com/auth/gmail.settings.basic.
+    # key_file mode: a separate service account just for push is recommended. If unset, the
+    # directory key (GOOGLE_SERVICE_ACCOUNT_KEY_FILE) is used and its client ID needs the DWD
+    # entry. Keyless mode uses GOOGLE_SERVICE_ACCOUNT_EMAIL for both (one account, see
+    # docs/google-keyless-design.md decision 2) and ignores this setting.
+    gmail_push_service_account_key_file: str | None = None
+    gmail_push_concurrency: int = 4  # parallel mailboxes, clamped to 1..10
+    # Stop a run once failures reach max(3, this % of planned updates).
+    gmail_push_max_failure_pct: float = 10.0
+    gmail_push_timeout_seconds: int = 1800  # overall deadline for one preview or push
+    gmail_push_preview_ttl_minutes: int = 30  # a preview must be confirmed within this
+    gmail_signature_max_chars: int = 10000  # Gmail's limit; lower it to be stricter
+    # Reject (not just flag) signatures containing plain http:// links.
+    gmail_block_http_links: bool = True
+
+    # IT sign-in (slice 2e, OIDC). Off unless SSO_PROVIDERS is set ("entra", "google" or
+    # "entra,google"). See docs/phase2-it-signin.md. Sign-in uses its own app registration,
+    # never the directory-sync one, and requests only "openid email profile".
+    sso_providers: str = ""
+    sso_entra_tenant_id: str = ""  # GUID; the only tenant whose users may sign in
+    sso_entra_client_id: str = ""
+    sso_entra_client_cert_path: str | None = None  # recommended: PEM with key + certificate
+    sso_entra_client_cert_password: SecretStr | None = None
+    sso_entra_client_secret: SecretStr | None = None  # fallback when no certificate
+    sso_entra_admin_role: str = "SignOps.Admin"  # Entra app role value that grants admin
+    sso_entra_viewer_role: str = "SignOps.Viewer"  # app role value that grants read-only
+    sso_google_client_id: str = ""
+    sso_google_client_secret: SecretStr | None = None
+    sso_google_hosted_domains: str = ""  # comma-separated Workspace domains (hd claim)
+    sso_admin_emails: str = ""  # bootstrap admins, comma-separated; always admin
+    sso_session_idle_minutes: int = 30  # clamped to 5..480
+    sso_session_max_hours: int = 8  # clamped to 1..24
+    # Per-install random secret for keyed pseudonymisation (app/install_key.py). Generated on
+    # first use; the default is data/install.key. Set this only to move it; it must be an
+    # absolute path (startup fails on a relative one).
+    signops_install_key_file: str = ""
+    # Break-glass/automation: with SSO on, the bearer admin token is refused unless this is true.
+    sso_allow_admin_token: bool = False
+
+    # Outlook add-in (slice 2d, event-based signature insertion). Off by default. See
+    # docs/phase2d-outlook-addin.md. Uses its own app registration (public client, no secret, no
+    # Graph permission); active only when enabled, both IDs are GUIDs and PUBLIC_BASE_URL is an
+    # https origin. The tenant is explicit: it never falls back to the sign-in or sync tenant.
+    outlook_addin_enabled: bool = False
+    outlook_addin_client_id: str = ""
+    outlook_addin_tenant_id: str = ""
+    outlook_addin_cache_seconds: int = 300  # per-signature server cache, clamped 0..3600
+
+    # Server-side legal notice (slice 3a): generates PowerShell scripts IT runs in Exchange Online.
+    # Off by default; the /api/server-rule endpoints return 404 while it's off. SignOps never
+    # connects to Exchange and asks for no new permission. See docs/phase3-server-side.md.
+    server_rule_enabled: bool = False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    return Settings()

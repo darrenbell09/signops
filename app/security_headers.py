@@ -1,0 +1,92 @@
+"""Security response headers (CSP, nosniff) for every response except the dev-only API docs."""
+
+from __future__ import annotations
+
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+# Devin's policy plus img-src (signature previews show logos/photos hosted on email-safe HTTPS
+# URLs) and form-action. The console loads no third-party scripts, styles or fonts.
+# Signature, template and legal previews are srcdoc iframes with sandbox="" (no scripts, opaque
+# origin); they inherit this policy, so even a hostile body cannot run script.
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self' https: data:",
+    "form-action 'self'",
+])
+
+# Swagger UI / ReDoc load their bundles from a CDN. They are served only when ENABLE_API_DOCS
+# is on and the caller is authenticated (see main._api_docs_allowed), so they keep nosniff only.
+CSP_EXEMPT = ("/docs", "/redoc")
+
+# Public email images (/assets/*): nothing in them may load, run or navigate, even when one is
+# opened directly in a browser tab.
+ASSET_CSP = "default-src 'none'; sandbox"
+ASSET_PREFIX = "/assets/"
+
+# Slice 2d: the Outlook add-in runtime page. Office.js comes from Microsoft's CDN (the add-in
+# can't work without it) and MSAL talks to Entra; Outlook on the web and new Outlook frame it.
+# Everything else the add-in serves (script, icons, JSON, manifest, signature API) gets nothing.
+ADDIN_HTML_PATH = "/addin/outlook/commands.html"
+ADDIN_HTML_CSP = "; ".join([
+    "default-src 'none'",
+    "script-src 'self' https://appsforoffice.microsoft.com",
+    "connect-src 'self' https://login.microsoftonline.com",
+    "img-src 'self' https: data:",
+    "style-src 'self' 'unsafe-inline'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "frame-ancestors https://outlook.office.com https://outlook.office365.com "
+    "https://outlook.cloud.microsoft https://*.officeapps.live.com",
+])
+ADDIN_DATA_CSP = "default-src 'none'; frame-ancestors 'none'"
+ADDIN_DATA_PATHS = ("/addin/", "/api/addin/", "/.well-known/microsoft-officeaddins-allowed.json")
+
+
+def _csp_for(path: str) -> str | None:
+    if path in CSP_EXEMPT:
+        return None
+    if path == ADDIN_HTML_PATH:
+        return ADDIN_HTML_CSP
+    if path.startswith(ADDIN_DATA_PATHS):
+        return ADDIN_DATA_CSP
+    return ASSET_CSP if path.startswith(ASSET_PREFIX) else CSP
+
+
+def header_pairs(path: str) -> list[tuple[str, str]]:
+    """The headers this module adds, for responses built outside the middleware (see main's
+    unhandled-exception handler)."""
+    pairs = [("X-Content-Type-Options", "nosniff")]
+    csp = _csp_for(path)
+    if csp:
+        pairs.append(("Content-Security-Policy", csp))
+    return pairs
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        csp = _csp_for(scope.get("path", ""))
+
+        async def send_wrapper(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = [(k, v) for k, v in message.get("headers", [])
+                           if k.lower() not in (b"content-security-policy", b"x-content-type-options")]
+                headers.append((b"x-content-type-options", b"nosniff"))
+                if csp:
+                    headers.append((b"content-security-policy", csp.encode("latin-1")))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)

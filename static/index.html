@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SignOps — IT signature control</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <div>
+          <p class="brand-name">SignOps</p>
+          <p class="brand-tag">IT-controlled signatures · vendor-agnostic</p>
+        </div>
+      </div>
+      <div class="top-meta" id="providerBadges"></div>
+      <div class="top-meta" id="whoami" hidden>
+        <span class="meta" id="whoamiName"></span>
+        <button type="button" class="btn ghost small" id="signOutBtn">Sign out</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="org">Organization</button>
+      <button type="button" class="tab" data-tab="legal">Legal notice</button>
+      <button type="button" class="tab" data-tab="template">Template</button>
+      <button type="button" class="tab" data-tab="people">People</button>
+      <button type="button" class="tab" data-tab="rules">Assignment rules</button>
+      <button type="button" class="tab" data-tab="assets">Assets</button>
+      <button type="button" class="tab" data-tab="rollout">Rollout</button>
+      <button type="button" class="tab" data-tab="preview">Preview &amp; export</button>
+      <button type="button" class="tab" data-tab="audit">Audit log</button>
+    </nav>
+
+    <main>
+      <p class="status" id="status" role="status" hidden></p>
+      <div id="liveRegion" class="sr-only" aria-live="polite"></div>
+
+      <div id="signinBox" class="inline-form" hidden>
+        <span class="empty">Sign in with your IT account to manage signatures.</span>
+        <span id="signinButtons"></span>
+      </div>
+
+      <form id="authForm" class="inline-form" autocomplete="off" hidden>
+        <label>Admin token
+          <input type="password" name="token" required autocomplete="off" spellcheck="false" />
+        </label>
+        <button type="submit" class="btn primary">Unlock</button>
+        <span class="empty">This install requires the admin token. It is kept in this tab's memory only.</span>
+      </form>
+
+      <section class="panel active" id="panel-org">
+        <h1>Organization brand kit</h1>
+        <p class="lede">Locked colors and identity. Employees cannot change these.</p>
+        <form id="orgForm" class="grid-form">
+          <label>Company name <input name="name" required /></label>
+          <label>Website URL <input name="website_url" type="url" placeholder="https://" pattern="https://.+" maxlength="500" title="An https:// link, or leave empty" /></label>
+          <label>Primary color <input name="primary_color" type="color" /></label>
+          <label>Accent color <input name="accent_color" type="color" /></label>
+          <label class="full">Font stack <input name="font_stack" /></label>
+          <button type="submit" class="btn primary">Save brand kit</button>
+        </form>
+      </section>
+
+      <section class="panel" id="panel-legal">
+        <h1>Legal notice</h1>
+        <p class="lede">Versioned disclaimer appended under every locked signature. Dedup marker prevents stacking in threads.</p>
+        <form id="legalForm" class="stack-form">
+          <label>Title <input name="title" value="Confidentiality notice" /></label>
+          <label>Body (HTML allowed)
+            <textarea name="body_html" rows="6" required></textarea>
+          </label>
+          <label>Dedup marker <input name="dedup_marker" value="SIGNOPS-LEGAL" /></label>
+          <div class="checks">
+            <label class="check"><input type="checkbox" name="apply_external" checked /> External mail</label>
+            <label class="check"><input type="checkbox" name="apply_internal" /> Internal mail</label>
+          </div>
+          <button type="submit" class="btn primary">Publish new legal version</button>
+        </form>
+        <div id="legalHistory" class="card-list"></div>
+      </section>
+
+      <section class="panel" id="panel-template">
+        <h1>Locked signature template</h1>
+        <p class="lede">IT owns layout, CTA, and which links appear. End users cannot edit this.</p>
+        <div class="inline-form">
+          <label>Edit template
+            <select id="templatePicker"></select>
+          </label>
+          <button type="button" class="btn ghost" id="newTemplate">New template</button>
+        </div>
+        <form id="templateForm" class="grid-form">
+          <input type="hidden" name="id" />
+          <label>Template name <input name="name" required /></label>
+          <label>CTA label <input name="cta_label" /></label>
+          <label class="full">CTA URL <input name="cta_url" type="url" placeholder="https://" pattern="https://.+" maxlength="500" title="An https:// link, or leave empty" /></label>
+          <div class="checks full">
+            <label class="check"><input type="checkbox" name="show_logo" /> Show logo</label>
+            <label class="check"><input type="checkbox" name="show_photo" /> Show photo</label>
+            <label class="check"><input type="checkbox" name="social_website" /> Website link</label>
+            <label class="check"><input type="checkbox" name="social_linkedin" /> LinkedIn</label>
+            <label class="check"><input type="checkbox" name="social_x" /> X / Twitter</label>
+            <label class="check"><input type="checkbox" name="locked" checked /> Locked (IT only)</label>
+          </div>
+          <div class="full">
+            <label class="check"><input type="checkbox" name="is_default" /> Make this the org default</label>
+            <p class="meta" id="defaultHelp">The org default is the template for everyone no rule or override matches. Making a template the default changes nobody's stored template: people on the old default show as pending drift on Assignment rules until you review and apply.</p>
+          </div>
+          <button type="submit" class="btn primary">Save template</button>
+        </form>
+      </section>
+
+      <section class="panel" id="panel-people">
+        <h1>Directory</h1>
+        <p class="lede">Import a CSV, or run a read-only sync from Microsoft 365 or Google Workspace on the Directory sync page (admin token required).</p>
+        <form id="csvForm" class="inline-form">
+          <input type="file" name="file" accept=".csv,text/csv" required />
+          <button type="submit" class="btn primary">Import CSV</button>
+          <a class="btn ghost" href="/static/sample-employees.csv" download>Sample CSV</a>
+          <a class="btn ghost" href="/directory">Directory sync</a>
+        </form>
+        <form id="peopleFilters" class="inline-form" role="search">
+          <label>Search <input name="q" type="search" placeholder="Search name or email…" /></label>
+          <label>Assigned by
+            <select name="assigned">
+              <option value="">Any</option>
+              <option value="override">Override</option>
+              <option value="legacy">Legacy pin</option>
+              <option value="rule">Rule</option>
+              <option value="default">Default</option>
+            </select>
+          </label>
+          <label>Template <select name="template"></select></label>
+          <span class="meta" id="peopleCount"></span>
+        </form>
+        <div class="table-wrap">
+          <table id="employeeTable">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Title</th>
+                <th>Dept</th>
+                <th>Template</th>
+                <th>Assigned by</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="empty" id="peopleEmpty">No employees yet. Import a CSV to populate the roster.</p>
+        <div class="pager" id="peoplePager"></div>
+      </section>
+
+      <section class="panel" id="panel-rules">
+        <div id="rulesOverview"></div>
+        <div id="rulesReview" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-assets">
+        <h1>Shared assets</h1>
+        <p class="lede">Upload locally or register an email-safe HTTPS URL (SharePoint guest link, CDN, company site). Auth-only SharePoint links will break in Outlook.</p>
+        <form id="assetForm" class="inline-form">
+          <input type="file" name="file" accept="image/png,image/jpeg,image/gif,image/webp" required />
+          <label class="check"><input type="checkbox" name="set_as_logo" checked /> Set as company logo</label>
+          <button type="submit" class="btn primary">Upload image</button>
+        </form>
+        <form id="assetUrlForm" class="grid-form" style="margin-top:16px;">
+          <label class="full">Email-safe image URL
+            <input name="public_url" type="url" placeholder="https://…" required />
+          </label>
+          <label>Filename <input name="filename" placeholder="logo.png" /></label>
+          <label>Image type
+            <select name="content_type">
+              <option value="image/png">PNG</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/gif">GIF</option>
+              <option value="image/webp">WebP</option>
+            </select>
+          </label>
+          <label class="check" style="align-self:end;"><input type="checkbox" name="set_as_logo" /> Set as logo</label>
+          <button type="submit" class="btn primary">Register URL</button>
+        </form>
+        <div id="assetList" class="asset-grid"></div>
+      </section>
+
+      <section class="panel" id="panel-rollout">
+        <h1>IT rollout</h1>
+        <p class="lede">Pin a locked template for a department, then hand install guides to staff. A department pin sets an override for each person; group and OU rules are on Assignment rules.</p>
+        <form id="assignForm" class="grid-form">
+          <label>Department
+            <input name="department" list="deptList" required placeholder="Marketing" />
+            <datalist id="deptList"></datalist>
+          </label>
+          <label>Template
+            <select name="template_id" id="assignTemplate" required></select>
+          </label>
+          <button type="submit" class="btn primary">Pin template for a department (sets an override)</button>
+        </form>
+        <div class="card-list" style="margin-top:22px;">
+          <article class="card">
+            <strong>Gmail (web)</strong>
+            <div class="meta">Settings → See all settings → General → Signature → Paste HTML (Ctrl/Cmd+Shift+V) → Save Changes. IT should send each employee their exported HTML from Preview.</div>
+          </article>
+          <article class="card">
+            <strong>Outlook on the web</strong>
+            <div class="meta">Settings → Accounts → Signatures → New → Paste HTML → Save. Prefer org-managed rollout when M365 deploy adapter is connected.</div>
+          </article>
+          <article class="card">
+            <strong>Outlook desktop</strong>
+            <div class="meta">File → Options → Mail → Signatures → New → Paste. Mobile/CRM mail still needs server-side enforcement for full IT control.</div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-preview">
+        <h1>Preview &amp; export</h1>
+        <p class="lede">Render locked HTML for any employee. Bulk export packages signatures for IT-led rollout.</p>
+        <div class="preview-bar">
+          <label>Employee
+            <select id="previewEmployee"></select>
+          </label>
+          <label class="check"><input type="checkbox" id="includeLegal" checked /> Include legal notice</label>
+          <button type="button" class="btn" id="refreshPreview">Refresh preview</button>
+          <button type="button" class="btn primary" id="copyHtml">Copy HTML</button>
+          <button type="button" class="btn ghost" id="bulkExport">Bulk export JSON</button>
+        </div>
+        <div class="preview-frame">
+          <div class="preview-chrome">Desktop email width</div>
+          <div id="previewPane" class="preview-pane"></div>
+        </div>
+        <details class="code-block">
+          <summary>HTML source</summary>
+          <pre id="htmlSource"></pre>
+        </details>
+      </section>
+
+      <section class="panel" id="panel-audit"></section>
+    </main>
+    <dialog class="drawer" id="ruleDialog" aria-labelledby="ruleDialogTitle"></dialog>
+    <dialog class="drawer" id="explainDialog" aria-labelledby="explainDialogTitle"></dialog>
+  </div>
+  <script src="/static/app.js" type="module"></script>
+</body>
+</html>

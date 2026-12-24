@@ -1,0 +1,70 @@
+# Full test suite on each supported Python, installed from the hashed lock. Runs on pull requests
+# and on pushes to main only (a PR branch push is covered by its pull_request run, so it isn't run
+# twice). A newer push to the same PR cancels the run in progress; a main run already in progress
+# is never cancelled (a queued one can be superseded by a newer push to main).
+#
+# Docs-only changes (docs/**, README.md) skip this workflow. To make that safe, the suite runs with
+# docs/ and README.md deleted from the checkout, so any test that needs them fails here instead of
+# being silently skipped on a docs-only PR. (addin/outlook/THIRD_PARTY_NOTICES.md is read by a test,
+# so *.md as a whole isn't ignored.)
+#
+# PowerShell 7 ships on the ubuntu-24.04 image. The suite needs it: a step checks it is there, and
+# SIGNOPS_REQUIRE_PWSH=1 turns a missing pwsh into a failure instead of a skip, so the server-rule
+# parser and mock-cmdlet tests always run (this replaces the separate server-rule-pwsh.yml).
+# No secrets, no network calls from the tests, read-only token, no credentials left in the
+# checkout. pytest-timeout (pytest.ini) fails any single test after 60 s.
+name: tests
+
+on:
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install (pinned, hashed)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet --require-hashes -r requirements-dev.lock
+      # PowerShell 7 is preinstalled on GitHub's ubuntu-24.04 image (actions/runner-images
+      # Ubuntu2404-Readme.md, "PowerShell Tools", checked 2026-10-24). No download fallback: if a
+      # future image drops it, this step fails loudly instead of installing an unverified package.
+      # shell: pwsh runs the script as pwsh -command ". '{0}'" (docs.github.com workflow syntax,
+      # "shell", checked 2026-10-24), so with no pwsh the step fails, and so does a version below 7.
+      - name: Check PowerShell 7 is present
+        shell: pwsh
+        run: |
+          if ($PSVersionTable.PSVersion.Major -lt 7) { exit 1 }
+          $PSVersionTable.PSVersion.ToString()
+      - name: Hide docs/ and README.md (docs-only changes skip this workflow)
+        run: rm -rf docs README.md
+      - name: Full suite
+        env:
+          SIGNOPS_REQUIRE_PWSH: "1"
+        run: .venv/bin/python -m pytest -q
