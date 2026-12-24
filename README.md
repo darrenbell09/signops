@@ -28,6 +28,20 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - IT sign-in for the console with Microsoft Entra ID or Google (optional; the admin token works otherwise)
 - Audit log of admin actions
 
+## Screenshots
+
+**Template Studio:** locked signature templates with a live preview. End users cannot edit the layout.
+
+![SignOps Template Studio with live preview](docs/images/template-studio.png)
+
+**Preview & export:** render IT-owned HTML for any licensed user, or bulk export packages for IT-led rollout.
+
+![SignOps Preview and Export](docs/images/preview-export.png)
+
+**Rollout:** pin templates by department and deliver signatures centrally through the Outlook add-in, Gmail bulk push, or the server-side legal notice, with no end-user action.
+
+![SignOps Centralized IT Rollout](docs/images/rollout.png)
+
 ## Quick start
 
 Requires Python 3.11 or newer (or Docker / the native shell fallback). **Recommended:** run the setup wizard first — it writes a private `.env`, generates a strong admin token, and prints the exact start commands.
