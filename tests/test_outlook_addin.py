@@ -4,8 +4,10 @@ the tenant JWKS is served through httpx.MockTransport (same seam as the IT sign-
 import hashlib
 import json
 import re
+import struct
 import time
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
 
 import httpx
@@ -120,13 +122,29 @@ def set_employee(emp_id, **fields):
 
 # ---- off by default / misconfigured --------------------------------------------------------------
 
-PUBLIC_ROUTES = ["/addin/outlook/commands.html", "/addin/outlook/launchevent.js",
-                 "/.well-known/microsoft-officeaddins-allowed.json", "/addin/outlook/icon-64.png", SIG]
+ICON_SIZES = (16, 32, 64, 80, 128)
+# Public add-in URLs the manifest and Office runtime fetch. The manifest itself stays gated.
+ADDIN_PUBLIC_ASSETS = [
+    "/addin/outlook/commands.html",
+    "/addin/outlook/launchevent.js",
+    "/.well-known/microsoft-officeaddins-allowed.json",
+    *(f"/addin/outlook/icon-{n}.png" for n in ICON_SIZES),
+]
+PUBLIC_ROUTES = [*ADDIN_PUBLIC_ASSETS, SIG]
+# Logo A (static/logo.svg): deep forest, terracotta, white and light-sage signature lines.
+LOGO_FOREST = (0x0B, 0x3D, 0x2E)
+LOGO_TERRACOTTA = (0xC4, 0x5C, 0x26)
+LOGO_WHITE = (0xFF, 0xFF, 0xFF)
+LOGO_SAGE = (0xB8, 0xCF, 0xC6)
+_HEAD_HEADERS = ("content-type", "content-length", "cache-control", "content-security-policy",
+                 "x-content-type-options")
 
 
 def test_everything_404s_when_off(env, idp):
     for path in PUBLIC_ROUTES:
         assert env.get(path).status_code == 404, path
+    for path in ADDIN_PUBLIC_ASSETS:
+        assert env.head(path).status_code == 404, path
     assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code == 404
     assert env.options(SIG).status_code == 404
     assert env.get("/api/health").json()["outlook_addin"] == "off"
@@ -146,6 +164,8 @@ def test_misconfigured_stays_off(env, monkeypatch, idp, extra):
     assert env.get("/api/health").json()["outlook_addin"] == "misconfigured"
     for path in PUBLIC_ROUTES:
         assert env.get(path).status_code == 404, path
+    for path in ADDIN_PUBLIC_ASSETS:
+        assert env.head(path).status_code == 404, path
     assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code == 404
 
 
@@ -538,12 +558,123 @@ def test_well_known_allow_list(addin):
     assert res.json() == {"allowed": ["https://testserver/addin/outlook/launchevent.js"]}
 
 
+def _png_opaque_colors(data: bytes) -> tuple[int, int, set[tuple[int, int, int]], list[int], set[int], set[int]]:
+    """Decode a non-interlaced 8-bit RGB or RGBA PNG.
+
+    Returns width, height, opaque colors, rows that hold a signature line, terracotta x
+    positions and white x positions.
+    """
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    pos = 8
+    width = height = color_type = None
+    idat = bytearray()
+    saw_iend = False
+    while pos + 12 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        crc = int.from_bytes(data[pos + 8 + length:pos + 12 + length], "big")
+        assert crc == (zlib.crc32(kind + chunk) & 0xFFFFFFFF)
+        if kind == b"IHDR":
+            width, height, depth, color_type, comp, filt, inter = struct.unpack(">IIBBBBB", chunk)
+            assert (depth, comp, filt, inter) == (8, 0, 0, 0)
+            assert color_type in (2, 6)
+        elif kind == b"IDAT":
+            idat.extend(chunk)
+        elif kind == b"IEND":
+            saw_iend = True
+            assert length == 0
+            break
+        pos += 12 + length
+    assert saw_iend and width is not None and height is not None and color_type is not None
+    raw = zlib.decompress(bytes(idat))
+    channels = 4 if color_type == 6 else 3
+    stride = 1 + width * channels
+    assert len(raw) == stride * height
+    colors: set[tuple[int, int, int]] = set()
+    line_rows: list[int] = []
+    terra_x: set[int] = set()
+    white_x: set[int] = set()
+    for y in range(height):
+        row = raw[y * stride:(y + 1) * stride]
+        assert row[0] == 0  # filter None, the bytes the icon generator writes
+        line = False
+        for x in range(width):
+            i = 1 + x * channels
+            if channels == 4 and row[i + 3] != 255:
+                continue
+            pixel = (row[i], row[i + 1], row[i + 2])
+            colors.add(pixel)
+            if pixel in (LOGO_WHITE, LOGO_SAGE):
+                line = True
+            if pixel == LOGO_TERRACOTTA:
+                terra_x.add(x)
+            elif pixel == LOGO_WHITE:
+                white_x.add(x)
+        if line:
+            line_rows.append(y)
+    return width, height, colors, line_rows, terra_x, white_x
+
+
+def _line_bands(rows: list[int]) -> int:
+    bands = 0
+    prev = None
+    for y in rows:
+        if prev is None or y > prev + 1:
+            bands += 1
+        prev = y
+    return bands
+
+
 def test_icons_are_png(addin):
-    for n in (16, 32, 64, 80, 128):
+    for n in ICON_SIZES:
         res = addin.get(f"/addin/outlook/icon-{n}.png")
         assert res.status_code == 200 and res.content.startswith(b"\x89PNG\r\n\x1a\n")
         assert int.from_bytes(res.content[16:20], "big") == n
+        assert int.from_bytes(res.content[20:24], "big") == n
     assert addin.get("/addin/outlook/icon-48.png").status_code in (401, 404)
+
+
+def test_head_root_returns_200(env):
+    got = env.get("/")
+    head = env.head("/")
+    assert got.status_code == 200
+    assert head.status_code == 200
+    assert head.content == b""
+    for name in ("content-type", "content-length", "etag", "last-modified"):
+        assert head.headers[name] == got.headers[name], name
+    assert int(head.headers["content-length"]) == len(got.content) > 0
+
+
+def test_public_addin_assets_answer_head(addin):
+    for path in ADDIN_PUBLIC_ASSETS:
+        got = addin.get(path)
+        head = addin.head(path)
+        assert got.status_code == 200, path
+        assert head.status_code == 200, path
+        assert head.content == b"", path
+        assert len(got.content) > 0, path
+        for name in _HEAD_HEADERS:
+            assert head.headers[name] == got.headers[name], (path, name)
+        assert int(head.headers["content-length"]) == len(got.content)
+
+
+def test_manifest_head_does_not_bypass_the_admin_gate(addin):
+    res = addin.head("/addin/outlook/manifest.xml")
+    assert res.status_code in (401, 405)
+    assert b"OfficeApp" not in res.content
+
+
+def test_addin_icons_are_logo_a(addin):
+    for n in ICON_SIZES:
+        res = addin.get(f"/addin/outlook/icon-{n}.png")
+        width, height, colors, line_rows, terra_x, white_x = _png_opaque_colors(res.content)
+        assert (width, height) == (n, n)
+        assert LOGO_FOREST in colors and LOGO_TERRACOTTA in colors
+        assert LOGO_WHITE in colors and LOGO_SAGE in colors
+        assert _line_bands(line_rows) == 3  # white, light sage, white
+        assert terra_x and white_x and max(terra_x) < min(white_x)  # terracotta rail sits left of the lines
+        assert (0x1F, 0x4E, 0x79) not in colors  # the old plain navy square
 
 
 def test_manifest_needs_admin(addin):

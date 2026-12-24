@@ -158,6 +158,19 @@ def _not_found() -> Response:
     return Response("Not Found", status_code=404, media_type="text/plain")
 
 
+def _head_or_get(request: Request, response: Response) -> Response:
+    """GET returns ``response``. HEAD returns its status and headers with an empty body.
+
+    FastAPI does not imply HEAD from GET, and ``Response`` would send the GET body for a
+    HEAD request. Office's manifest validator requires both verbs on the add-in URLs.
+    Content-Length stays the GET body's length.
+    """
+    if request.method != "HEAD":
+        return response
+    headers = {name.decode("latin-1"): value.decode("latin-1") for name, value in response.raw_headers}
+    return Response(status_code=response.status_code, headers=headers)
+
+
 # ---- access token ----------------------------------------------------------------------------
 
 
@@ -438,22 +451,22 @@ def script_config(cfg: AddinConfig) -> str:
     return f"var SIGNOPS_ADDIN_CONFIG = {data};\n"
 
 
-@router.get(SCRIPT_PATH, include_in_schema=False)
-def launchevent_js() -> Response:
+@router.api_route(SCRIPT_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+def launchevent_js(request: Request) -> Response:
     cfg = config()
     if cfg is None:
-        return _not_found()
+        return _head_or_get(request, _not_found())
     try:
         body = script_config(cfg) + bundle_text()
     except FileNotFoundError:
         log.error("Outlook add-in bundle missing at %s", BUNDLE)
-        return JSONResponse(
+        return _head_or_get(request, JSONResponse(
             {"detail": "Outlook add-in script is not packaged on this host"},
             status_code=503,
             headers={"Cache-Control": "no-store"},
-        )
-    return Response(body, media_type="text/javascript; charset=utf-8",
-                    headers={"Cache-Control": "no-cache"})
+        ))
+    return _head_or_get(request, Response(
+        body, media_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"}))
 
 
 COMMANDS_HTML = """<!DOCTYPE html>
@@ -469,46 +482,109 @@ COMMANDS_HTML = """<!DOCTYPE html>
 """
 
 
-@router.get(COMMANDS_PATH, include_in_schema=False)
-def commands_html() -> Response:
+@router.api_route(COMMANDS_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+def commands_html(request: Request) -> Response:
     if config() is None:
-        return _not_found()
-    return Response(COMMANDS_HTML.format(office_js=OFFICE_JS), media_type="text/html; charset=utf-8",
-                    headers={"Cache-Control": "no-cache"})
+        return _head_or_get(request, _not_found())
+    return _head_or_get(request, Response(
+        COMMANDS_HTML.format(office_js=OFFICE_JS), media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-cache"}))
 
 
-@router.get(WELL_KNOWN_PATH, include_in_schema=False)
-def well_known() -> Response:
+@router.api_route(WELL_KNOWN_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+def well_known(request: Request) -> Response:
     cfg = config()
     if cfg is None:
-        return _not_found()
-    return JSONResponse({"allowed": [cfg.origin + SCRIPT_PATH]}, headers={"Cache-Control": "no-cache"})
+        return _head_or_get(request, _not_found())
+    return _head_or_get(request, JSONResponse(
+        {"allowed": [cfg.origin + SCRIPT_PATH]}, headers={"Cache-Control": "no-cache"}))
 
 
-def _png(size: int, rgb: tuple[int, int, int] = (0x1F, 0x4E, 0x79)) -> bytes:
-    """A plain square icon, built without image libraries."""
+# Logo A from static/logo.svg (32×32 viewBox): forest tile, terracotta left rail, three signature lines.
+_FOREST = (0x0B, 0x3D, 0x2E)
+_TERRACOTTA = (0xC4, 0x5C, 0x26)
+_WHITE = (0xFF, 0xFF, 0xFF)
+_SAGE = (0xB8, 0xCF, 0xC6)
+_LOGO_SHAPES = (
+    (7.0, 7.5, 3.5, 17.0, 1.75, _TERRACOTTA),
+    (13.5, 8.0, 11.5, 3.5, 1.75, _WHITE),
+    (13.5, 14.25, 8.0, 3.0, 1.5, _SAGE),
+    (13.5, 20.0, 11.5, 3.0, 1.5, _WHITE),
+)
+_LOGO_RANK = {_TERRACOTTA: 4, _WHITE: 3, _SAGE: 2, _FOREST: 1}
+_LOGO_SAMPLES = 4
+
+
+def _in_round_rect(px: float, py: float, x: float, y: float, w: float, h: float, r: float) -> bool:
+    r = min(r, w / 2.0, h / 2.0)
+    if px < x or py < y or px > x + w or py > y + h:
+        return False
+    left, right = x + r, x + w - r
+    top, bottom = y + r, y + h - r
+    if left <= px <= right or top <= py <= bottom:
+        return True
+    cx = left if px < left else right
+    cy = top if py < top else bottom
+    dx, dy = px - cx, py - cy
+    return dx * dx + dy * dy <= r * r
+
+
+def _logo_sample(vx: float, vy: float) -> tuple[int, int, int] | None:
+    if not _in_round_rect(vx, vy, 0.0, 0.0, 32.0, 32.0, 8.0):
+        return None
+    for sx, sy, sw, sh, sr, paint in _LOGO_SHAPES:
+        if _in_round_rect(vx, vy, sx, sy, sw, sh, sr):
+            return paint
+    return _FOREST
+
+
+def _logo_pixel(size: int, x: int, y: int) -> tuple[int, int, int, int]:
+    """Nearest Logo A color for this pixel. Samples keep thin rails and lines at 16px."""
+    best: tuple[int, int, int] | None = None
+    rank = 0
+    step = _LOGO_SAMPLES
+    for sy in range(step):
+        for sx in range(step):
+            color = _logo_sample((x + (sx + 0.5) / step) * 32.0 / size, (y + (sy + 0.5) / step) * 32.0 / size)
+            color_rank = 0 if color is None else _LOGO_RANK[color]
+            if color_rank > rank:
+                best, rank = color, color_rank
+    if best is None:
+        return (0, 0, 0, 0)
+    return (*best, 255)
+
+
+def _png(size: int) -> bytes:
+    """Logo A at ``size``×``size``, RGBA PNG, no image libraries."""
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
-    row = b"\x00" + bytes(rgb) * size
-    raw = row * size
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    raw = bytearray()
+    for y in range(size):
+        raw.append(0)  # filter: None
+        for x in range(size):
+            raw.extend(_logo_pixel(size, x, y))
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)  # 8-bit RGBA, non-interlaced
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+            + chunk(b"IEND", b""))
 
 
 _ICONS = {n: _png(n) for n in ICON_SIZES}
 
 
 def _icon_route(size: int):
-    def icon() -> Response:
+    def icon(request: Request) -> Response:
         if config() is None:
-            return _not_found()
-        return Response(_ICONS[size], media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+            response = _not_found()
+        else:
+            response = Response(_ICONS[size], media_type="image/png",
+                                headers={"Cache-Control": "public, max-age=86400"})
+        return _head_or_get(request, response)
     return icon
 
 
 for _path, _size in ICON_PATHS.items():
-    router.add_api_route(_path, _icon_route(_size), methods=["GET"], include_in_schema=False)
+    router.add_api_route(_path, _icon_route(_size), methods=["GET", "HEAD"], include_in_schema=False)
 
 
 def manifest_id(cfg: AddinConfig) -> str:
