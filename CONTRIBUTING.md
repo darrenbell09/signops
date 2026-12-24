@@ -11,7 +11,7 @@ All contributions to SignOps require a signed Contributor License Agreement (CLA
 
 The CLA ensures that contributors grant the necessary rights to use, modify, and distribute their contributions while supporting the project's open-core business model. For the complete CLA text, legal details, and signing process, see [docs/CLA.md](docs/CLA.md).
 
-Once the automated CLA verification system is configured, you will be prompted to sign the CLA when you submit your first pull request. Until then, project maintainers will verify CLA status manually.
+CLA Assistant automatically checks and prompts you to sign the CLA on your first pull request.
 
 ## How to Contribute
 
@@ -73,7 +73,7 @@ Contributions to the open-source core are welcome. Commercial features are not a
 
 ## Project Scope
 
-SignOps is designed for IT-controlled email signatures in ~300-user organizations:
+SignOps is designed for IT-controlled email signatures in organizations of any size:
 
 - Focus: IT control, vendor-agnostic architecture, compliance (legal notices)
 - In scope: Self-hosted deployment, directory sync, signature enforcement

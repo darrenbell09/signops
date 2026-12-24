@@ -1,8 +1,8 @@
 # SignOps slice 2c: Group/OU → template assignment rules
 
 Status: **approved design, implemented on `feature/assignment-rules`** (off `main` at `81700dc`).
-Inputs: the first draft, Devin's design review (blockers B1–B3, items S1–S10), Darren's decisions, and
-Studio's console spec (`docs/phase2c-ux.md`). Where Studio's spec and this doc differ, section 10 says why.
+Inputs: the first draft, the design review (blockers B1–B3, items S1–S10), Darren's decisions, and
+the console UX spec (`docs/phase2c-ux.md`). Where the console UX spec and this doc differ, section 10 says why.
 
 ## 0. Rules vs templates (S6)
 
@@ -20,9 +20,9 @@ Studio's console spec (`docs/phase2c-ux.md`). Where Studio's spec and this doc d
 | Movers / directory drift | **Wait for IT review.** A sync never moves existing users; it records drift and the console shows a banner. |
 | Overrides | **One-user plan:** preview → confirm (count 1) → apply, audited. Gmail push stays separate. |
 | M365 department/office attribute rules | **Deferred.** M365 parity is group rules plus overrides; the department bulk-assign stays. |
-| Audit | Its own console tab (Studio spec screen 6). |
+| Audit | Its own console tab (console UX spec screen 6). |
 | Draft rule sets | **Client-side only** (no server drafts). |
-| Studio's `rules_version` check and backend additions | **Adopted.** |
+| The console UX `rules_version` check and backend additions | **Adopted.** |
 
 ## 2. Rule model
 
@@ -111,7 +111,7 @@ or a template set by hand or by assign-department) is classified `override`, not
 tell a deliberate hand pin from a leftover old default, and `override` is the choice that keeps everyone's
 signature unchanged. Consequence: **"release legacy pins" never covers these users**; rules do not move them.
 IT clears them one by one with the override plan (`template-override/preview` with `template_id: null`), which
-previews the template the rules would give. Accepted for 2c (Devin's PR #14 review, nit on #4).
+previews the template the rules would give. Accepted for 2c (review notes on PR #14 review, nit on #4).
 
 **Startup fill (S-a).** After migrating, every start pins any employee whose `template_id` is NULL (left by
 pre-2c code after a downgrade and re-upgrade) to the org default they render now
@@ -247,13 +247,13 @@ stale`), `template_assignment_changed`, `template_assignment_reason_changed`, `t
 `template_override_cleared`, `rule_assignment_on_join`, `rule_drift_detected`, `rule_drift_failed`,
 `template_default_filled`, `employee_update`, `employee_active_changed`, `assign_by_department`.
 
-## 10. Differences from Studio's spec, and why
+## 10. Differences from the console UX spec, and why
 
 - **Overrides** are a preview/apply plan (`POST …/template-override/preview`), not `PUT/DELETE`, per Darren's
   decision (preview, confirm, audit).
 - **Drift** in `GET /api/rules` is computed live (detected time from the latest `rule_drift_detected`
   event), so it is correct after a manual edit too; it still writes no plan row.
-- **Drift event actor** is `it-admin` (Devin S7), not `system`.
+- **Drift event actor** is `it-admin` (review S7), not `system`.
 - **Reason-only changes** appear in the preview as "reassign" rows and are not part of the confirm count.
 
 ## 11. Least privilege

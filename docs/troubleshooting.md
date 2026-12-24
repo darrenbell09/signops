@@ -17,7 +17,7 @@ It reports `admin_required`, `admin_token_configured`, `sso_enabled`,
 
 | What you see | Likely cause | Fix |
 |---|---|---|
-| Console or API answers **503** with "SIGNOPS_ADMIN_TOKEN is required" | No admin token and no IT sign-in configured. There is no unauthenticated local mode. | Set `SIGNOPS_ADMIN_TOKEN` to a random value of at least 24 characters and restart. See [setup.md section 2.1](setup.md#21-set-the-admin-token-required). |
+| Console or API answers **503** with "SIGNOPS_ADMIN_TOKEN is required" | No admin token and no IT sign-in configured. There is no unauthenticated local mode. | Set `SIGNOPS_ADMIN_TOKEN` to a random value of at least 24 characters and restart. See [setup.md section 2.1](setup.md#21-configure-with-the-setup-wizard-recommended) or [section 2.2](setup.md#22-manual-admin-token-optional). |
 | **503** with "SIGNOPS_ADMIN_TOKEN is too short" | The token has fewer than 24 characters. | Generate a longer one: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. |
 | **503** on every protected route, naming a variable | IT sign-in (`SSO_PROVIDERS`) is on but incomplete or invalid. The server log has `IT sign-in is misconfigured`. | Fix the named variable (for example `PUBLIC_BASE_URL`, `SSO_ENTRA_TENANT_ID`, `SSO_GOOGLE_HOSTED_DOMAINS`) and restart. If `SSO_ALLOW_ADMIN_TOKEN=true`, the admin token still works while you fix it. |
 | **401** "Admin token required" | Wrong or missing token, or the header isn't `Authorization: Bearer <token>`. | Re-enter the token in the console. If you changed the token, restart SignOps and reload the page (the console keeps the token only in the tab's memory). |

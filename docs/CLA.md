@@ -186,28 +186,18 @@ This Agreement constitutes the entire agreement between You and the Project Stew
 
 ## How to Sign the CLA
 
-Once the CLA Assistant automated system is configured for the SignOps repository (planned before public launch), contributors will be prompted to electronically sign the appropriate CLA when they submit their first pull request.
+CLA Assistant is active on the SignOps repository. When you open your first pull request, it automatically checks whether you have signed the CLA and, if not, prompts you to sign electronically before the pull request can proceed.
 
 ### Electronic Signature via CLA Assistant
 
-CLA Assistant (or an equivalent automated CLA verification system) will:
+CLA Assistant will:
 
 1. Detect when a contributor submits a pull request
 2. Check whether the contributor has already signed the CLA
 3. If not signed, present the appropriate CLA form for electronic signature
 4. Record the signature and allow the pull request to proceed
 
-Electronic acceptance through CLA Assistant or equivalent systems is a legally binding signature.
-
-### Manual Process (Interim)
-
-Until the automated CLA verification system is fully configured, project maintainers may manually verify and record CLA signatures. Contributors may be asked to:
-
-1. Indicate acceptance by commenting on their pull request with specified text
-2. Provide confirmation via email to the project maintainers
-3. Have their signature recorded in a project tracking system
-
-Project maintainers will confirm when the manual process is required.
+Electronic acceptance through CLA Assistant is a legally binding signature.
 
 ---
 
@@ -221,4 +211,4 @@ Contributors who have questions about the legal implications of signing this CLA
 
 ---
 
-**Last updated:** October 28, 2026
+**Last updated:** December 24, 2026

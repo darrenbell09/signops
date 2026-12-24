@@ -751,7 +751,7 @@ marked **UNVERIFIED**; check it in a test tenant before the full-org step.
      before you generated the per-org marker doesn't get the notice twice. Exchange limits
      `ExceptIfSubjectOrBodyContainsWords` to 128 characters; the two words together are 42
      (`SIGNOPSLEGAL` + 16 characters, a comma, `SIGNOPS-LEGAL`) and SignOps refuses anything
-     longer. Once every signature has been pushed again, generate the scripts with the box
+     longer. Once every signature has been pushed again, generate the scripts with the host
      unticked and run `30-update-rule.ps1` to drop it (UNVERIFIED that `Set-TransportRule`
      replaces the whole word list rather than adding to it; check with `Get-TransportRule`).
 6. Download the seven scripts. Generating them is audited (category "Server-side notice"),

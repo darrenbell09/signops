@@ -1,10 +1,11 @@
-"""Security response headers (CSP, nosniff) for every response except the dev-only API docs."""
+"""Security response headers (CSP, nosniff, framing, referrer) for every response except the
+dev-only API docs."""
 
 from __future__ import annotations
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-# Devin's policy plus img-src (signature previews show logos/photos hosted on email-safe HTTPS
+# Baseline policy plus img-src (signature previews show logos/photos hosted on email-safe HTTPS
 # URLs) and form-action. The console loads no third-party scripts, styles or fonts.
 # Signature, template and legal previews are srcdoc iframes with sandbox="" (no scripts, opaque
 # origin); they inherit this policy, so even a hostile body cannot run script.
@@ -59,14 +60,33 @@ def _csp_for(path: str) -> str | None:
     return ASSET_CSP if path.startswith(ASSET_PREFIX) else CSP
 
 
+def _deny_framing(path: str) -> bool:
+    """X-Frame-Options: DENY everywhere except the Outlook add-in HTML page, which Outlook frames
+    (CSP already allows those ancestors). Matches frame-ancestors 'none' on other paths."""
+    return path != ADDIN_HTML_PATH
+
+
 def header_pairs(path: str) -> list[tuple[str, str]]:
     """The headers this module adds, for responses built outside the middleware (see main's
     unhandled-exception handler)."""
-    pairs = [("X-Content-Type-Options", "nosniff")]
+    pairs = [
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
+    ]
+    if _deny_framing(path):
+        pairs.append(("X-Frame-Options", "DENY"))
     csp = _csp_for(path)
     if csp:
         pairs.append(("Content-Security-Policy", csp))
     return pairs
+
+
+_STRIP_HEADERS = (
+    b"content-security-policy",
+    b"x-content-type-options",
+    b"x-frame-options",
+    b"referrer-policy",
+)
 
 
 class SecurityHeadersMiddleware:
@@ -77,13 +97,18 @@ class SecurityHeadersMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        csp = _csp_for(scope.get("path", ""))
+        path = scope.get("path", "")
+        csp = _csp_for(path)
+        deny_frame = _deny_framing(path)
 
         async def send_wrapper(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", [])
-                           if k.lower() not in (b"content-security-policy", b"x-content-type-options")]
+                           if k.lower() not in _STRIP_HEADERS]
                 headers.append((b"x-content-type-options", b"nosniff"))
+                headers.append((b"referrer-policy", b"no-referrer"))
+                if deny_frame:
+                    headers.append((b"x-frame-options", b"DENY"))
                 if csp:
                     headers.append((b"content-security-policy", csp.encode("latin-1")))
                 message = {**message, "headers": headers}
