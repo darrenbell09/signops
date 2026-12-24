@@ -359,6 +359,8 @@ def test_console_ux_critique_structure():
     assert 'id="downloadManifest"' in html and "renderRolloutConnectors" in app
     assert "licensed users" in html.lower() or "licensed user" in html.lower()
     assert "seats" not in html.lower()
+    assert "SIGNOPS_ADMIN_TOKEN" in html and "docs/setup.md" in html
+    assert "not an Entra ID or Google app registration client secret" in html
 
 
 def test_template_draft_preview_uses_sample_person(env, world):

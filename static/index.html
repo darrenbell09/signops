@@ -59,12 +59,13 @@
         <span id="signinButtons"></span>
       </div>
 
-      <form id="authForm" class="inline-form" autocomplete="off" hidden>
+      <form id="authForm" class="inline-form auth-form" autocomplete="off" hidden>
         <label>Admin token
           <input type="password" name="token" required autocomplete="off" spellcheck="false" />
+          <span class="meta auth-token-hint">This is the <code>SIGNOPS_ADMIN_TOKEN</code> passphrase you generate and set in the server’s <code>.env</code> or environment variables — not an Entra ID or Google app registration client secret. See <code>docs/setup.md</code>.</span>
         </label>
         <button type="submit" class="btn primary">Unlock</button>
-        <span class="empty">This install requires the admin token. It is kept in this tab's memory only.</span>
+        <span class="empty">It is kept in this tab’s memory only.</span>
       </form>
 
       <section class="panel active" id="panel-org">
