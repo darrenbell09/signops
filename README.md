@@ -2,73 +2,82 @@
 
 IT-controlled, vendor-agnostic email signatures for companies (~300 licensed users and up).
 
-Employees do not design signatures. IT owns templates, brand kit, legal notices, shared images, and rollout. Directory, asset storage, and deploy targets are **ports** — CSV/local/export today; SharePoint, Entra, Google, S3, Gmail/M365 adapters plug in without rewriting the control plane.
+Employees do not design signatures. IT owns templates, brand kit, legal notices, shared images, and rollout. Directory, asset storage, and deploy targets are **ports**: CSV/local/export out of the box, with Microsoft 365, Google Workspace and Gmail adapters built in, and SharePoint, S3 and others able to plug in without rewriting the control plane.
 
-**Project plan (phases & status):** [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
+## Documentation
 
-## What’s in the MVP
+| Guide | Read it for |
+|---|---|
+| [Setup guide](docs/setup.md) | Local quickstart, optional PostgreSQL, production with IT sign-in (Entra ID / Google), Outlook add-in deployment |
+| [How SignOps works](docs/architecture.md) | Architecture, stack, repo layout, and the end-to-end flow from IT setup to a delivered signature |
+| [Troubleshooting](docs/troubleshooting.md) | Admin auth errors, host and URL mismatches, Outlook add-in problems, database issues, logos and duplicate signatures |
+| [Self-hosted setup](docs/self-hosted-setup.md) | Directory sync, Gmail signature push, IT sign-in and the server-side legal notice, in detail |
+| [Outlook add-in](docs/phase2d-outlook-addin.md) | Add-in design, client support, settings and setup |
+| [Google Workspace setup](docs/google-setup.md) | Keyless Google connection |
+| [Project plan](docs/PROJECT_PLAN.md) | Phases, status and decisions |
 
-- Locked signature templates (links, CTA, logo/photo toggles)
-- Versioned **legal notice** with dedup marker
-- CSV employee import (directory port)
+## Features
+
+- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px
+- Versioned **legal notice** with a hidden dedup marker, so threads don't stack notices
+- People from a CSV import, or read-only directory sync from Microsoft 365 or Google Workspace
+- Group / OU **assignment rules** that decide which template each person gets
 - Local image upload with email-safe public URLs (asset port)
 - HTML + plain-text render (table-based, email-safe)
-- Bulk export for IT-led install
-- Planned adapters listed in `/api/providers`
+- Delivery: bulk HTML export, Gmail signature push (preview + confirm), the Outlook add-in (inserts each person's signature on compose), and a generated Exchange Online mail flow rule that adds the legal notice server-side
+- IT sign-in for the console with Microsoft Entra ID or Google (optional; the admin token works otherwise)
+- Audit log of admin actions
 
 ## Quick start
+
+Requires Python 3.11 or newer.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+
+# Required: there is no unauthenticated local mode. Management routes fail closed (HTTP 503)
+# until SIGNOPS_ADMIN_TOKEN (at least 24 characters) or IT sign-in is configured.
+export SIGNOPS_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+
 uvicorn app.main:app --host 127.0.0.1 --port 8742
 ```
 
-Every dependency is pinned in `requirements.txt` (production) and `requirements-dev.txt`
-(adds the test-only packages). The hashed locks `requirements.lock` and `requirements-dev.lock`
-cover **Linux, Windows and macOS on Apple Silicon (arm64), on CPython 3.11 to 3.13**
-(`uv pip compile --universal`; tested on Linux with 3.11, 3.12 and 3.13). Intel Macs aren't
-covered by the hashed locks: cryptography 50.0.2 publishes no Intel macOS wheel, so they would
-need a Rust toolchain to build cryptography from `requirements.txt`. Linux is the recommended
-platform for self-hosting. On the covered platforms, install with hash checking:
-`pip install --require-hashes -r requirements.lock` (add `-r requirements-dev.lock` to run the
-tests). On any other platform or Python version, use `requirements.txt` /
-`requirements-dev.txt`. After changing a pin, regenerate both locks with the command in their
-header.
+Open [http://127.0.0.1:8742](http://127.0.0.1:8742) and enter the token when the console asks for it. Keep SignOps bound to `127.0.0.1`, or put it behind an IT-only TLS reverse proxy. More detail, including Windows and production: [docs/setup.md](docs/setup.md).
 
-Open [http://127.0.0.1:8742](http://127.0.0.1:8742). Keep it bound to `127.0.0.1` (or behind an
-IT-only TLS reverse proxy). Every management API route requires `SIGNOPS_ADMIN_TOKEN` or IT
-sign-in (`SSO_PROVIDERS`); there is no open CSV-only console. API docs stay off unless
-`ENABLE_API_DOCS=true`, and even then they need a valid admin. SQLite is the default database;
-set `DATABASE_URL` to a `postgres://` / `postgresql://` URL for optional PostgreSQL. See
-[docs/self-hosted-setup.md](docs/self-hosted-setup.md#0-before-you-start-protect-the-signops-host).
+- **Dependencies** are pinned in `requirements.txt` (production) and `requirements-dev.txt` (adds test-only packages). The hashed locks `requirements.lock` and `requirements-dev.lock` cover Linux, Windows and macOS on Apple Silicon (arm64), on CPython 3.11 to 3.13. Install with hash checking: `pip install --require-hashes -r requirements.lock`. Intel Macs aren't covered by the hashed locks (cryptography 50.0.2 publishes no Intel macOS wheel). Linux is the recommended platform for self-hosting.
+- **Admin access:** every management API route requires `SIGNOPS_ADMIN_TOKEN` or IT sign-in (`SSO_PROVIDERS`). API docs stay off unless `ENABLE_API_DOCS=true`, and even then they need a valid admin.
+- **Database:** SQLite is the default. Set `DATABASE_URL` to a `postgres://` / `postgresql://` URL for optional PostgreSQL.
+- **Settings:** SignOps reads a `.env` file in the working directory if present (git-ignored). All variables: [`.env.example`](.env.example).
+
+### Tests
 
 ```bash
 pip install -r requirements-dev.txt   # or: pip install --require-hashes -r requirements.lock -r requirements-dev.lock
-pytest
+pytest                                # Python suite
+
+cd addin/outlook && node --test test/launchevent.test.js test/bundle-naa.test.js   # Outlook add-in (Node 20+)
 ```
 
-Optional env vars: see [`.env.example`](.env.example).
+## Architecture at a glance
 
-## Architecture
+| Port | Adapters |
+|------|----------|
+| Directory | CSV import; Microsoft 365 and Google Workspace read-only sync |
+| Assets | Local filesystem (uploaded PNG, JPEG, GIF or WebP, or registered https image URLs) |
+| Deploy | HTML export; Gmail signature push; Outlook add-in (pull at compose time); Exchange Online legal-notice rule (generated scripts, run by IT) |
 
-| Port | MVP adapter | Later |
-|------|-------------|--------|
-| Directory | CSV; Microsoft 365 + Google Workspace read-only sync | SCIM, LDAP |
-| Assets | Local filesystem | SharePoint, S3/R2, Google Drive |
-| Deploy | HTML export; Gmail signature push (preview + confirm) | M365 add-in, server-side relay |
+Core rules: render only consumes normalized people + email-safe absolute image URLs; legal HTML is IT-versioned; templates stay locked. Details: [docs/architecture.md](docs/architecture.md).
 
-Core rules: render only consumes normalized people + email-safe absolute image URLs; legal HTML is IT-versioned; templates stay locked.
-
-## Directory sync (Phase 2a, read-only)
+## Directory sync (read-only)
 
 Sync licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant at
-`/directory`. Requires `SIGNOPS_ADMIN_TOKEN` plus your own Entra app registration and/or Google
+`/directory`. Requires admin access plus your own Entra app registration and/or Google
 service account; see [docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no
 directory writes, no mailbox access.
 
-## Gmail signature push (Phase 2b)
+## Gmail signature push
 
 On the same page, IT can push rendered signatures to the primary Gmail address of active licensed
 users synced from Google Workspace: all users, one group or OU, or one user. Every push starts with
@@ -83,6 +92,11 @@ Use [`static/sample-employees.csv`](static/sample-employees.csv). Required colum
 
 ## Safety / control model
 
-- Admin UI is for IT only (no end-user designer in MVP)
+- Admin UI is for IT only (no end-user designer)
 - Legal text is published as immutable versions (prior versions deactivated)
 - Asset providers must expose recipient-reachable URLs (auth-only SharePoint deep links are not enough for Outlook)
+- Least privilege throughout: directory sync is read-only, the Gmail push uses one settings scope, the Outlook add-in holds no Microsoft Graph permission, and SignOps never connects to Exchange
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Licensed under [Apache 2.0](LICENSE).
