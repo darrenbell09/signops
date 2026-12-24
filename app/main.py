@@ -12,6 +12,7 @@ from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app import directory_sync, gmail_push, install_key, models, rules, scheduler, schemas, server_rule, services
 from app.auth import admin_gate, admin_required, configured_admin_token, require_admin
@@ -20,8 +21,8 @@ import app.db as dbmod
 from app.db import get_db, init_db
 from app.hosts import HostAllowlistMiddleware
 from app.images import ALLOWED, ALLOWED_TYPES_TEXT, HEADER_BYTES, detect_image_type, safe_filename
-from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs
-from app.upload_limit import MAX_UPLOAD_BYTES, TOO_LARGE, UploadLimitMiddleware
+from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs, want_hsts
+from app.upload_limit import MAX_CSV_UPLOAD_BYTES, MAX_UPLOAD_BYTES, TOO_LARGE, TOO_LARGE_CSV, UploadLimitMiddleware
 from app import sso  # slice 2e: IT sign-in (OIDC), off unless SSO_PROVIDERS is set
 from app import outlook_addin  # slice 2d: Outlook add-in, off unless OUTLOOK_ADDIN_ENABLED
 
@@ -98,8 +99,9 @@ async def unhandled_error(request: Request, exc: Exception) -> PlainTextResponse
     """Starlette runs this handler in ServerErrorMiddleware, which sits outside every middleware
     we add, so the security headers are set here directly. The body is generic: no exception
     type, message or traceback reaches the client (Starlette still re-raises for the server log)."""
+    https = want_hsts(scheme=request.url.scheme, public_base_url=get_settings().public_base_url)
     return PlainTextResponse("Internal Server Error", status_code=500,
-                             headers=dict(header_pairs(request.url.path)))
+                             headers=dict(header_pairs(request.url.path, https=https)))
 
 
 def _org(db: Session) -> models.Organization:
@@ -389,11 +391,16 @@ async def import_employees(
     file: UploadFile = File(...), db: Session = Depends(get_db)
 ) -> dict:
     org = _org(db)
-    raw = await file.read()
+    content = bytearray()
+    while chunk := await file.read(64 * 1024):
+        content += chunk
+        if len(content) > MAX_CSV_UPLOAD_BYTES:
+            raise HTTPException(413, TOO_LARGE_CSV)
+    raw = bytes(content)
     if not raw:
         raise HTTPException(400, "Empty CSV")
     try:
-        return services.import_csv(db, org, raw)
+        return await run_in_threadpool(services.import_csv, db, org, raw)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -428,18 +435,19 @@ async def upload_asset(
     mime = detect_image_type(content)
     if mime is None:
         raise HTTPException(400, f"Only {ALLOWED_TYPES_TEXT} images can be uploaded (checked by file content)")
-    asset = services.store_asset(
-        db,
-        org,
-        filename=safe_filename(file.filename or "logo", mime),  # extension forced to the detected type
-        content=content,
-        content_type=mime,
-    )
-    if set_as_logo:
-        org.logo_asset_id = asset.id
-        services.audit(db, org.id, "logo_set", str(asset.id))
-        db.commit()
-    return asset
+    filename = safe_filename(file.filename or "logo", mime)  # extension forced to the detected type
+
+    def _store() -> models.Asset:
+        asset = services.store_asset(
+            db, org, filename=filename, content=content, content_type=mime,
+        )
+        if set_as_logo:
+            org.logo_asset_id = asset.id
+            services.audit(db, org.id, "logo_set", str(asset.id))
+            db.commit()
+        return asset
+
+    return await run_in_threadpool(_store)
 
 
 @app.post("/api/assets/url", response_model=schemas.AssetOut)
@@ -940,18 +948,21 @@ def gmail_preview(payload: schemas.GmailPreviewIn, db: Session = Depends(get_db)
     org = _org(db)
     provider = _gmail_provider_ready()
     try:
-        run, items = gmail_push.preview(
-            db, org, provider, payload.target, group_id=payload.group_id, employee_id=payload.employee_id
+        try:
+            run, items = gmail_push.preview(
+                db, org, provider, payload.target, group_id=payload.group_id, employee_id=payload.employee_id
+            )
+        except gmail_push.PushRequestError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        except gmail_push.GmailPushError as exc:
+            raise _gmail_error(exc) from exc
+        return schemas.GmailPreviewOut(
+            run=schemas.GmailPushRunOut.model_validate(run),
+            confirm_required=run.planned_updates,
+            items=[schemas.GmailPreviewItemOut(**i) for i in items],
         )
-    except gmail_push.PushRequestError as exc:
-        raise HTTPException(exc.status, str(exc)) from exc
-    except gmail_push.GmailPushError as exc:
-        raise _gmail_error(exc) from exc
-    return schemas.GmailPreviewOut(
-        run=schemas.GmailPushRunOut.model_validate(run),
-        confirm_required=run.planned_updates,
-        items=[schemas.GmailPreviewItemOut(**i) for i in items],
-    )
+    finally:
+        provider.close()
 
 
 @app.post(
@@ -965,14 +976,17 @@ def gmail_push_run(
     org = _org(db)
     provider = _gmail_provider_ready()
     try:
-        run = gmail_push.push(db, org, provider, run_id, confirm=payload.confirm)
-    except gmail_push.PushRequestError as exc:
-        raise HTTPException(exc.status, str(exc)) from exc
-    except gmail_push.PushInProgress as exc:
-        raise HTTPException(409, str(exc)) from exc
-    if run.error_code == "dwd_not_authorized":
-        raise _gmail_error(gmail_push.GmailPushError(run.error_code, run.error, fatal=True), run.id)
-    return _gmail_run_detail(db, run)
+        try:
+            run = gmail_push.push(db, org, provider, run_id, confirm=payload.confirm)
+        except gmail_push.PushRequestError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        except gmail_push.PushInProgress as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if run.error_code == "dwd_not_authorized":
+            raise _gmail_error(gmail_push.GmailPushError(run.error_code, run.error, fatal=True), run.id)
+        return _gmail_run_detail(db, run)
+    finally:
+        provider.close()
 
 
 def _gmail_run_detail(db: Session, run: models.SignaturePushRun) -> schemas.GmailPushRunDetailOut:

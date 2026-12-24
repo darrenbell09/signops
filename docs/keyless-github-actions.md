@@ -56,13 +56,13 @@ gcloud iam workload-identity-pools providers create-oidc signops-gha \
   --display-name="signops keyless live test" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository_id=='1427733243' && assertion.repository_owner_id=='217968908' && assertion.ref=='refs/heads/feature/keyless-wif-test' && assertion.event_name=='workflow_dispatch' && assertion.workflow_ref=='darrenbell09/signops/.github/workflows/keyless-live-test.yml@refs/heads/feature/keyless-wif-test'"
+  --attribute-condition="assertion.repository_id=='<YOUR_REPO_ID>' && assertion.repository_owner_id=='<YOUR_OWNER_ID>' && assertion.ref=='refs/heads/main' && assertion.event_name=='workflow_dispatch' && assertion.workflow_ref=='darrenbell09/signops/.github/workflows/keyless-live-test.yml@refs/heads/main'"
 
 # 3. Let only that repo's federated identity mint access tokens for signops-sync.
 gcloud iam service-accounts add-iam-policy-binding \
   signops-sync@signops-test.iam.gserviceaccount.com \
   --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/signops-github/attribute.repository_id/1427733243"
+  --member="principalSet://iam.googleapis.com/projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/signops-github/attribute.repository_id/<YOUR_REPO_ID>"
 ```
 
 `roles/iam.workloadIdentityUser` includes `iam.serviceAccounts.getAccessToken`, which is all the read-only directory path needs.
@@ -81,10 +81,10 @@ gh secret set SIGNOPS_TEST_GOOGLE_CUSTOMER_ID --repo darrenbell09/signops
 
 ## Run
 
-Go to Actions > keyless-live-test > Run workflow on branch `feature/keyless-wif-test`, or run:
+Go to Actions > keyless-live-test > Run workflow on branch `main` (or the branch your WIF condition pins), or run:
 
 ```bash
-gh workflow run keyless-live-test.yml --repo darrenbell09/signops --ref feature/keyless-wif-test
+gh workflow run keyless-live-test.yml --repo darrenbell09/signops --ref main
 ```
 
 The output is limited to lines like these:
@@ -121,13 +121,13 @@ The rules check runs only against the runner's throwaway database. It never chan
 
 The provider's condition pins:
 - the repository ID and owner ID;
-- the branch `feature/keyless-wif-test`;
+- the branch `main`;
 - the workflow file *path* `.github/workflows/keyless-live-test.yml`;
 - the `workflow_dispatch` event.
 
-It does not pin the file's contents. Anyone who can push to `feature/keyless-wif-test` could change what that workflow does and still get a token for signops-sync.
+It does not pin the file's contents. Anyone who can push to `main` could change what that workflow does and still get a token for signops-sync.
 
-The same applies to merges: merging a PR into `feature/keyless-wif-test` deploys its code (the workflow, `scripts/keyless_live_check.py` and the app code it imports) into the path the trust covers. The next dispatch runs that code with a signops-sync token, so review of PRs into that branch is the control.
+The same applies to merges: merging a PR into `main` deploys its code (the workflow, `scripts/keyless_live_check.py` and the app code it imports) into the path the trust covers. The next dispatch runs that code with a signops-sync token, so review of PRs into that branch is the control.
 
 The repo principalSet holds only `roles/iam.workloadIdentityUser`. That role allows `getAccessToken` but not `signJwt`, so the token can read the directory (signops-sync's read-only admin role) but can't use signops-sync's Gmail domain-wide delegation.
 
@@ -177,7 +177,7 @@ gcloud config set project signops-test
 gcloud iam service-accounts remove-iam-policy-binding \
   signops-sync@signops-test.iam.gserviceaccount.com \
   --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/signops-github/attribute.repository_id/1427733243"
+  --member="principalSet://iam.googleapis.com/projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/signops-github/attribute.repository_id/<YOUR_REPO_ID>"
 
 # Delete the provider, then the pool. Deleted pools and providers stay restorable for 30 days and
 # their IDs can't be reused in that time. They can't issue tokens while deleted.
@@ -186,11 +186,10 @@ gcloud iam workload-identity-pools providers delete signops-gha \
 gcloud iam workload-identity-pools delete signops-github --location=global --quiet
 ```
 
-Then delete the repository secret and the test branch:
+Then delete the repository secret (and any dedicated test branch you used instead of `main`):
 
 ```bash
 gh secret delete SIGNOPS_TEST_GOOGLE_CUSTOMER_ID --repo darrenbell09/signops
-gh api -X DELETE repos/darrenbell09/signops/git/refs/heads/feature/keyless-wif-test
 ```
 
 Leaving the three APIs enabled costs nothing. To disable them as well:

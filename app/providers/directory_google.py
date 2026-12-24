@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -130,12 +131,15 @@ class GoogleWorkspaceDirectoryProvider:
     ) -> None:
         self._settings = settings or get_settings()
         self._client = client
+        self._owns_client = client is None
         self._sleep = sleep
         self._token: str | None = None
         self._token_expires = 0.0
         self._runtime_identity: google_keyless.RuntimeIdentity | None = runtime
+        self._key: dict | None = None
         self._clock = time.monotonic
         self._deadline = float("inf")
+        self._lock = threading.RLock()
 
     # ---- configuration -------------------------------------------------
 
@@ -206,16 +210,21 @@ class GoogleWorkspaceDirectoryProvider:
     # ---- auth ----------------------------------------------------------
 
     def _http(self) -> httpx.Client:
-        if self._client is None:
-            self._client = httpx.Client(timeout=DEFAULT_TIMEOUT)
-        return self._client
+        with self._lock:
+            if self._client is None:
+                self._client = httpx.Client(timeout=DEFAULT_TIMEOUT)
+                self._owns_client = True
+            return self._client
 
     def _load_key(self) -> dict:
-        return load_service_account_key(
-            self._settings.google_service_account_key_file,
-            "google",
-            "GOOGLE_SERVICE_ACCOUNT_KEY_FILE",
-        )
+        with self._lock:
+            if self._key is None:
+                self._key = load_service_account_key(
+                    self._settings.google_service_account_key_file,
+                    "google",
+                    "GOOGLE_SERVICE_ACCOUNT_KEY_FILE",
+                )
+            return self._key
 
     def _send(self, method: str, url: str, **kwargs) -> httpx.Response:
         return send_with_retry(
@@ -230,9 +239,17 @@ class GoogleWorkspaceDirectoryProvider:
         )
 
     def _runtime(self) -> google_keyless.RuntimeIdentity:
-        if self._runtime_identity is None:
-            self._runtime_identity = google_keyless.RuntimeIdentity(self._settings)
-        return self._runtime_identity
+        with self._lock:
+            if self._runtime_identity is None:
+                self._runtime_identity = google_keyless.RuntimeIdentity(self._settings)
+            return self._runtime_identity
+
+    def close(self) -> None:
+        """Close the lazy httpx client when this provider owns it (not an injected test client)."""
+        with self._lock:
+            if self._owns_client and self._client is not None:
+                self._client.close()
+                self._client = None
 
     def _require_mode(self) -> str:
         mode, problem = self.auth_mode()

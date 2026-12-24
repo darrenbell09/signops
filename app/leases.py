@@ -24,6 +24,7 @@ same way. SignOps ships on one SQLite file per host; a lease is not meant to spa
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import secrets
@@ -36,13 +37,15 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 log = logging.getLogger("signops.leases")
 
 BUSY_TIMEOUT_MS = 10_000
 MIN_TTL = 1.0  # seconds; settings clamp the production TTL much higher
+# Stable 64-bit key space for pg_advisory_xact_lock (one key per lease name).
+_LEASE_LOCK_NAMESPACE = b"signops:lease:"
 
 
 class LeaseBusy(Exception):
@@ -116,8 +119,14 @@ def _busy_timeout(conn, busy_timeout_ms: int | None):
             conn.invalidate()
 
 
+def lease_advisory_lock_key(name: str) -> int:
+    """Signed 64-bit key for ``pg_advisory_xact_lock`` (stable across processes)."""
+    digest = hashlib.sha256(_LEASE_LOCK_NAMESPACE + name.encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
 @contextmanager
-def _write_txn(engine: Engine, busy_timeout_ms: int | None = None):
+def _write_txn(engine: Engine, busy_timeout_ms: int | None = None, *, lock_name: str | None = None):
     with engine.connect() as conn, _busy_timeout(conn, busy_timeout_ms):
         if conn.dialect.name == "sqlite":
             conn.exec_driver_sql("BEGIN IMMEDIATE")
@@ -129,7 +138,14 @@ def _write_txn(engine: Engine, busy_timeout_ms: int | None = None):
                 raise
         else:
             # Postgres (and other dialects): one transactional unit per lease op.
+            # Under READ COMMITTED two workers can both observe an expired/missing row;
+            # an advisory lock serializes acquire (and the first INSERT) for that lease name.
             with conn.begin():
+                if lock_name is not None and conn.dialect.name == "postgresql":
+                    conn.execute(
+                        text("SELECT pg_advisory_xact_lock(:k)"),
+                        {"k": lease_advisory_lock_key(lock_name)},
+                    )
                 yield conn
 
 
@@ -140,7 +156,7 @@ def acquire(engine: Engine, name: str, *, ttl: float, owner: str | None = None, 
     ttl = max(float(ttl), MIN_TTL)
     owner = (owner or default_owner())[:200]
     try:
-        with _write_txn(engine, busy_timeout_ms) as conn:
+        with _write_txn(engine, busy_timeout_ms, lock_name=name) as conn:
             t = _now() if now is None else now
             row = conn.execute(
                 text("SELECT owner, token, expires_at, generation FROM app_leases WHERE name = :n"), {"n": name}
@@ -156,10 +172,17 @@ def acquire(engine: Engine, name: str, *, ttl: float, owner: str | None = None, 
                     "INSERT INTO app_leases (name, owner, token, acquired_at, renewed_at, expires_at, generation) "
                     "VALUES (:n, :o, :k, :t, :t, :e, :g)"), params)
             else:
-                conn.execute(text(
+                # Atomic take-over: only win if the row is still free/expired under the lock.
+                res = conn.execute(text(
                     "UPDATE app_leases SET owner = :o, token = :k, acquired_at = :t, renewed_at = :t, "
-                    "expires_at = :e, generation = :g WHERE name = :n"), params)
+                    "expires_at = :e, generation = :g "
+                    "WHERE name = :n AND (token = '' OR expires_at <= :t)"), params)
+                if res.rowcount != 1:
+                    raise LeaseBusy(name)
             took_over = row.owner if row is not None and row.token else None
+    except IntegrityError as exc:
+        # Two first-acquires raced past the SELECT (or advisory lock unavailable): treat as busy.
+        raise LeaseBusy(name) from exc
     except OperationalError as exc:
         # Only a lock held past the busy timeout is "busy, try again". A missing table, a
         # read-only or corrupt file, or a disk error is a real fault: re-raise it so it surfaces

@@ -520,3 +520,85 @@ def test_a_failed_busy_timeout_restore_discards_the_pooled_connection(db_file, c
         assert timeout == 250  # and the fresh one has the driver's timeout, not the lease's
     finally:
         eng.dispose()
+
+
+# ---- Postgres advisory lock / IntegrityError path ----------------------------------------------
+
+
+def test_lease_advisory_lock_key_is_stable_and_signed():
+    a = leases.lease_advisory_lock_key("directory")
+    b = leases.lease_advisory_lock_key("directory")
+    c = leases.lease_advisory_lock_key("gmail_push")
+    assert a == b and a != c
+    assert isinstance(a, int) and -(2**63) <= a < 2**63
+
+
+def test_postgres_acquire_takes_advisory_lock(monkeypatch):
+    """Under PostgreSQL, acquire must serialize on pg_advisory_xact_lock before the SELECT."""
+    from types import SimpleNamespace
+
+    statements = []
+
+    class FakeResult:
+        def __init__(self, row=None, rowcount=1):
+            self._row, self.rowcount = row, rowcount
+
+        def first(self):
+            return self._row
+
+    class FakeConn:
+        dialect = SimpleNamespace(name="postgresql")
+
+        def execute(self, statement, params=None):
+            sql = str(statement)
+            statements.append((sql, params))
+            if "pg_advisory_xact_lock" in sql:
+                return FakeResult()
+            if "SELECT owner, token" in sql:
+                return FakeResult(None)
+            return FakeResult(rowcount=1)
+
+        def begin(self):
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class FakeEngine:
+        def connect(self):
+            return FakeConn()
+
+    lease = leases.acquire(FakeEngine(), "directory", ttl=30, owner="a", now=1_000.0)
+    assert lease.owner == "a" and lease.generation == 1
+    assert any("pg_advisory_xact_lock" in s for s, _ in statements)
+    lock_params = next(p for s, p in statements if "pg_advisory_xact_lock" in s)
+    assert lock_params["k"] == leases.lease_advisory_lock_key("directory")
+
+
+def test_integrity_error_on_first_acquire_becomes_lease_busy(engine, monkeypatch):
+    """Two first-acquires racing past SELECT must surface as LeaseBusy, not IntegrityError."""
+    import contextlib
+
+    from sqlalchemy.exc import IntegrityError
+
+    original = leases._write_txn
+
+    @contextlib.contextmanager
+    def wrapping(eng, busy_timeout_ms=None, *, lock_name=None):
+        with original(eng, busy_timeout_ms, lock_name=lock_name) as conn:
+            real_execute = conn.execute
+
+            def execute(statement, params=None):
+                if "INSERT INTO app_leases" in str(statement):
+                    raise IntegrityError("INSERT", params, Exception("unique"))
+                return real_execute(statement, params)
+
+            conn.execute = execute  # type: ignore[method-assign]
+            yield conn
+
+    monkeypatch.setattr(leases, "_write_txn", wrapping)
+    with pytest.raises(leases.LeaseBusy):
+        leases.acquire(engine, "directory", ttl=30, owner="racer")

@@ -52,6 +52,10 @@ run_via_docker() {
   if [[ -t 0 && -t 1 ]]; then
     flags+=(-it)
   fi
+  # Match the host user so .env (0600) is not owned by root inside the bind mount.
+  if [[ "$(uname -s)" == "Linux" ]] && command -v id >/dev/null 2>&1; then
+    flags+=(-u "$(id -u):$(id -g)")
+  fi
   printf 'Python 3.11+ not found; running setup via Docker (%s)…\n' "$DOCKER_IMAGE" >&2
   set +e
   docker run "${flags[@]}" \

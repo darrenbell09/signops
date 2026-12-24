@@ -317,11 +317,18 @@ your own Cloud organization, see item 5 of
 
 ### 3.2 Service account (recommended: a separate one for push)
 
-**Keyless mode** uses `GOOGLE_SERVICE_ACCOUNT_EMAIL` (`signops-sync`) for push as well, so skip
-3.2 and authorize that account's client ID in 3.3 (the setup script prints it). Each mailbox
-token comes from a JWT that Google signs with `signJwt` (`sub` = the user, only
-`gmail.settings.basic`). `GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE` is ignored. The steps below are
-for key file mode.
+**Keyless mode trade-off:** SignOps uses the same `GOOGLE_SERVICE_ACCOUNT_EMAIL` (`signops-sync`)
+for directory reads and for Gmail push. There is no separate keyless push identity today
+(optional `GMAIL_PUSH_SERVICE_ACCOUNT_EMAIL` is not wired in keyless mode). That keeps setup
+simple, but it means the one service account's client ID must hold both the read-only Admin SDK
+role and the DWD entry for `gmail.settings.basic`. Revoking push DWD and directory reads are
+therefore coupled at that client ID; prefer key-file mode with a dedicated
+`GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE` when you need those grants fully separated.
+
+In keyless mode, skip the key-file steps below and authorize `signops-sync`'s client ID in 3.3
+(the setup script prints it). Each mailbox token comes from a JWT that Google signs with
+`signJwt` (`sub` = the user, only `gmail.settings.basic`). `GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE`
+is ignored. The steps below are for key file mode.
 
 1. In the same Cloud project as in 2.1, go to **IAM & Admin → Service Accounts → Create
    service account**, e.g. `signops-gmail-push`. Grant it **no** Cloud IAM roles and **no**

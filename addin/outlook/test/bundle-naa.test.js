@@ -89,7 +89,7 @@ test("MSAL initialises nested app auth only after Office.onReady, and the event 
 });
 
 test("after a failed silent token call the bundle builds a fresh MSAL client for the next compose", async () => {
-  // Devin #41: if the first event's client fell back to non-nested mode, caching it would fail
+  // If the first event's client fell back to non-nested mode, caching it would fail
   // every later event in this runtime. Here every silent call fails (the stub bridge gives MSAL
   // nothing), so each compose must initialise NAA again with a new client.
   const r = runBundle();

@@ -1,4 +1,4 @@
-"""The one link rule for org website, template CTA and person LinkedIn/X links.
+"""The one link rule for org website, template CTA and person LinkedIn/X/photo links.
 
 A link is empty (no link) or a plain https:// URL with a host name. The same rule is applied when
 a link is saved (API, console, CSV import: anything else is refused) and when a signature is

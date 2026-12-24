@@ -381,8 +381,11 @@ def verify_id_token(cfg: ProviderConfig, token: str, nonce: str, now: float | No
     if claims["iat"] > now + CLOCK_SKEW_SECONDS:
         raise TokenError("token_not_yet_valid")
     nbf = claims.get("nbf")
-    if nbf is not None and (not isinstance(nbf, (int, float)) or nbf > now + CLOCK_SKEW_SECONDS):
-        raise TokenError("token_not_yet_valid")
+    if nbf is not None:
+        if not isinstance(nbf, (int, float)) or isinstance(nbf, bool):
+            raise TokenError("malformed_token")
+        if nbf > now + CLOCK_SKEW_SECONDS:
+            raise TokenError("token_not_yet_valid")
     got = claims.get("nonce")
     if not isinstance(got, str) or not hmac.compare_digest(got.encode(), nonce.encode()):
         raise TokenError("nonce_mismatch")
@@ -602,9 +605,9 @@ IPV6_BUCKET_PREFIX = 64
 # LOGIN_STARTS_PER_IPV6_WIDE pending logins without that collateral damage.
 IPV6_WIDE_BUCKET_PREFIX = 56
 # Why also /48: it is the other common end-site size (RIPE-690), and a client holding a /48 could
-# otherwise rotate through 256 /56s, each with its own quota (Devin #36: 9 /56s x 2 /64s got 540
-# starts through and evicted a real user's pending login). The /48 quota is larger than the /56
-# one (LOGIN_STARTS_PER_IPV6_SITE), so customers of an ISP that hands out /56s from a shared /48
+# otherwise rotate through 256 /56s, each with its own quota (9 /56s x 2 /64s got 540 starts
+# through and evicted a real user's pending login). The /48 quota is larger than the /56 one
+# (LOGIN_STARTS_PER_IPV6_SITE), so customers of an ISP that hands out /56s from a shared /48
 # still have room; the pending-login partitioning in start_login protects them if it's exhausted.
 IPV6_SITE_BUCKET_PREFIX = 48
 
@@ -670,11 +673,11 @@ def _pending_partition(ip: str) -> str:
     IPv4 address, or the IPv6 /48) under a key derived from the per-install secret
     (app/install_key.py), so the table never stores a raw address.
 
-    Why keyed, not a plain SHA-256 (Devin #38): there are only 2^32 IPv4 addresses, so an
-    unsalted hash in a copied database reverses to the address in minutes. Without the key file
-    the value is a pseudonym that can't be tested against candidate addresses. Rows written
-    before this change held the plain hash; they expire within LOGIN_TTL_SECONDS (10 minutes)
-    and just form their own partitions until then, so there is no migration."""
+    Why keyed, not a plain SHA-256: there are only 2^32 IPv4 addresses, so an unsalted hash in a
+    copied database reverses to the address in minutes. Without the key file the value is a
+    pseudonym that can't be tested against candidate addresses. Rows written before this change
+    held the plain hash; they expire within LOGIN_TTL_SECONDS (10 minutes) and just form their
+    own partitions until then, so there is no migration."""
     key = install_key.derive_key(PENDING_PARTITION_KEY_PURPOSE)
     return hmac.new(key, _rate_buckets(ip)[-1][0].encode(), hashlib.sha256).hexdigest()
 
@@ -693,7 +696,7 @@ def _make_tracking_room(new: int, own: set[str], now: float) -> None:
     stalest entry, and expired entries all sit before live ones: popping from the front drops
     expired ones first and then the least recently used. Each entry is popped at most once per
     insertion, so this is O(1) amortized and never copies or scans the table under the global
-    lock (Devin #38; it used to build two full lists of up to 10,000 keys per call).
+    lock (it used to build two full lists of up to 10,000 keys per call).
 
     Never the requester's own buckets (at most 3): they are set aside and put back at the
     front, so a client can't reset its own count by forcing evictions. Forgetting someone
@@ -750,7 +753,7 @@ def _evict_pending_login(db: Session, partition: str) -> None:
 
     Why partitioned eviction, not plain oldest-first or refusing new starts when full:
     - Oldest-first lets any 17 IPv4 addresses (17 x 30 starts > 500) push every real user's
-      in-flight sign-in out (Devin #36).
+      in-flight sign-in out.
     - Refusing new starts while full turns the same 17 addresses into a 10-minute sign-in outage
       for everyone.
     - Evicting from the largest partition keeps sign-in open and makes a flood evict its own
@@ -777,7 +780,7 @@ def start_login(db: Session, provider: str, partition: str = "") -> tuple[str, s
     `partition` is _pending_partition(client) and decides whose login goes when the cap is full."""
     cfg = provider_config(provider)
     # Count, evict and insert in ONE write transaction, taken before the count, so concurrent
-    # workers serialize here and can't both see 499 and insert two rows past the cap (Devin #38).
+    # workers serialize here and can't both see 499 and insert two rows past the cap.
     # (The DELETE below would also take the write lock, but only as a side effect that an
     # innocent "commit after the cleanup" would undo; this states it.)
     conn = db.connection()

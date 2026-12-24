@@ -25,4 +25,5 @@ def test_launchevent_js_behaviour():
         check=False,
     )
     assert proc.returncode == 0, proc.stdout[-4000:] + proc.stderr[-2000:]
-    assert "# fail 0" in proc.stdout
+    # Node 20 prints "# fail 0"; Node 24 uses the unicode info prefix "ℹ fail 0".
+    assert "# fail 0" in proc.stdout or "ℹ fail 0" in proc.stdout

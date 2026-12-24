@@ -1149,7 +1149,7 @@ function renderReview() {
     return c;
   };
   cards.append(card(plan.changes, plan.changes === 1 ? "licensed user changes template" : "licensed users change template"));
-  // Devin: always show reassignments (same template, new reason), above all when confirm is 0.
+  // Always show reassignments (same template, new reason), above all when confirm is 0.
   cards.append(card(plan.reassignments, plan.reassignments === 1 ? "keeps their template, new reason" : "keep their template, new reason"));
   cards.append(card(Math.max(0, plan.evaluated - plan.changes - plan.reassignments), "unchanged"));
   if (plan.conflicts) cards.append(card(plan.conflicts, "matched 2+ group rules"));
