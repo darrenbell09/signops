@@ -461,13 +461,24 @@ function renderEmployees() {
   tbody.replaceChildren();
   for (const emp of rows.slice(start, start + PEOPLE_PAGE)) {
     const tr = el("tr", "", emp.active === false ? "dimmed" : "");
-    tr.append(el("td", fullName(emp)), el("td", emp.email), el("td", emp.job_title || ""), el("td", emp.department || ""));
+    const nameCell = el("td");
+    nameCell.append(document.createTextNode(fullName(emp)));
+    if (emp.is_shared_mailbox) {
+      nameCell.append(" ");
+      nameCell.append(el("span", "Shared mailbox", "badge"));
+    }
+    tr.append(nameCell, el("td", emp.email), el("td", emp.job_title || ""), el("td", emp.department || ""));
     tr.append(el("td", templateLabel(emp)));
     tr.append(el("td", `${assignedByLabel(emp)}${emp.active === false ? " · Inactive" : ""}`));
     const actions = el("td", "", "actions");
     if (state.rulesEnabled && rulesAvailable()) {
       actions.append(button("Why?", "btn ghost small", (e) => openExplain(emp.id, e.currentTarget), {
         "aria-label": `Why this template for ${emp.email}?`,
+      }));
+    }
+    if (state.outlookAddin === "on") {
+      actions.append(button("Shared mailbox", "btn ghost small", (e) => openSharedMailbox(emp, e.currentTarget), {
+        "aria-label": `Manage shared mailbox delegates for ${emp.email}`,
       }));
     }
     actions.append(button("Preview", "btn ghost small", () => {
@@ -498,6 +509,110 @@ $("#peopleFilters").addEventListener("input", () => {
   state.peoplePage = 1;
   renderEmployees();
 });
+
+function personLabel(emp) {
+  const name = fullName(emp).trim();
+  return name ? `${name} · ${emp.email}` : emp.email;
+}
+
+async function openSharedMailbox(emp, opener) {
+  const dlg = $("#sharedMailboxDialog");
+  if (!dlg) return;
+  dlg.replaceChildren();
+  const head = el("div", "", "drawer-head");
+  head.append(el("h2", "Shared mailbox", "", { id: "sharedMailboxDialogTitle" }));
+  head.append(button("Close", "btn ghost small", () => dlg.close()));
+  dlg.append(head);
+  dlg.append(el("p", personLabel(emp), "meta"));
+  dlg.append(el(
+    "p",
+    "Only IT-authorized shared mailboxes can be requested when someone composes From: that address. "
+    + "Personal licensed users stay locked: a colleague’s address can never be used to fetch their signature.",
+    "lede",
+  ));
+
+  const flagLabel = el("label", "", "check");
+  const flag = el("input", "", "", { type: "checkbox" });
+  flag.checked = !!emp.is_shared_mailbox;
+  flagLabel.append(flag, document.createTextNode(" Treat this address as a shared mailbox"));
+  dlg.append(flagLabel);
+
+  const delegatesBox = el("div", "", "field");
+  delegatesBox.append(el("p", "Licensed users who may insert this mailbox’s signature", "meta"));
+  const list = el("div", "", "shared-delegate-list");
+  delegatesBox.append(list);
+  dlg.append(delegatesBox);
+
+  const selected = new Set();
+  let loaded = [];
+  try {
+    const data = await api(`/api/employees/${emp.id}/shared-mailbox-delegates`);
+    for (const d of data.delegates || []) selected.add(d.employee_id);
+  } catch (err) {
+    setStatus(err.message || "Could not load shared mailbox delegates.", "err");
+  }
+
+  function renderDelegateChoices() {
+    list.replaceChildren();
+    const candidates = state.employees.filter((e) => e.id !== emp.id && e.active !== false && !e.is_shared_mailbox);
+    if (!candidates.length) {
+      list.append(el("p", "No other licensed users to assign as delegates.", "empty"));
+      return;
+    }
+    for (const other of candidates) {
+      const row = el("label", "", "check");
+      const box = el("input", "", "", { type: "checkbox", value: String(other.id) });
+      box.checked = selected.has(other.id);
+      box.addEventListener("change", () => {
+        if (box.checked) selected.add(other.id);
+        else selected.delete(other.id);
+      });
+      row.append(box, document.createTextNode(personLabel(other)));
+      list.append(row);
+    }
+  }
+  renderDelegateChoices();
+
+  function syncDelegateEnabled() {
+    list.querySelectorAll("input").forEach((input) => { input.disabled = !flag.checked; });
+  }
+  flag.addEventListener("change", syncDelegateEnabled);
+  syncDelegateEnabled();
+
+  const foot = el("div", "", "drawer-foot");
+  const right = el("div", "", "right");
+  right.append(button("Cancel", "btn ghost", () => dlg.close()));
+  right.append(button("Save", "btn primary", async () => {
+    try {
+      const updated = await api(`/api/employees/${emp.id}`, jsonBody("PATCH", { is_shared_mailbox: flag.checked }));
+      Object.assign(emp, updated);
+      if (flag.checked) {
+        loaded = await api(
+          `/api/employees/${emp.id}/shared-mailbox-delegates`,
+          jsonBody("PUT", { delegate_ids: [...selected] }),
+        );
+      }
+      state.employees = await api("/api/employees");
+      renderEmployees();
+      setStatus(
+        flag.checked
+          ? `Shared mailbox saved · ${num((loaded.delegates || []).length)} delegate${(loaded.delegates || []).length === 1 ? "" : "s"}.`
+          : "Shared mailbox flag cleared. Delegates removed.",
+        "ok",
+      );
+      dlg.close();
+    } catch (err) {
+      setStatus(err.message || "Could not save shared mailbox settings.", "err");
+    }
+  }));
+  foot.append(right);
+  dlg.append(foot);
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "");
+  if (opener && typeof opener.focus === "function") {
+    dlg.addEventListener("close", () => opener.focus(), { once: true });
+  }
+}
 
 function renderAssets() {
   const root = $("#assetList");

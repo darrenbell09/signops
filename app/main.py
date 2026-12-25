@@ -379,11 +379,83 @@ def patch_employee(
             changes.append(key)
             if key == "active":  # B3: active is a resolver input; audit from -> to
                 services.audit(db, org.id, "employee_active_changed", f"email={emp.email} active={emp.active}->{value}")
+            if key == "is_shared_mailbox":
+                services.audit(
+                    db,
+                    org.id,
+                    "shared_mailbox_flag_changed",
+                    f"email={emp.email} is_shared_mailbox={emp.is_shared_mailbox}->{value}",
+                )
         setattr(emp, key, value)
+    if "is_shared_mailbox" in changes and not emp.is_shared_mailbox:
+        # Turning shared off drops every delegate mapping (fail closed).
+        services.clear_shared_mailbox_delegates(db, org, emp)
     services.audit(db, org.id, "employee_update", f"{emp.email} fields={','.join(sorted(changes)) or 'none'}")
     db.commit()
     db.refresh(emp)
     return emp
+
+
+@app.get(
+    "/api/employees/{employee_id}/shared-mailbox-delegates",
+    response_model=schemas.SharedMailboxDelegatesOut,
+    dependencies=[Depends(require_admin)],
+)
+def get_shared_mailbox_delegates(employee_id: int, db: Session = Depends(get_db)) -> schemas.SharedMailboxDelegatesOut:
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    delegates = services.list_shared_mailbox_delegates(db, org, emp)
+    return schemas.SharedMailboxDelegatesOut(
+        shared_employee_id=emp.id,
+        is_shared_mailbox=bool(emp.is_shared_mailbox),
+        delegates=[
+            schemas.SharedMailboxDelegateOut(
+                employee_id=d.id,
+                email=d.email,
+                first_name=d.first_name,
+                last_name=d.last_name,
+                display_name=d.display_name,
+            )
+            for d in delegates
+        ],
+    )
+
+
+@app.put(
+    "/api/employees/{employee_id}/shared-mailbox-delegates",
+    response_model=schemas.SharedMailboxDelegatesOut,
+    dependencies=[Depends(require_admin)],
+)
+def put_shared_mailbox_delegates(
+    employee_id: int,
+    payload: schemas.SharedMailboxDelegatesBody,
+    db: Session = Depends(get_db),
+) -> schemas.SharedMailboxDelegatesOut:
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    try:
+        delegates = services.replace_shared_mailbox_delegates(db, org, emp, payload.delegate_ids)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    db.commit()
+    return schemas.SharedMailboxDelegatesOut(
+        shared_employee_id=emp.id,
+        is_shared_mailbox=bool(emp.is_shared_mailbox),
+        delegates=[
+            schemas.SharedMailboxDelegateOut(
+                employee_id=d.id,
+                email=d.email,
+                first_name=d.first_name,
+                last_name=d.last_name,
+                display_name=d.display_name,
+            )
+            for d in delegates
+        ],
+    )
 
 
 @app.post("/api/employees/import")

@@ -4,10 +4,11 @@ Status: on main, **off by default**. Verified live in **Outlook on the web** on 
 Microsoft 365 test tenant (section 11.1). Classic Outlook on Windows, new Outlook, Mac and mobile
 are not yet verified (section 11).
 
-The add-in inserts the user's SignOps signature when they start a new message, reply or forward
-in Outlook. SignOps renders the signature server-side from the locked template, exactly as for the
-Gmail push (2b). The add-in only fetches the signed-in user's own rendered signature and calls
-`body.setSignatureAsync`. It holds **no Microsoft Graph permission** and never reads mail.
+The add-in inserts the SignOps signature when someone starts a new message, reply or forward in
+Outlook, and updates it when they change the From account. SignOps renders the signature
+server-side from the locked template, exactly as for the Gmail push (2b). By default that is the
+signed-in user's own signature; IT can authorize shared mailboxes (section 3.6). The add-in holds
+**no Microsoft Graph permission** and never reads mail.
 
 Background: [`phase2-permissions.md`](phase2-permissions.md) sections 1.2 and 5 (why the add-in is the
 supported path for Outlook) and [`PROJECT_PLAN.md`](PROJECT_PLAN.md) slice 2d.
@@ -18,15 +19,15 @@ supported path for Outlook) and [`PROJECT_PLAN.md`](PROJECT_PLAN.md) slice 2d.
 
 | Question | Decision | Why |
 |---|---|---|
-| Activation | Event-based: `OnNewMessageCompose` only | Fires on new, reply, reply all and forward on every Outlook client, including Android and iOS ([event-based activation](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation)). |
+| Activation | Event-based: `OnNewMessageCompose` + `OnMessageFromChanged` | Compose fires on new, reply, reply all and forward on every Outlook client, including Android and iOS ([event-based activation](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation)). From-changed swaps the signature when the user picks another From account (Mailbox 1.13+; older clients simply never fire it). |
 | Appointments (`OnNewAppointmentOrganizer`) | **Not in this slice** | The event exists on web, Windows and new Mac only (not mobile), and on Outlook on the web and new Outlook `setSignatureAsync` works on messages only, not appointments ([Office.Body](https://learn.microsoft.com/en-us/javascript/api/outlook/office.body?view=outlook-js-preview)). The result would differ by client. Easy to add later in the manifest and handler if customers ask. |
 | Manifest | **Add-in only (XML) manifest** | "Add-ins that use the unified manifest for Microsoft 365 aren't supported in Outlook on Mac and on mobile devices. To make your add-in available on Mac and on mobile platforms, you must create a second version that uses the add-in only manifest" ([event-based activation](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation), [mobile](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/mobile-event-based)). One XML manifest covers web, new and classic Windows, Mac and mobile; maintaining two manifests buys nothing today. |
 | Permission | **`ReadWriteItem`** | The minimum for `body.setSignatureAsync` ([Office.Body](https://learn.microsoft.com/en-us/javascript/api/outlook/office.body?view=outlook-js-preview)) and `item.from.getAsync`. `ReadWriteMailbox` (used by Microsoft's signature sample) is broader and not needed. |
 | Deployment | **Central, admin-managed** via Microsoft 365 admin center → Settings → **Integrated apps** → Upload custom apps → *Office Add-in* | "Event-based add-ins work only when deployed by an administrator" ([event-based activation](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation)). No per-user install. Target a pilot group first. |
 | Auth | **Nested app authentication (NAA)** with MSAL.js, `acquireTokenSilent` only, for SignOps' own API scope | The only SSO path on every client: legacy Office SSO (`IdentityAPI 1.3`) "isn't supported in Outlook on Android or on iOS" ([Identity API sets](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/common/identity-api-requirement-sets)), while NestedAppAuth 1.1 is GA on Outlook web, Windows, Mac, iOS and Android ([NAA sets](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/common/nested-app-auth-requirement-sets)). Microsoft's sample does exactly this in `OnNewMessageCompose` ([Outlook-Event-SSO-NAA](https://learn.microsoft.com/en-us/samples/officedev/office-add-in-samples/outlook-event-sso-naa/)). |
 | Graph | **None** | The token's audience is SignOps' own API, not Graph. SignOps renders from its synced directory (2a). No `Mail.*`, `MailboxSettings.*` or `User.*` permission. |
-| Identity | From the **validated token** only (`oid`, then `preferred_username`) | The mailbox address the client could send is never trusted. A user can only ever get their own signature. |
-| Failure | **Fail safe**: on any error the add-in inserts nothing and completes | The user's own Outlook signature (if any) stays; sending is never blocked (`OnNewMessageCompose` cannot block anyway). |
+| Identity | From the **validated token** only (`oid`, then `preferred_username`) | The caller is always the signed-in user. Optional `from_email` may name a **shared** mailbox only when IT has authorized it (section 3.6); personal colleagues stay fail-closed (403). |
+| Failure | **Fail safe**: on any error the add-in inserts nothing and completes | On compose, the user's own Outlook signature (if any) stays. On From-changed, a previous SignOps signature is cleared so the wrong brand does not linger. Sending is never blocked. |
 
 ## 2. Client support matrix
 
@@ -52,17 +53,20 @@ Common limits:
 - At most five event-based add-ins run at once and the order between add-ins is not deterministic.
 - Any manifest change on an admin-deployed event-based add-in needs the admin to accept it again; users are blocked from the add-in until then ([event-based activation](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation)). SignOps keeps the manifest stable (fixed version, deterministic ID) and bumps the version only for a release admins must pick up.
 - The manifest requires **Mailbox 1.5** (`DefaultMinVersion="1.5"` in `VersionOverridesV1_1`) on purpose, even though `setSignatureAsync` is a Mailbox 1.10 API: Microsoft documents that Outlook on Android and iOS "only support up to Mailbox requirement set 1.5" for event-based add-ins, with `setSignatureAsync` enabled there as an exception, and its mobile event-based manifest uses 1.5 ([mobile](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/mobile-event-based)). A higher manifest requirement would stop the add-in from activating on mobile. If a newer API is ever needed, check for it at runtime in `launchevent.js` (e.g. `Office.context.requirements.isSetSupported("Mailbox", "1.x")` or a feature check) and fail safe, rather than raising `DefaultMinVersion`.
-- Manifest version **1.0.1.0** ships the `Office.onReady()` fix (section 11.1). The manifest content is otherwise unchanged, but **admins who already deployed 1.0.0.0 should upload the updated manifest and accept it again** (section 8, step 6) so every tenant is on the fixed release; users are blocked from the add-in until they do.
+- Manifest version **1.0.1.0** shipped the `Office.onReady()` fix (section 11.1). Version **1.0.2.0** adds `OnMessageFromChanged`, `SupportsSharedFolders`, and shared-mailbox `from_email` support (section 3.6). **Admins who already deployed an earlier version must upload the updated manifest and accept it again** (section 8, step 6); users are blocked from the add-in until they do.
 
 ## 3. How it works
 
 ```
-Outlook compose  --OnNewMessageCompose-->  launchevent.js (served by SignOps)
+Outlook compose  --OnNewMessageCompose / OnMessageFromChanged-->  launchevent.js (served by SignOps)
    launchevent.js --NAA acquireTokenSilent(api://<client-id>/access_as_user)--> Outlook (broker) --> Entra ID
-   launchevent.js --GET /api/addin/outlook/signature  (Authorization: Bearer <token>)--> SignOps
-   SignOps: verify token (RS256, tenant JWKS, iss, aud, azp, scp, tid, exp, guest)  -> Employee by oid / UPN
-            render + sanitize (cached)  -> {html, email}
-   launchevent.js: from == email ?  setSignatureAsync(html)  : insert nothing
+   launchevent.js -- item.from.getAsync --> From address
+   launchevent.js --GET /api/addin/outlook/signature?from_email=<From>  (Authorization: Bearer <token>)--> SignOps
+   SignOps: verify token -> caller Employee by oid / UPN
+            if from_email is caller (or omitted): caller's signature
+            else: only if from_email is an IT-authorized shared mailbox for this caller
+            render + sanitize (cached)  -> {html, email, addresses}
+   launchevent.js: From in addresses ?  setSignatureAsync(html)  : insert nothing (From-changed: clear)
    always event.completed()
 ```
 
@@ -142,8 +146,34 @@ served (404 `render_failed`); the user keeps their own Outlook signature.
 - Token timeout 10 s (creating the MSAL client plus the silent call): a call that hangs fails with `token_timeout` and drops the cached client, so the next compose starts fresh instead of hanging on it too.
 - Fetch timeout 8 s; any network error, non-200, bad JSON or missing field means insert nothing. Token plus fetch limits (18 s) stay under the 20 s guard.
 - No interactive sign-in from the event (event code can't show UI; `acquireTokenPopup` is not called).
-- If the message's From address isn't the signed-in user's address (a shared or delegated mailbox), or the From address can't be read, nothing is inserted: SignOps only knows the user's own signature, and there is no fallback to the mailbox owner's address.
+- If the From address can't be read, nothing is inserted (no fallback to the mailbox owner's address).
+- If From is the signed-in user's own address, their signature is inserted. If From is an **IT-authorized shared mailbox** for that user (section 3.6), that mailbox's signature is inserted. Any other From (a personal colleague, an unauthorized shared address) gets HTTP 403 from the API and the add-in inserts nothing; on `OnMessageFromChanged` it also clears a previous SignOps signature so the wrong brand does not linger.
 - The client signature is **not** disabled (`disableClientSignatureAsync` isn't called), so a SignOps outage leaves the user's existing Outlook signature in place. `setSignatureAsync` replaces the signature in the item when it succeeds.
+
+### 3.6 Shared and delegated mailboxes (fail closed)
+
+IT can let licensed users who compose **From:** a shared mailbox (for example `support@company.com`) get that mailbox's SignOps signature. Personal mailboxes stay locked: an authenticated user can never pass a colleague's email and read their signature.
+
+**Authorization (server, every request):**
+
+1. Derive the **caller** from the verified token only (`oid`, then `preferred_username`), same as before.
+2. Optional query parameter `from_email`:
+   - Omitted, or equal to the caller's own SignOps email / `preferred_username` → return the caller's signature (identical to pre-1.0.2.0 behaviour).
+   - Different from the caller → **only** return that address's signature when all of the following hold:
+     - There is exactly one **active** employee in the **same organization** with that email.
+     - That employee is authorized as a shared mailbox for this caller by **either**:
+       - **People UI / admin API:** `is_shared_mailbox = true` **and** a `shared_mailbox_delegates` row maps this caller → that mailbox, or
+       - **Env allowlist:** `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` contains that email (comma-separated). Any authenticated licensed caller in the same org may then request it. Prefer the People UI when you need per-delegate control. **Never** list personal mailboxes here.
+     - Otherwise **403** `shared_mailbox_forbidden` (same response whether the address is unknown, inactive, another org, or a personal colleague — fail closed, no enumeration).
+
+The add-in app registration still has **no** Microsoft Graph permission (`Mail.Read`, `MailboxSettings.*`, etc.). Exchange already decides who can *send* as the shared mailbox; SignOps only decides whose *signature HTML* a token may fetch.
+
+**IT setup:**
+
+1. Create (or sync) an employee row for the shared mailbox address and assign it a template like any licensed user.
+2. On **People**, open **Shared mailbox** for that row: turn on "Treat this address as a shared mailbox", pick the licensed users who may insert it, Save. (Or `PATCH /api/employees/{id}` with `is_shared_mailbox: true`, then `PUT /api/employees/{id}/shared-mailbox-delegates` with `delegate_ids`.)
+3. Optionally set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` for a small allowlist without per-delegate rows.
+4. Redeploy manifest **1.0.2.0** (section 8, step 6) so clients register `OnMessageFromChanged` and `SupportsSharedFolders`.
 
 ### 3.5 CORS and CSP
 
@@ -153,21 +183,25 @@ served (404 `render_failed`); the user keeps their own Outlook signature.
 ## 4. The endpoint
 
 `GET /api/addin/outlook/signature` (also `OPTIONS` for preflight). Bearer token required; no
-admin token or console session is accepted. Response:
+admin token or console session is accepted. Optional query parameter `from_email` (section 3.6).
+Response:
 
 ```json
 {"email": "ada@contoso.com", "addresses": ["ada@contoso.com"], "html": "<table>…</table>"}
 ```
 
-`addresses` is the person's SignOps email plus the token's `preferred_username` when it differs.
-The add-in inserts the signature only when the compose From address is one of them. The `ETag`
+For the caller's own signature, `addresses` is the person's SignOps email plus the token's
+`preferred_username` when it differs. For an authorized shared mailbox, `addresses` is only that
+mailbox's email. The add-in inserts only when the compose From address is one of them. The `ETag`
 header is a hash of the address and the HTML, and `If-None-Match` gets a 304. Errors are
 `{"error": "<code>"}`: 401 with `WWW-Authenticate: Bearer error="invalid_token"` for any token
-problem, 404 `no_signature` (unknown, inactive or ambiguous person), 404 `render_failed` (the
-signature failed the sanitizer; nothing unsafe is ever sent), 503 `jwks_unavailable`.
+problem, 400 `invalid_from_email`, 403 `shared_mailbox_forbidden` (unauthorized `from_email`),
+404 `no_signature` (unknown, inactive or ambiguous caller), 404 `render_failed` (the signature
+failed the sanitizer; nothing unsafe is ever sent), 503 `jwks_unavailable`.
 
-It never takes a user or mailbox parameter. Read-only; it doesn't write audit rows (it runs on
-every compose), but refusals are logged at info level with the reason code only.
+Read-only; it doesn't write audit rows (it runs on every compose), but refusals are logged at
+info level with the reason code only. Admin changes to shared-mailbox flags and delegates are
+audited separately (`shared_mailbox_flag_changed`, `shared_mailbox_delegates_set`).
 
 ## 5. Why not roaming signatures or a Graph mailbox push
 
@@ -183,6 +217,7 @@ every compose), but refusals are logged at info level with the reason code only.
 | `OUTLOOK_ADDIN_CLIENT_ID` | empty | Application (client) ID of the **add-in** app registration (GUID). Not the directory-sync app. |
 | `OUTLOOK_ADDIN_TENANT_ID` | empty | Your Entra tenant ID (GUID); tokens from any other tenant are refused. |
 | `OUTLOOK_ADDIN_CACHE_SECONDS` | `300` | Server cache per signature, clamped 0..3600. |
+| `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` | empty | Optional comma-separated shared mailbox emails any authenticated licensed user in the org may request via `from_email`. Prefer People › Shared mailbox for per-delegate control. Never list personal mailboxes. |
 
 It is active only when enabled, both GUIDs are valid and `PUBLIC_BASE_URL` is `https://`. Otherwise
 every add-in URL is 404 and `/api/health` reports `outlook_addin: "off"` or `"misconfigured"`.
@@ -207,17 +242,18 @@ every add-in URL is 404 and `/api/health` reports `outlook_addin: "off"` or `"mi
 3. **Download** `https://<host>/addin/outlook/manifest.xml` while signed in to the console.
 4. **Deploy:** Microsoft 365 admin center → Settings → Integrated apps → Upload custom apps → App type *Office Add-in* → upload the file → assign to a pilot group → accept the permissions (*read/write item*). It can take a while (hours, not minutes) before clients pick it up.
 5. **Check:** a pilot user opens a new message; the SignOps signature appears. If not, see section 10.
-6. **After a SignOps update that changes the manifest** (its `<Version>` goes up, e.g. 1.0.0.0 → 1.0.1.0 for the `Office.onReady()` fix): download it again (step 3), then Integrated apps → the add-in → Update with the new file, and accept it again. Until then users are blocked from the add-in.
+6. **After a SignOps update that changes the manifest** (its `<Version>` goes up, e.g. 1.0.1.0 → 1.0.2.0 for shared-mailbox From switching): download it again (step 3), then Integrated apps → the add-in → Update with the new file, and accept it again. Until then users are blocked from the add-in.
+7. **Shared mailboxes (optional):** on People, mark the shared address and assign delegates (section 3.6), or set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES`.
 
 Users install nothing.
 
 ## 9. Security notes
 
-- The add-in can only ever obtain the signed-in user's own signature: the server derives the person from the verified token and has no parameter to name another.
+- The caller is always derived from the verified token. Optional `from_email` may name a shared mailbox only under the fail-closed rules in section 3.6; a personal colleague's address always returns 403.
 - **Identity is `oid` first, then `preferred_username`.** Synced Microsoft 365 people match `external_id = oid`. Only CSV (or non-M365) rows without a directory identity may fall back to the token's `preferred_username` (UPN). A recreated Entra account with a new `oid` and the same UPN does not inherit the old row's signature.
 - **Entra "Assignment required".** On the add-in app registration (Enterprise applications → the add-in → Properties), turn **Assignment required?** on and assign only the pilot / licensed users who should get signatures. Unassigned users cannot obtain a token for the add-in API, even if they can open Outlook.
-- Signature HTML is public-facing content anyway (it goes in every email), but the endpoint still requires a token so the roster can't be enumerated.
-- The add-in app registration has no secret and no Graph permission; a stolen token for it only reads that user's own signature for about an hour.
+- Signature HTML is public-facing content anyway (it goes in every email), but the endpoint still requires a token so the roster can't be enumerated, and unauthorized `from_email` values are indistinguishable (403).
+- The add-in app registration has no secret and no Graph permission; a stolen token for it only reads that user's own signature (or shared mailboxes IT authorized for them) for about an hour.
 - MSAL is pinned by version and integrity hash and bundled; Office.js comes from Microsoft's CDN, as Office requires. MSAL's MIT licence ships next to the bundle in `addin/outlook/THIRD_PARTY_NOTICES.md`.
 - CI (`.github/workflows/addin-bundle.yml`, pull requests touching `addin/**`) rebuilds the bundle from the lockfile and fails if it differs from the committed file, so the committed bundle is always exactly what the source and lockfile produce. It then runs `addin/outlook/test/bundle-naa.test.js` against the bundle: the real bundled MSAL must reach office.js' nested app auth initializer only after `Office.onReady()`. A byte-identical rebuild can't catch a logic bug like the one in section 11.1; this test can.
 
@@ -266,13 +302,10 @@ worked only because it happened to call `Office.onReady()`. Fix: one top-level `
 call, as in Microsoft's event-based samples, with `associate` kept at top level. Guarded by
 `test_web_runtime_calls_office_onready_before_associate` and the bundle smoke test (section 9).
 
-### 11.2 Shared and delegated mailboxes: deferred
+### 11.2 Shared and delegated mailboxes
 
-Decided 2026-10-22 (Darren): deferred. Not planned now; it stays a later Phase 2 item, to be
-taken up when a customer needs it. Until then it is not supported, by design. SignOps derives the person from the signed-in user's token and
-inserts nothing when the compose From address isn't one of that user's own addresses (section
-3.4), so a message sent from a shared or delegated mailbox gets no SignOps signature and keeps the
-client's own. Supporting it would need a decision on whose signature applies (the mailbox's, or
-the sender's with "on behalf of"), how SignOps learns the mailbox-to-user mapping without a Graph
-mailbox permission, and how to stop a user from obtaining another person's signature, plus
-`SupportsSharedFolders` in the manifest and a live test.
+Shipped in manifest **1.0.2.0** (section 3.6): IT marks shared mailboxes and delegates in the
+console (or `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES`); the add-in passes `from_email` on compose and
+on `OnMessageFromChanged`; the server fails closed for personal mailboxes. Live verification in a
+real tenant (compose From a shared mailbox, switch From, unauthorized colleague spoof) is still
+needed on the clients in section 2.

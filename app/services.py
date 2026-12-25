@@ -1,5 +1,6 @@
 import os
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import models, server_rule
@@ -401,6 +402,171 @@ def _local_logo_pixel_size(asset: models.Asset) -> tuple[int | None, int | None]
     if not size:
         return None, None
     return size
+
+
+def normalize_email(value: str | None) -> str:
+    """Lowercase trimmed email, or empty when missing/blank."""
+    return (value or "").strip().lower()
+
+
+def env_allowed_shared_mailboxes() -> frozenset[str]:
+    """Emails listed in OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES (comma-separated, lowercased)."""
+    from app.sso import EMAIL_RE
+
+    raw = get_settings().outlook_addin_allow_shared_mailboxes or ""
+    out: set[str] = set()
+    for part in raw.split(","):
+        email = normalize_email(part)
+        if email and EMAIL_RE.match(email) and "." in email.split("@", 1)[1]:
+            out.add(email)
+    return frozenset(out)
+
+
+def find_active_employee_by_email(
+    db: Session, org: models.Organization, email: str
+) -> models.Employee | None:
+    """Exactly one active same-org employee with this email, else None (unknown or ambiguous)."""
+    email = normalize_email(email)
+    if not email:
+        return None
+    rows = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.active.is_(True),
+            func.lower(models.Employee.email) == email,
+        )
+        .order_by(models.Employee.id)
+        .limit(2)
+        .all()
+    )
+    return rows[0] if len(rows) == 1 else None
+
+
+def caller_may_use_shared_mailbox(
+    db: Session,
+    org: models.Organization,
+    caller: models.Employee,
+    target: models.Employee,
+) -> bool:
+    """Fail-closed: True only when target is an authorized shared mailbox for this caller.
+
+    Authorization is either:
+    - target.email is in OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES (any authenticated licensed
+      caller in the same org), or
+    - target.is_shared_mailbox and a shared_mailbox_delegates row maps caller -> target.
+
+    Personal mailboxes (not shared, not env-listed) always return False.
+    """
+    if caller.organization_id != org.id or target.organization_id != org.id:
+        return False
+    if not caller.active or not target.active:
+        return False
+    if caller.id == target.id:
+        return True
+    target_email = normalize_email(target.email)
+    if target_email and target_email in env_allowed_shared_mailboxes():
+        return True
+    if not target.is_shared_mailbox:
+        return False
+    row = (
+        db.query(models.SharedMailboxDelegate.id)
+        .filter(
+            models.SharedMailboxDelegate.organization_id == org.id,
+            models.SharedMailboxDelegate.shared_employee_id == target.id,
+            models.SharedMailboxDelegate.delegate_employee_id == caller.id,
+        )
+        .first()
+    )
+    return row is not None
+
+
+def list_shared_mailbox_delegates(
+    db: Session, org: models.Organization, shared: models.Employee
+) -> list[models.Employee]:
+    rows = (
+        db.query(models.Employee)
+        .join(
+            models.SharedMailboxDelegate,
+            models.SharedMailboxDelegate.delegate_employee_id == models.Employee.id,
+        )
+        .filter(
+            models.SharedMailboxDelegate.organization_id == org.id,
+            models.SharedMailboxDelegate.shared_employee_id == shared.id,
+            models.Employee.organization_id == org.id,
+        )
+        .order_by(models.Employee.last_name, models.Employee.first_name, models.Employee.id)
+        .all()
+    )
+    return rows
+
+
+def replace_shared_mailbox_delegates(
+    db: Session,
+    org: models.Organization,
+    shared: models.Employee,
+    delegate_ids: list[int],
+) -> list[models.Employee]:
+    """Replace the delegate set for a shared mailbox. Raises ValueError on bad input."""
+    if shared.organization_id != org.id:
+        raise ValueError("shared mailbox not found")
+    if not shared.is_shared_mailbox:
+        raise ValueError("mark this person as a shared mailbox before assigning delegates")
+    unique_ids = sorted({int(i) for i in delegate_ids})
+    if any(i == shared.id for i in unique_ids):
+        raise ValueError("a shared mailbox cannot be its own delegate")
+    delegates: list[models.Employee] = []
+    if unique_ids:
+        found = (
+            db.query(models.Employee)
+            .filter(
+                models.Employee.organization_id == org.id,
+                models.Employee.id.in_(unique_ids),
+                models.Employee.active.is_(True),
+            )
+            .all()
+        )
+        by_id = {e.id: e for e in found}
+        missing = [i for i in unique_ids if i not in by_id]
+        if missing:
+            raise ValueError("one or more delegates were not found or are inactive")
+        if any(e.is_shared_mailbox for e in found):
+            raise ValueError("a shared mailbox cannot be a delegate of another shared mailbox")
+        delegates = [by_id[i] for i in unique_ids]
+    (
+        db.query(models.SharedMailboxDelegate)
+        .filter(
+            models.SharedMailboxDelegate.organization_id == org.id,
+            models.SharedMailboxDelegate.shared_employee_id == shared.id,
+        )
+        .delete(synchronize_session=False)
+    )
+    for emp in delegates:
+        db.add(
+            models.SharedMailboxDelegate(
+                organization_id=org.id,
+                shared_employee_id=shared.id,
+                delegate_employee_id=emp.id,
+            )
+        )
+    audit(
+        db,
+        org.id,
+        "shared_mailbox_delegates_set",
+        f"shared={shared.email} delegates={len(delegates)}",
+    )
+    return delegates
+
+
+def clear_shared_mailbox_delegates(db: Session, org: models.Organization, shared: models.Employee) -> None:
+    (
+        db.query(models.SharedMailboxDelegate)
+        .filter(
+            models.SharedMailboxDelegate.organization_id == org.id,
+            models.SharedMailboxDelegate.shared_employee_id == shared.id,
+        )
+        .delete(synchronize_session=False)
+    )
 
 
 def render_employee(

@@ -2,10 +2,11 @@
  * SignOps Outlook add-in: event-based signature insertion (Phase 2d).
  * See docs/phase2d-outlook-addin.md.
  *
- * On OnNewMessageCompose: get an access token for SignOps' own API through nested app
- * authentication (silent only), fetch the signed-in user's own rendered signature, and set it
- * with body.setSignatureAsync. Any failure inserts nothing; the user's own Outlook signature
- * stays and email is never blocked. Every path calls event.completed().
+ * On OnNewMessageCompose and OnMessageFromChanged: get an access token for SignOps' own API
+ * through nested app authentication (silent only), read the compose From address, fetch the
+ * rendered signature for that From (own mailbox, or an IT-authorized shared mailbox), and set
+ * it with body.setSignatureAsync. Any failure inserts nothing (and on From-changed, clears a
+ * previous SignOps signature); email is never blocked. Every path calls event.completed().
  *
  * Classic Outlook on Windows runs this file in a JavaScript-only runtime: one file, no imports
  * at runtime (MSAL is bundled in by build.sh), Office.onReady callbacks don't run there, absolute
@@ -127,9 +128,13 @@ function withTimeout(promise, ms, code) {
   );
 }
 
-async function fetchSignature(cfg, token) {
+async function fetchSignature(cfg, token, fromEmail) {
+  let url = cfg.apiBase + "/api/addin/outlook/signature";
+  if (fromEmail) {
+    url += "?from_email=" + encodeURIComponent(fromEmail);
+  }
   const res = await withTimeout(
-    fetch(cfg.apiBase + "/api/addin/outlook/signature", {
+    fetch(url, {
       method: "GET",
       headers: { Authorization: "Bearer " + token },
       credentials: "omit",
@@ -156,7 +161,7 @@ async function fetchSignature(cfg, token) {
 
 // The compose From address, or "" when it can't be read. Fails closed: no fallback to the
 // mailbox owner's address, because a shared or delegated From must never get the user's
-// signature. item.from.getAsync is Mailbox 1.7; setSignatureAsync (required) is 1.10.
+// personal signature by accident. item.from.getAsync is Mailbox 1.7; setSignatureAsync is 1.10.
 function fromAddress(item) {
   return new Promise((resolve) => {
     if (!item || !item.from || typeof item.from.getAsync !== "function") {
@@ -189,7 +194,16 @@ function setSignature(item, html) {
   });
 }
 
-async function insertSignature(isDone) {
+async function clearSignature(item) {
+  try {
+    await setSignature(item, "");
+  } catch (e) {
+    // clearing must never block compose
+  }
+}
+
+async function insertSignature(isDone, options) {
+  const clearOnFailure = !!(options && options.clearOnFailure);
   const cfg = readConfig();
   if (!cfg) throw new Error("not_configured");
   if (!naaSupported()) throw new Error("naa_unsupported");
@@ -197,19 +211,27 @@ async function insertSignature(isDone) {
   if (!item || !item.body || typeof item.body.setSignatureAsync !== "function") {
     throw new Error("set_signature_unsupported");
   }
-  const token = await getToken(cfg);
-  const sig = await fetchSignature(cfg, token);
-  const from = await fromAddress(item);
-  const addresses = sig.addresses.map((a) => String(a).toLowerCase());
-  // A shared or delegated mailbox: SignOps only knows the signed-in user's own signature.
-  if (!from) throw new Error("from_unavailable");
-  if (addresses.indexOf(from) === -1) throw new Error("from_not_user");
-  // The guard already completed the event: never touch the message after that.
-  if (isDone()) throw new Error("too_late");
-  await setSignature(item, sig.html);
+  let from = "";
+  try {
+    const token = await getToken(cfg);
+    from = await fromAddress(item);
+    if (!from) throw new Error("from_unavailable");
+    const sig = await fetchSignature(cfg, token, from);
+    const addresses = sig.addresses.map((a) => String(a).toLowerCase());
+    // Defense in depth: server already authorized from_email; still require From in addresses.
+    if (addresses.indexOf(from) === -1) throw new Error("from_not_user");
+    // The guard already completed the event: never touch the message after that.
+    if (isDone()) throw new Error("too_late");
+    await setSignature(item, sig.html);
+  } catch (e) {
+    if (clearOnFailure && !isDone()) {
+      await clearSignature(item);
+    }
+    throw e;
+  }
 }
 
-function onNewMessageComposeHandler(event) {
+function runSignatureEvent(event, options) {
   let done = false;
   let guard = null;
   const finish = () => {
@@ -228,7 +250,7 @@ function onNewMessageComposeHandler(event) {
   }, GUARD_MS);
   let work;
   try {
-    work = insertSignature(() => done);
+    work = insertSignature(() => done, options);
   } catch (e) {
     work = Promise.reject(e);
   }
@@ -243,6 +265,15 @@ function onNewMessageComposeHandler(event) {
       finish();
     }
   );
+}
+
+function onNewMessageComposeHandler(event) {
+  runSignatureEvent(event, { clearOnFailure: false });
+}
+
+function onMessageFromChangedHandler(event) {
+  // Switching From away from an authorized mailbox must not leave the previous signature.
+  runSignatureEvent(event, { clearOnFailure: true });
 }
 
 // Outlook on the web / new Outlook: without this, office.js never initializes nested app auth
@@ -260,4 +291,5 @@ if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
 
 if (typeof Office !== "undefined" && Office.actions && Office.actions.associate) {
   Office.actions.associate("onNewMessageComposeHandler", onNewMessageComposeHandler);
+  Office.actions.associate("onMessageFromChangedHandler", onMessageFromChangedHandler);
 }

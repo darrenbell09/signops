@@ -257,6 +257,7 @@ class EmployeeOut(BaseModel):
     template_source: str | None = "default"
     template_rule_id: int | None = None
     template_assigned_at: datetime | None = None
+    is_shared_mailbox: bool = False
 
 
 class EmployeeUpdate(BaseModel):
@@ -274,11 +275,12 @@ class EmployeeUpdate(BaseModel):
     x_url: str | None = None
     photo_url: str | None = None
     active: bool | None = None
+    is_shared_mailbox: bool | None = None
 
     # Every column behind these fields is NOT NULL; "" still clears a text field.
     @field_validator(
         "first_name", "last_name", "job_title", "department", "phone", "mobile", "linkedin_url",
-        "x_url", "photo_url", "active",
+        "x_url", "photo_url", "active", "is_shared_mailbox",
     )
     @classmethod
     def _no_null(cls, value):
@@ -288,6 +290,28 @@ class EmployeeUpdate(BaseModel):
     @classmethod
     def _https_links(cls, value):
         return _link(value)
+
+
+class SharedMailboxDelegateOut(BaseModel):
+    employee_id: int
+    email: str
+    first_name: str = ""
+    last_name: str = ""
+    display_name: str = ""
+
+
+class SharedMailboxDelegatesOut(BaseModel):
+    shared_employee_id: int
+    is_shared_mailbox: bool
+    delegates: list[SharedMailboxDelegateOut]
+
+
+class SharedMailboxDelegatesBody(BaseModel):
+    """PUT body for replacing shared-mailbox delegates (not a row PATCH schema)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    delegate_ids: list[StrictInt]
 
 
 class AssetOut(BaseModel):

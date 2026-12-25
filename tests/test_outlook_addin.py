@@ -288,12 +288,195 @@ def test_unknown_person_gets_nothing(addin):
     assert res.status_code == 404
 
 
-def test_only_ever_the_callers_own_signature(addin):
+def test_only_ever_the_callers_own_signature_without_authorization(addin):
     add_employee()
     add_employee(email="grace@contoso.example", ext="7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f", first_name="Grace")
+    # Legacy query names are ignored (not from_email).
     for q in ("?email=grace@contoso.example", "?id=2", "?oid=7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"):
         body = addin.get(SIG + q, headers=bearer(make_jwt(claims()))).json()
         assert body["email"] == "ada.lovelace@contoso.example" and "Grace" not in body["html"]
+    # Spoofing a colleague via from_email must fail closed (403), never return their HTML.
+    res = addin.get(SIG + "?from_email=grace@contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 403 and res.json() == {"error": "shared_mailbox_forbidden"}
+    assert "Grace" not in res.text
+
+
+def test_from_email_own_mailbox_matches_today(addin):
+    add_employee()
+    tok = make_jwt(claims())
+    own = addin.get(SIG, headers=bearer(tok)).json()
+    for q in (
+        "",
+        "?from_email=ada.lovelace@contoso.example",
+        "?from_email=Ada.Lovelace@Contoso.Example",
+        "?from_email=ada.lovelace@contoso.example",  # preferred_username alias path covered below
+    ):
+        body = addin.get(SIG + q, headers=bearer(tok)).json()
+        assert body["email"] == own["email"] and body["html"] == own["html"]
+
+
+def test_from_email_preferred_username_alias_is_own(addin):
+    add_employee(email="ada@contoso.example")
+    tok = make_jwt(claims())  # preferred_username Ada.Lovelace@contoso.example
+    body = addin.get(
+        SIG + "?from_email=Ada.Lovelace@contoso.example", headers=bearer(tok)
+    ).json()
+    assert body["email"] == "ada@contoso.example"
+    assert "ada.lovelace@contoso.example" in body["addresses"]
+
+
+def _mark_shared(emp_id, delegates=()):
+    from app import models, services
+
+    db = session()
+    try:
+        org = services.get_or_bootstrap_org(db)
+        emp = db.get(models.Employee, emp_id)
+        emp.is_shared_mailbox = True
+        db.flush()
+        if delegates:
+            services.replace_shared_mailbox_delegates(db, org, emp, list(delegates))
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_authorized_shared_mailbox_via_delegate_mapping(addin):
+    caller = add_employee()
+    shared = add_employee(
+        email="support@contoso.example",
+        ext="aaaaaaaa-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Support",
+        job_title="Help desk",
+    )
+    _mark_shared(shared, delegates=[caller])
+    res = addin.get(SIG + "?from_email=support@contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["email"] == "support@contoso.example"
+    assert body["addresses"] == ["support@contoso.example"]
+    assert "Support" in body["html"] and "Ada" not in body["html"]
+
+
+def test_shared_mailbox_without_delegate_is_forbidden(addin):
+    add_employee()
+    shared = add_employee(
+        email="support@contoso.example",
+        ext="aaaaaaaa-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Support",
+    )
+    _mark_shared(shared, delegates=[])  # flagged shared, but no delegates
+    res = addin.get(SIG + "?from_email=support@contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 403 and res.json() == {"error": "shared_mailbox_forbidden"}
+    assert "Support" not in res.text
+
+
+def test_env_allowlist_authorizes_shared_mailbox_without_db_flag(addin, monkeypatch):
+    add_employee()
+    add_employee(
+        email="support@contoso.example",
+        ext="aaaaaaaa-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Support",
+        job_title="Help desk",
+    )
+    configure(monkeypatch, OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES="support@contoso.example, info@contoso.example")
+    res = addin.get(SIG + "?from_email=Support@Contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 200, res.text
+    assert res.json()["email"] == "support@contoso.example"
+    assert "Support" in res.json()["html"]
+
+
+def test_env_allowlist_does_not_open_personal_mailboxes(addin, monkeypatch):
+    add_employee()
+    add_employee(email="grace@contoso.example", ext="7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f", first_name="Grace")
+    # Listing a personal mailbox in the env is an IT misconfig; still only that listed address
+    # is reachable — and Grace isn't listed, so spoofing her stays 403.
+    configure(monkeypatch, OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES="support@contoso.example")
+    res = addin.get(SIG + "?from_email=grace@contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 403 and res.json() == {"error": "shared_mailbox_forbidden"}
+
+
+def test_shared_mailbox_cross_org_isolation(addin):
+    from app import models
+
+    caller = add_employee()
+    db = session()
+    try:
+        other = models.Organization(name="Other Co")
+        db.add(other)
+        db.flush()
+        # Shared mailbox (and a delegate mapping) live in another org.
+        shared = models.Employee(
+            organization_id=other.id,
+            email="support@other.example",
+            first_name="Support",
+            last_name="Desk",
+            source="m365",
+            external_id="bbbbbbbb-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+            active=True,
+            is_shared_mailbox=True,
+        )
+        db.add(shared)
+        db.flush()
+        # Even with a forged delegate row pointing at our caller id, org filter must refuse.
+        db.add(
+            models.SharedMailboxDelegate(
+                organization_id=other.id,
+                shared_employee_id=shared.id,
+                delegate_employee_id=caller,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+    res = addin.get(SIG + "?from_email=support@other.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 403 and res.json() == {"error": "shared_mailbox_forbidden"}
+    assert "Support" not in res.text
+    # Our org's own lookup is unaffected.
+    assert addin.get(SIG, headers=bearer(make_jwt(claims()))).json()["email"] == "ada.lovelace@contoso.example"
+
+
+def test_invalid_from_email_is_400(addin):
+    add_employee()
+    res = addin.get(SIG + "?from_email=not-an-email", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 400 and res.json() == {"error": "invalid_from_email"}
+
+
+def test_admin_shared_mailbox_delegates_api(addin):
+    caller = add_employee()
+    shared = add_employee(
+        email="support@contoso.example",
+        ext="aaaaaaaa-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Support",
+    )
+    # Not shared yet: PUT refused.
+    bad = addin.put(
+        f"/api/employees/{shared}/shared-mailbox-delegates",
+        headers=AUTH,
+        json={"delegate_ids": [caller]},
+    )
+    assert bad.status_code == 400
+    # Mark shared, then assign delegates.
+    patched = addin.patch(
+        f"/api/employees/{shared}",
+        headers=AUTH,
+        json={"is_shared_mailbox": True},
+    )
+    assert patched.status_code == 200 and patched.json()["is_shared_mailbox"] is True
+    put = addin.put(
+        f"/api/employees/{shared}/shared-mailbox-delegates",
+        headers=AUTH,
+        json={"delegate_ids": [caller]},
+    )
+    assert put.status_code == 200, put.text
+    assert [d["employee_id"] for d in put.json()["delegates"]] == [caller]
+    got = addin.get(f"/api/employees/{shared}/shared-mailbox-delegates", headers=AUTH)
+    assert got.status_code == 200 and got.json()["delegates"][0]["email"] == "ada.lovelace@contoso.example"
+    # Clearing the shared flag drops delegates and blocks the add-in again.
+    addin.patch(f"/api/employees/{shared}", headers=AUTH, json={"is_shared_mailbox": False})
+    assert addin.get(f"/api/employees/{shared}/shared-mailbox-delegates", headers=AUTH).json()["delegates"] == []
+    res = addin.get(SIG + "?from_email=support@contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 403
 
 
 @pytest.mark.parametrize("override,reason", [
@@ -544,6 +727,7 @@ def test_script_injects_config_safely(addin, monkeypatch):
     assert first == ('var SIGNOPS_ADDIN_CONFIG = {"apiBase":"https://testserver","clientId":"%s","tenantId":"%s"};'
                      % (CLIENT, TENANT))
     assert "onNewMessageComposeHandler" in res.text
+    assert "onMessageFromChangedHandler" in res.text
     assert res.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
     from app import outlook_addin
 
@@ -691,9 +875,10 @@ def test_manifest_content(addin):
           "v": "http://schemas.microsoft.com/office/mailappversionoverrides/1.1",
           "bt": "http://schemas.microsoft.com/office/officeappbasictypes/1.0"}
     assert root.find("o:Permissions", ns).text == "ReadWriteItem"
-    assert root.find("o:Version", ns).text == "1.0.1.0"
+    assert root.find("o:Version", ns).text == "1.0.2.0"
     # Mailbox 1.5 on purpose: Outlook on iOS/Android only supports up to 1.5 for event-based add-ins
     # (setSignatureAsync is an exception there), so a higher DefaultMinVersion would drop mobile.
+    # OnMessageFromChanged is listed anyway; clients that lack 1.13 simply never fire it.
     (sets,) = root.iter("{%s}Sets" % ns["bt"])
     assert sets.get("DefaultMinVersion") == "1.5"
     assert [s.get("Name") for s in sets] == ["Mailbox"]
@@ -702,7 +887,12 @@ def test_manifest_content(addin):
     cfg = outlook_addin.config()
     assert root.find("o:Id", ns).text == outlook_addin.manifest_id(cfg)
     events = [e.attrib for e in root.iter("{%s}LaunchEvent" % ns["v"])]
-    assert events == [{"Type": "OnNewMessageCompose", "FunctionName": "onNewMessageComposeHandler"}] * 2
+    expected_event = [
+        {"Type": "OnNewMessageCompose", "FunctionName": "onNewMessageComposeHandler"},
+        {"Type": "OnMessageFromChanged", "FunctionName": "onMessageFromChangedHandler"},
+    ]
+    assert events == expected_event * 2  # desktop + mobile
+    assert "<SupportsSharedFolders>true</SupportsSharedFolders>" in res.text
     urls = {u.get("id"): u.get("DefaultValue") for u in root.iter("{%s}Url" % ns["bt"])}
     assert urls == {"SignOps.Runtime.Url": "https://testserver/addin/outlook/commands.html",
                     "SignOps.Script.Url": "https://testserver/addin/outlook/launchevent.js"}
@@ -786,6 +976,8 @@ def test_from_check_fails_closed():
     body = src[src.index("function fromAddress(item)"):src.index("function setSignature(")]
     assert "userProfile" not in src  # never the mailbox owner's address in place of From
     assert body.count('resolve("")') == 3
+    assert "from_email=" in src
+    assert "onMessageFromChangedHandler" in src
 
 
 def test_third_party_notices_match_the_lockfile():
