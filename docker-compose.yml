@@ -1,0 +1,57 @@
+# SignOps — self-hosted with Docker Compose
+#
+# Quickstart (from repo root, after the setup wizard writes .env):
+#   ./scripts/setup.sh --defaults
+#   docker compose up -d
+#
+# Optional PostgreSQL (also set DATABASE_URL in .env to the postgres service):
+#   docker compose --profile postgres up -d
+#
+# Published image (when you prefer not to build locally):
+#   image: ghcr.io/darrenbell09/signops:latest
+
+services:
+  signops:
+    build: .
+    # image: ghcr.io/darrenbell09/signops:latest
+    container_name: signops
+    env_file: .env
+    ports:
+      # Loopback only by default — put a reverse proxy in front for LAN/public access.
+      # Do not change this to 0.0.0.0 unless you intentionally expose the console.
+      - "127.0.0.1:8742:8742"
+    volumes:
+      # Container runs as UID/GID 10001 (signops). Ensure the host dir is writable:
+      #   mkdir -p data/assets && sudo chown -R 10001:10001 data
+      - ./data:/app/data
+    restart: unless-stopped
+    # Root filesystem stays writable so SQLite/assets work on the mounted volume.
+    # /tmp is a tmpfs so temp files do not persist on the host.
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:16-alpine
+    container_name: signops-postgres
+    environment:
+      # Override POSTGRES_PASSWORD in .env before using --profile postgres (do not keep the default).
+      POSTGRES_USER: ${POSTGRES_USER:-signops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-signops}
+    volumes:
+      - signops_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  signops_pgdata:

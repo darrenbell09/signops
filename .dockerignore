@@ -1,0 +1,78 @@
+# VCS and editor clutter
+.git/
+.gitignore
+.gitattributes
+.github/
+.vscode/
+.idea/
+*.swp
+*~
+
+# Secrets and local env (never bake into the image)
+.env
+.env.*
+!.env.example
+
+# Runtime / local data
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Python / tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Tests, docs, one-off scripts (not needed at runtime)
+tests/
+docs/
+scripts/setup.*
+CONTRIBUTING.md
+SECURITY.md
+CLA.md
+LICENSE
+README.md
+*.md
+!addin/outlook/THIRD_PARTY_NOTICES.md
+
+# Node / Outlook add-in build artifacts (committed bundle is enough)
+node_modules/
+addin/outlook/node_modules/
+addin/outlook/test/
+addin/outlook/src/
+addin/outlook/package.json
+addin/outlook/package-lock.json
+addin/outlook/build.sh
+
+# Dev lock / requirements used only for tests
+requirements-dev.txt
+requirements-dev.lock
+
+# Misc
+.DS_Store
+.playwright-mcp/
+artifacts/
+secrets/
+*.pem
+*.key
+*.pfx
+docker-compose*.yml
+compose.y*ml
+Dockerfile*
+.dockerignore

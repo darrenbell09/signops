@@ -44,7 +44,22 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Quick start
 
-Requires Python 3.11 or newer (or Docker / the native shell fallback). **Recommended:** run the setup wizard first — it writes a private `.env`, generates a strong admin token, and prints the exact start commands.
+Requires Python 3.11 or newer, or Docker. **Recommended:** run the setup wizard first — it writes a private `.env`, generates a strong admin token, and prints the exact start commands.
+
+### Option A — Docker Compose (self-hosted)
+
+```bash
+git clone https://github.com/darrenbell09/signops.git
+cd signops
+./scripts/setup.sh --defaults    # writes .env + admin token (Python, Docker, or native fallback)
+mkdir -p data/assets && sudo chown -R 10001:10001 data   # container user UID/GID 10001
+docker compose up -d             # binds http://127.0.0.1:8742 (loopback only)
+```
+
+Optional PostgreSQL: set `DATABASE_URL` and `POSTGRES_PASSWORD` in `.env`, then
+`docker compose --profile postgres up -d`. Details: [docs/setup.md](docs/setup.md).
+
+### Option B — local Python
 
 ```bash
 python3 -m venv .venv
