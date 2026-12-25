@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an improvement or new capability for SignOps
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Which mail platform or area does this relate to?
+      options:
+        - Microsoft 365
+        - Google Workspace
+        - Both
+        - General / Self-hosting
+    validations:
+      required: false
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the problem or need, and who runs into it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior or workaround
+      description: What would you like SignOps to do? Mention any workaround you use today.
+    validations:
+      required: false
+  - type: input
+    id: context
+    attributes:
+      label: Environment
+      description: Optional. Approximate number of licensed users and how you run SignOps.
+      placeholder: e.g. about 300 licensed users, Docker on a Linux VM
+    validations:
+      required: false

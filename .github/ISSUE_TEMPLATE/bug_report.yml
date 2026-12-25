@@ -1,0 +1,102 @@
+name: Bug report
+description: Report a bug or setup issue in SignOps
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem with SignOps. Please fill in the fields below so the issue can be reproduced quickly.
+        Do not paste real tokens, secrets, passwords, certificates, or private user data. For security vulnerabilities, do not open a public issue; use [private vulnerability reporting](https://github.com/darrenbell09/signops/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: SignOps version / commit
+      description: The release tag or commit you are running.
+      placeholder: v0.1.1
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      description: How is SignOps running?
+      options:
+        - Local / Linux VM (venv)
+        - Windows / PowerShell
+        - macOS
+        - Docker
+        - Managed host (Azure Container Apps / Render / Railway / etc.)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - SQLite (default)
+        - PostgreSQL (DATABASE_URL)
+    validations:
+      required: true
+  - type: dropdown
+    id: mail_platform
+    attributes:
+      label: Mail platform
+      options:
+        - Microsoft 365 (Outlook add-in / Entra ID)
+        - Google Workspace (Gmail push)
+        - Both M365 and Google Workspace
+        - CSV / Export only
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of SignOps is affected?
+      options:
+        - Setup wizard / startup
+        - Admin auth / SSO
+        - Outlook add-in
+        - Directory sync
+        - Gmail push
+        - Exchange server-side rule
+        - Template / preview / rendering
+        - UI / console
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe what happened versus what you expected, and the steps to reproduce it.
+      placeholder: |
+        Steps to reproduce:
+        1.
+        2.
+        3.
+
+        Expected:
+
+        Actual:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message, HTTP status, or logs
+      description: Paste the exact HTTP status code, error message, or relevant log lines. Redact tokens, secrets, and private user data first.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I confirmed that no real tokens, secrets, or private user data are pasted in this issue.
+          required: true
+        - label: I checked docs/troubleshooting.md.
+          required: true
