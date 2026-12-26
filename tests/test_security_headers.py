@@ -4,7 +4,7 @@ and stored legal HTML never executes in the console (rendered only in sandbox=""
 import pytest
 
 from app.render import RenderContext, render_signature
-from app.security_headers import CSP
+from app.security_headers import ADDIN_HTML_CSP, ADDIN_HTML_PATH, CSP
 
 
 @pytest.mark.parametrize("path", ["/", "/directory", "/static/app.js", "/api/health", "/nope-404"])
@@ -35,6 +35,36 @@ def test_csp_directives():
     assert d["form-action"] == "'self'"
     assert "googleapis" not in CSP and "gstatic" not in CSP
     assert "frame-src" not in d  # srcdoc previews inherit the policy; default-src covers the rest
+    # Console must stay locked down even though commands.html allows Office CDNs.
+    assert "appsforoffice.microsoft.com" not in CSP
+    assert "ajax.aspnetcdn.com" not in CSP
+    assert "res.cdn.office.net" not in CSP
+
+
+def test_commands_html_csp_allows_office_cdns_without_framing_deny(client):
+    """Outlook Android WebView needs Office CDN script/connect hosts and must not get XFO DENY."""
+    from app.security_headers import header_pairs
+
+    d = dict((part.split(" ", 1) + [""])[:2] for part in ADDIN_HTML_CSP.split("; "))
+    assert "appsforoffice.microsoft.com" in d["script-src"]
+    assert "ajax.aspnetcdn.com" in d["script-src"]
+    assert "res.cdn.office.net" in d["script-src"]
+    assert "'unsafe-inline'" in d["script-src"]
+    assert "appsforoffice.microsoft.com" in d["connect-src"]
+    assert "ajax.aspnetcdn.com" in d["connect-src"]
+    assert "res.cdn.office.net" in d["connect-src"]
+    assert "login.microsoftonline.com" in d["connect-src"]
+    pairs = dict(header_pairs(ADDIN_HTML_PATH))
+    assert pairs["Content-Security-Policy"] == ADDIN_HTML_CSP
+    assert "X-Frame-Options" not in pairs
+    # Live middleware: console routes still DENY + strict CSP.
+    for path in ("/", "/directory"):
+        r = client.get(path)
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["content-security-policy"] == CSP
+        assert "'unsafe-inline'" not in dict(
+            (p.split(" ", 1) + [""])[:2] for p in r.headers["content-security-policy"].split("; ")
+        ).get("script-src", "")
 
 
 def test_console_pages_load_nothing_third_party():

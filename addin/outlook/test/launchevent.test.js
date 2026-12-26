@@ -33,8 +33,17 @@ function loadSource() {
   return src.replace(IMPORT_RE, "");
 }
 
-function makeOffice({ from, handlers, setResult = "succeeded" }) {
+// Runs one event. `from` is the compose From address (null = unreadable).
+// `eventName` defaults to onNewMessageComposeHandler.
+function runEvent({ from, addresses, html, eventName, status, fetchImpl }) {
+  const logs = [];
+  const fetches = [];
   const setCalls = [];
+  const handlers = {};
+  let completed = 0;
+  let resolveDone;
+  const done = new Promise((r) => (resolveDone = r));
+
   const item = {
     from: {
       getAsync(cb) {
@@ -43,20 +52,18 @@ function makeOffice({ from, handlers, setResult = "succeeded" }) {
       },
     },
     body: {
-      setSignatureAsync(html, options, cb) {
-        setCalls.push({ html, options });
-        cb({ status: setResult });
+      setSignatureAsync(htmlArg, options, cb) {
+        setCalls.push({ html: htmlArg, options });
+        cb({ status: "succeeded" });
       },
     },
   };
-  const associated = {};
   const Office = {
     AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
     CoercionType: { Html: "html" },
     actions: {
       associate: (name, fn) => {
-        associated[name] = fn;
-        if (handlers) handlers[name] = fn;
+        handlers[name] = fn;
       },
     },
     context: {
@@ -64,21 +71,7 @@ function makeOffice({ from, handlers, setResult = "succeeded" }) {
       mailbox: { item },
     },
   };
-  return { Office, item, setCalls, associated };
-}
-
-// Runs one event. `eventName` defaults to OnNewMessageCompose.
-// `fetchImpl` may return a Response-like object or throw.
-function runEvent({ from, addresses, html, eventName, status, fetchImpl }) {
-  const logs = [];
-  const fetches = [];
-  const handlers = {};
-  const { Office, setCalls } = makeOffice({ from, handlers });
-  let completed = 0;
-  let resolveDone;
-  const done = new Promise((r) => (resolveDone = r));
-
-  const context = vm.createContext({
+  const sandbox = {
     Office,
     SIGNOPS_ADDIN_CONFIG: CONFIG,
     console: { log: (msg) => logs.push(String(msg)) },
@@ -101,33 +94,30 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl }) {
     createNestablePublicClientApplication: async () => ({
       acquireTokenSilent: async () => ({ accessToken: "test-access-token" }),
     }),
-  });
-  vm.runInContext(loadSource(), context, { filename: SRC_PATH });
-  const name = eventName || "onNewMessageComposeHandler";
-  const handler = handlers[name];
-  assert.equal(typeof handler, "function", name + " must be registered with Office.actions.associate");
-  assert.equal(typeof handlers.onMessageFromChangedHandler, "function", "OnMessageFromChanged must be registered");
-  handler({ completed: () => { completed += 1; resolveDone(); } });
-  return done.then(() => new Promise((r) => setImmediate(r))).then(() => ({ logs, fetches, setCalls, completed }));
-}
-
-test("both compose and From-changed handlers are registered", async () => {
-  const handlers = {};
-  const { Office } = makeOffice({ from: "ada@contoso.example", handlers });
-  const context = vm.createContext({
-    Office,
-    SIGNOPS_ADDIN_CONFIG: CONFIG,
-    console: { log: () => {} },
-    setTimeout,
-    clearTimeout,
-    fetch: async () => ({ status: 200, json: async () => ({ html: "x", addresses: ["ada@contoso.example"] }) }),
-    createNestablePublicClientApplication: async () => ({
-      acquireTokenSilent: async () => ({ accessToken: "t" }),
-    }),
-  });
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  const context = vm.createContext(sandbox);
   vm.runInContext(loadSource(), context, { filename: SRC_PATH });
   assert.equal(typeof handlers.onNewMessageComposeHandler, "function");
   assert.equal(typeof handlers.onMessageFromChangedHandler, "function");
+  const name = eventName || "onNewMessageComposeHandler";
+  const handler = handlers[name];
+  assert.equal(typeof handler, "function", name + " must be registered with Office.actions.associate");
+  handler({ completed: () => { completed += 1; resolveDone(); } });
+  return done.then(() => new Promise((r) => setImmediate(r))).then(() => ({ logs, fetches, setCalls, completed, handlers, sandbox }));
+}
+
+test("both compose and From-changed handlers are registered on associate, globalThis and window", () => {
+  const r = runEvent({ from: "ada@contoso.example", addresses: ["ada@contoso.example"] });
+  // Synchronous registration happens before the async compose work finishes.
+  return r.then((out) => {
+    assert.equal(typeof out.handlers.onNewMessageComposeHandler, "function");
+    assert.equal(typeof out.handlers.onMessageFromChangedHandler, "function");
+    assert.equal(out.sandbox.globalThis.onNewMessageComposeHandler, out.handlers.onNewMessageComposeHandler);
+    assert.equal(out.sandbox.globalThis.onMessageFromChangedHandler, out.handlers.onMessageFromChangedHandler);
+    assert.equal(out.sandbox.window.onMessageFromChangedHandler, out.handlers.onMessageFromChangedHandler);
+  });
 });
 
 test("a From address that isn't one of the returned addresses throws from_not_user and inserts nothing", async () => {
@@ -218,20 +208,32 @@ test("an unreadable From fails closed with from_unavailable", async () => {
 test("from.getAsync is used before the signature fetch", async () => {
   const order = [];
   const handlers = {};
-  const { Office, setCalls } = makeOffice({
-    from: "ada@contoso.example",
-    handlers,
-  });
-  // Wrap getAsync to record order.
-  const original = Office.context.mailbox.item.from.getAsync;
-  Office.context.mailbox.item.from.getAsync = (cb) => {
-    order.push("from");
-    original(cb);
+  const item = {
+    from: {
+      getAsync(cb) {
+        order.push("from");
+        cb({ status: "succeeded", value: { emailAddress: "ada@contoso.example" } });
+      },
+    },
+    body: {
+      setSignatureAsync(html, options, cb) {
+        cb({ status: "succeeded" });
+      },
+    },
+  };
+  const Office = {
+    AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
+    CoercionType: { Html: "html" },
+    actions: { associate: (name, fn) => { handlers[name] = fn; } },
+    context: {
+      requirements: { isSetSupported: (name, ver) => name === "NestedAppAuth" && ver === "1.1" },
+      mailbox: { item },
+    },
   };
   let completed = 0;
   let resolveDone;
   const done = new Promise((r) => (resolveDone = r));
-  const context = vm.createContext({
+  const sandbox = {
     Office,
     SIGNOPS_ADDIN_CONFIG: CONFIG,
     console: { log: () => {} },
@@ -247,13 +249,14 @@ test("from.getAsync is used before the signature fetch", async () => {
         return { accessToken: "test-access-token" };
       },
     }),
-  });
-  vm.runInContext(loadSource(), context, { filename: SRC_PATH });
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.runInContext(loadSource(), vm.createContext(sandbox), { filename: SRC_PATH });
   handlers.onNewMessageComposeHandler({ completed: () => { completed += 1; resolveDone(); } });
   await done;
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(order, ["token", "from", "fetch"]);
-  assert.equal(setCalls.length, 1);
   assert.equal(completed, 1);
 });
 
@@ -285,7 +288,7 @@ function loadRuntime(tokens, scale = 1) {
       mailbox: { item },
     },
   };
-  const context = vm.createContext({
+  const sandbox = {
     Office,
     SIGNOPS_ADDIN_CONFIG: CONFIG,
     console: { log: (msg) => logs.push(String(msg)) },
@@ -308,7 +311,10 @@ function loadRuntime(tokens, scale = 1) {
         },
       };
     },
-  });
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  const context = vm.createContext(sandbox);
   vm.runInContext(loadSource(), context, { filename: SRC_PATH });
   const fire = () => new Promise((resolve) => handler({ completed: resolve }))
     .then(() => new Promise((r) => setImmediate(r)));
@@ -377,4 +383,122 @@ test("a client creation that hangs also times out and is dropped", async () => {
   await rt.fire();
   assert.deepEqual(rt.logs, ["SignOps add-in: token_timeout", "SignOps add-in: inserted"]);
   assert.equal(rt.stats.created, 2);
+});
+
+// Loads the source with an Office.onReady stub (web / mobile). Returns association counts,
+// whether createNestable ran before onReady settled, and the globalThis handler.
+function loadWithOnReady({ onReadyHang = false, scale = 1 } = {}) {
+  const logs = [];
+  const delays = [];
+  const events = [];
+  let topLevelAssociates = 0;
+  let onReadyAssociates = 0;
+  let inOnReady = false;
+  let createBeforeReady = false;
+  let readySettled = false;
+  const handlers = {};
+  let resolveReady;
+  const readyGate = new Promise((r) => { resolveReady = r; });
+
+  const item = {
+    from: { getAsync: (cb) => cb({ status: "succeeded", value: { emailAddress: "ada@contoso.example" } }) },
+    body: { setSignatureAsync: (html, options, cb) => cb({ status: "succeeded" }) },
+  };
+  const Office = {
+    AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
+    CoercionType: { Html: "html" },
+    actions: {
+      associate: (name, fn) => {
+        handlers[name] = fn;
+        if (inOnReady) onReadyAssociates += 1;
+        else topLevelAssociates += 1;
+      },
+    },
+    onReady(cb) {
+      events.push("onReady");
+      const finish = () => {
+        inOnReady = true;
+        try {
+          if (typeof cb === "function") cb({ host: "Outlook" });
+        } finally {
+          inOnReady = false;
+          readySettled = true;
+        }
+        return { host: "Outlook" };
+      };
+      if (onReadyHang) return new Promise(() => {}); // classic-Windows-like: never settles
+      // Async settle so callers can observe top-level associate before the callback.
+      return readyGate.then(finish);
+    },
+    context: {
+      requirements: { isSetSupported: (name, ver) => name === "NestedAppAuth" && ver === "1.1" },
+      mailbox: { item },
+    },
+  };
+  const sandbox = {
+    Office,
+    SIGNOPS_ADDIN_CONFIG: CONFIG,
+    console: { log: (msg) => logs.push(String(msg)) },
+    setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, ms / scale); },
+    clearTimeout,
+    fetch: async () => ({ status: 200, json: async () => ({ html: SIGNATURE_HTML, addresses: ["ada@contoso.example"] }) }),
+    createNestablePublicClientApplication: async () => {
+      events.push("create");
+      if (!readySettled) createBeforeReady = true;
+      return { acquireTokenSilent: async () => ({ accessToken: "test-access-token" }) };
+    },
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(loadSource(), sandbox, { filename: SRC_PATH });
+  return {
+    logs,
+    delays,
+    events,
+    // Live getters: associate counts change after Office.onReady settles.
+    get topLevelAssociates() { return topLevelAssociates; },
+    get onReadyAssociates() { return onReadyAssociates; },
+    get createBeforeReady() { return createBeforeReady; },
+    get handler() { return handlers.onNewMessageComposeHandler; },
+    get fromChangedHandler() { return handlers.onMessageFromChangedHandler; },
+    handlers,
+    sandbox,
+    settleReady: () => resolveReady(),
+    fire: () => new Promise((resolve) => handlers.onNewMessageComposeHandler({ completed: resolve }))
+      .then(() => new Promise((r) => setImmediate(r))),
+  };
+}
+
+test("exposes both handlers on globalThis and window, and associates at top level", () => {
+  const rt = loadWithOnReady();
+  assert.equal(typeof rt.sandbox.globalThis.onNewMessageComposeHandler, "function");
+  assert.equal(typeof rt.sandbox.globalThis.onMessageFromChangedHandler, "function");
+  assert.equal(rt.sandbox.window.onNewMessageComposeHandler, rt.sandbox.globalThis.onNewMessageComposeHandler);
+  assert.equal(rt.sandbox.window.onMessageFromChangedHandler, rt.sandbox.globalThis.onMessageFromChangedHandler);
+  assert.equal(rt.handler, rt.sandbox.globalThis.onNewMessageComposeHandler);
+  assert.equal(rt.fromChangedHandler, rt.sandbox.globalThis.onMessageFromChangedHandler);
+  assert.ok(rt.topLevelAssociates >= 2, "classic Windows needs top-level associate for both handlers");
+  assert.ok(rt.events.includes("onReady"), "Office.onReady must be called when the script loads");
+});
+
+test("associates both handlers again inside Office.onReady and waits for it before creating the MSAL client", async () => {
+  const rt = loadWithOnReady();
+  assert.equal(rt.onReadyAssociates, 0, "onReady callback has not run yet");
+  rt.settleReady();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(rt.onReadyAssociates >= 2, "Outlook mobile expects associate inside Office.onReady for both handlers");
+  await rt.fire();
+  assert.equal(rt.createBeforeReady, false, "createNestablePublicClientApplication must await Office.onReady");
+  assert.ok(rt.events.indexOf("onReady") < rt.events.indexOf("create"));
+  assert.deepEqual(rt.logs, ["SignOps add-in: inserted"]);
+});
+
+test("a hanging Office.onReady times out so classic Windows still creates the MSAL client", async () => {
+  const rt = loadWithOnReady({ onReadyHang: true, scale: 1000 });
+  await rt.fire();
+  assert.ok(rt.logs.includes("SignOps add-in: onready_timeout"));
+  assert.ok(rt.logs.includes("SignOps add-in: inserted"));
+  assert.ok(rt.delays.includes(3000), "ONREADY_TIMEOUT_MS must arm a timer");
+  assert.ok(rt.events.includes("create"), "MSAL client is still created after the onReady timeout");
 });

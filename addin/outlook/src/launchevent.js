@@ -10,23 +10,28 @@
  *
  * Classic Outlook on Windows runs this file in a JavaScript-only runtime: one file, no imports
  * at runtime (MSAL is bundled in by build.sh), Office.onReady callbacks don't run there, absolute
- * URLs only. Outlook on the web and new Outlook load it from commands.html instead, and there the
- * add-in MUST call Office.onReady(): office.js only sets up nested app auth for MSAL
- * (window.__initializeNestedAppAuth) after Office.onReady() or Office.initialize.
+ * URLs only. Outlook on the web, new Outlook, and Outlook mobile load it from commands.html
+ * instead, and there the add-in MUST call Office.onReady(): office.js only sets up nested app
+ * auth for MSAL (window.__initializeNestedAppAuth) after Office.onReady() or Office.initialize.
+ * Mobile WebViews may also look up the handler on globalThis/window and expect associate inside
+ * onReady; classic Windows still needs a top-level associate. Await onReady (with a timeout so
+ * classic Windows never hangs) before creating the MSAL client.
  * SignOps prepends `var SIGNOPS_ADDIN_CONFIG = {...};` (host, client ID, tenant) when serving.
  * Logs carry short reason codes only: never tokens, addresses or signature HTML.
  */
-/* global Office, SIGNOPS_ADDIN_CONFIG, console, fetch, setTimeout, clearTimeout */
+/* global Office, SIGNOPS_ADDIN_CONFIG, console, fetch, setTimeout, clearTimeout, globalThis, window */
 
 import { createNestablePublicClientApplication } from "@azure/msal-browser";
 
 const TOKEN_TIMEOUT_MS = 10000; // client creation plus the silent call
 const FETCH_TIMEOUT_MS = 8000;
 const GUARD_MS = 20000; // well under the 60 s mobile and ~300 s desktop limits; > TOKEN + FETCH
+const ONREADY_TIMEOUT_MS = 3000; // classic Windows JS-only never settles onReady
 const MAX_SIGNATURE_CHARS = 30000; // Office.Body.setSignatureAsync limit
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let pcaPromise = null;
+let officeReadyPromise = null;
 
 function log(code) {
   try {
@@ -58,18 +63,95 @@ function naaSupported() {
   }
 }
 
+function associateComposeHandler() {
+  try {
+    if (typeof Office !== "undefined" && Office.actions && typeof Office.actions.associate === "function") {
+      Office.actions.associate("onNewMessageComposeHandler", onNewMessageComposeHandler);
+      Office.actions.associate("onMessageFromChangedHandler", onMessageFromChangedHandler);
+    }
+  } catch (e) {
+    log("associate_failed");
+  }
+}
+
+function exposeComposeHandler() {
+  try {
+    if (typeof globalThis !== "undefined") {
+      globalThis.onNewMessageComposeHandler = onNewMessageComposeHandler;
+      globalThis.onMessageFromChangedHandler = onMessageFromChangedHandler;
+    }
+  } catch (e) {
+    // ignore: some hosts have a read-only globalThis
+  }
+  try {
+    if (typeof window !== "undefined") {
+      window.onNewMessageComposeHandler = onNewMessageComposeHandler;
+      window.onMessageFromChangedHandler = onMessageFromChangedHandler;
+    }
+  } catch (e) {
+    // ignore: classic Windows JS-only may have no window
+  }
+}
+
+// Resolve once Office is ready (or after a short timeout). Classic Windows never runs onReady
+// callbacks; timing out lets MSAL still start there. Web / mobile must wait so nested app auth
+// is wired before createNestablePublicClientApplication.
+function ensureOfficeReady() {
+  if (officeReadyPromise) return officeReadyPromise;
+  if (typeof Office === "undefined" || typeof Office.onReady !== "function") {
+    officeReadyPromise = Promise.resolve();
+    return officeReadyPromise;
+  }
+  officeReadyPromise = new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    try {
+      const ready = Office.onReady(() => {
+        // Outlook mobile / WebView: associate after onReady so the host sees the handlers.
+        associateComposeHandler();
+        done();
+      });
+      if (ready && typeof ready.then === "function") {
+        ready.then(done, () => {
+          log("onready_failed");
+          done();
+        });
+      }
+      setTimeout(() => {
+        if (!settled) {
+          log("onready_timeout");
+          done();
+        }
+      }, ONREADY_TIMEOUT_MS);
+    } catch (e) {
+      log("onready_failed");
+      done();
+    }
+  });
+  return officeReadyPromise;
+}
+
 function getPca(cfg) {
   if (!pcaPromise) {
-    pcaPromise = createNestablePublicClientApplication({
-      auth: {
-        clientId: cfg.clientId,
-        authority: "https://login.microsoftonline.com/" + cfg.tenantId,
-      },
-      cache: { cacheLocation: "memoryStorage" },
-    }).catch((e) => {
-      pcaPromise = null;
-      throw e;
-    });
+    // Wait for Office.onReady (or its timeout) before MSAL so web/mobile get the NAA bridge.
+    pcaPromise = ensureOfficeReady()
+      .then(() =>
+        createNestablePublicClientApplication({
+          auth: {
+            clientId: cfg.clientId,
+            authority: "https://login.microsoftonline.com/" + cfg.tenantId,
+          },
+          cache: { cacheLocation: "memoryStorage" },
+        })
+      )
+      .catch((e) => {
+        pcaPromise = null;
+        throw e;
+      });
   }
   return pcaPromise;
 }
@@ -276,20 +358,9 @@ function onMessageFromChangedHandler(event) {
   runSignatureEvent(event, { clearOnFailure: true });
 }
 
-// Outlook on the web / new Outlook: without this, office.js never initializes nested app auth
-// ("Your add-in should call Office.onReady() ... before using Nested App Auth"), MSAL gets no NAA
-// bridge, acquireTokenSilent fails and no signature is inserted. Harmless in classic Outlook on
-// Windows. associate stays at top level (not inside onReady) so that runtime still registers it.
-if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
-  try {
-    const ready = Office.onReady(() => {});
-    if (ready && typeof ready.catch === "function") ready.catch(() => {});
-  } catch (e) {
-    log("onready_failed");
-  }
-}
-
-if (typeof Office !== "undefined" && Office.actions && Office.actions.associate) {
-  Office.actions.associate("onNewMessageComposeHandler", onNewMessageComposeHandler);
-  Office.actions.associate("onMessageFromChangedHandler", onMessageFromChangedHandler);
-}
+// Register for every host: globalThis/window (mobile WebView lookups), top-level associate
+// (classic Outlook on Windows JS-only runtime), and again inside Office.onReady (web / mobile).
+// Kick off onReady immediately so nested app auth is ready before the first compose.
+exposeComposeHandler();
+associateComposeHandler();
+ensureOfficeReady();

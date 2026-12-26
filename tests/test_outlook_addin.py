@@ -701,23 +701,44 @@ def test_preflight(addin):
 
 
 def test_commands_page_and_csp(addin):
+    from app.security_headers import ADDIN_HTML_CSP, CSP
+
     res = addin.get("/addin/outlook/commands.html")
     assert res.status_code == 200
     assert '<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>' in res.text
     assert '<script src="launchevent.js"></script>' in res.text
     assert re.search(r"<script>[^<]", res.text) is None  # no inline script
     csp = res.headers["content-security-policy"]
-    assert "script-src 'self' https://appsforoffice.microsoft.com" in csp
+    assert csp == ADDIN_HTML_CSP
+    # Outlook Android WebView loads Office platform scripts from these CDNs and uses inline
+    # bridge scripts; without them Office.onReady() never resolves.
+    assert "https://appsforoffice.microsoft.com" in csp
+    assert "https://ajax.aspnetcdn.com" in csp
+    assert "https://res.cdn.office.net" in csp
+    assert "'unsafe-inline'" in csp
+    assert "script-src 'self' 'unsafe-inline'" in csp
     assert "connect-src 'self' https://login.microsoftonline.com" in csp
     assert "frame-ancestors https://outlook.office.com" in csp
     assert "unsafe-eval" not in csp
+    # Outlook hosts commands.html in a frame/WebView; DENY would block it.
+    assert "x-frame-options" not in {k.lower() for k in res.headers.keys()}
+    # Admin console stays on the strict policy (no Office CDN / no script unsafe-inline).
+    assert addin.get("/").headers["content-security-policy"] == CSP
+    assert addin.get("/directory").headers["content-security-policy"] == CSP
+    assert "'unsafe-inline'" not in dict(
+        (p.split(" ", 1) + [""])[:2] for p in CSP.split("; ")
+    ).get("script-src", "")
 
 
 def test_global_csp_unchanged(addin):
     from app.security_headers import CSP
 
     assert addin.get("/").headers["content-security-policy"] == CSP
+    assert addin.get("/").headers["x-frame-options"] == "DENY"
+    assert addin.get("/directory").headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in CSP
+    assert "ajax.aspnetcdn.com" not in CSP
+    assert "res.cdn.office.net" not in CSP
 
 
 def test_script_injects_config_safely(addin, monkeypatch):
@@ -957,24 +978,36 @@ def test_bundle_matches_source_and_lockfile():
 
 
 def test_web_runtime_calls_office_onready_before_associate():
-    # Outlook on the web / new Outlook load launchevent.js from commands.html. office.js only sets
-    # up nested app auth (window.__initializeNestedAppAuth) after Office.onReady() or
-    # Office.initialize; without it MSAL has no NAA bridge, acquireTokenSilent fails and nothing is
-    # inserted (found in the 2026-10-22 live test). associate stays at top level for the classic
-    # Outlook on Windows JavaScript-only runtime, which doesn't run onReady callbacks.
+    # Outlook on the web / new Outlook / mobile load launchevent.js from commands.html. office.js
+    # only sets up nested app auth (window.__initializeNestedAppAuth) after Office.onReady() or
+    # Office.initialize; without it MSAL has no NAA bridge (found in the 2026-10-22 live test).
+    # Classic Windows needs top-level associate; mobile also needs associate inside onReady and
+    # the handlers on globalThis. createNestablePublicClientApplication must wait for onReady.
     src = (ROOT / "addin/outlook/src/launchevent.js").read_text(encoding="utf-8")
-    lines = src.splitlines()
-    code = [l for l in lines if not l.lstrip().startswith(("//", "*", "/*"))]
-    ready_guard = 'if (typeof Office !== "undefined" && typeof Office.onReady === "function") {'
-    assoc_guard = 'if (typeof Office !== "undefined" && Office.actions && Office.actions.associate) {'
-    assert ready_guard in code, "launchevent.js must call Office.onReady() at top level (web runtime NAA)"
-    assert assoc_guard in code, "Office.actions.associate must stay at top level"
-    ready_at, assoc_at = code.index(ready_guard), code.index(assoc_guard)
-    assert ready_at < assoc_at
-    assert any("Office.onReady(" in l for l in code[ready_at:assoc_at])
-    assert not any(l.startswith("function ") for l in code[ready_at:]), "both blocks close the file, outside any function"
+    assert "globalThis.onNewMessageComposeHandler" in src
+    assert "globalThis.onMessageFromChangedHandler" in src
+    assert "window.onNewMessageComposeHandler" in src
+    assert "window.onMessageFromChangedHandler" in src
+    assert "Office.actions.associate(\"onNewMessageComposeHandler\"" in src
+    assert "Office.actions.associate(\"onMessageFromChangedHandler\"" in src
+    assert "Office.onReady(" in src
+    assert "ensureOfficeReady()" in src
+    assert "ONREADY_TIMEOUT_MS" in src
+    # associate runs both at top level and inside the onReady callback.
+    assert "associateComposeHandler();" in src
+    assert src.count("associateComposeHandler()") >= 3  # define call sites: onReady + top-level kickoff
+    get_pca = src[src.index("function getPca"):src.index("// Drop the cached client")]
+    assert "ensureOfficeReady()" in get_pca
+    assert get_pca.index("ensureOfficeReady()") < get_pca.index("createNestablePublicClientApplication")
+    # Boot sequence at end of file (outside any function).
+    boot = src[src.rindex("exposeComposeHandler();"):]
+    assert "associateComposeHandler();" in boot
+    assert "ensureOfficeReady();" in boot
+    assert "function " not in boot
     bundle = (ROOT / "addin/outlook/launchevent.bundle.js").read_text(encoding="utf-8")
     assert ".onReady(" in bundle
+    assert "onNewMessageComposeHandler" in bundle
+    assert "onMessageFromChangedHandler" in bundle
 
 
 def test_from_check_fails_closed():
