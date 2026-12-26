@@ -27,8 +27,11 @@ const TOKEN_TIMEOUT_MS = 10000; // client creation plus the silent call
 const FETCH_TIMEOUT_MS = 8000;
 const GUARD_MS = 20000; // well under the 60 s mobile and ~300 s desktop limits; > TOKEN + FETCH
 const ONREADY_TIMEOUT_MS = 3000; // classic Windows JS-only never settles onReady
+const COMPOSE_DETECT_MS = 1500; // subject.getAsync fallback; never block insertion long
 const MAX_SIGNATURE_CHARS = 30000; // Office.Body.setSignatureAsync limit
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REPLY_SUBJECT_RE = /^re\s*:/i;
+const FORWARD_SUBJECT_RE = /^(fw|fwd)\s*:/i;
 
 let pcaPromise = null;
 let officeReadyPromise = null;
@@ -210,11 +213,78 @@ function withTimeout(promise, ms, code) {
   );
 }
 
-async function fetchSignature(cfg, token, fromEmail) {
-  let url = cfg.apiBase + "/api/addin/outlook/signature";
-  if (fromEmail) {
-    url += "?from_email=" + encodeURIComponent(fromEmail);
+function composeTypeFromSubject(subject) {
+  const text = String(subject || "").trim();
+  if (FORWARD_SUBJECT_RE.test(text)) return "forward";
+  if (REPLY_SUBJECT_RE.test(text)) return "reply";
+  return null;
+}
+
+function readSubject(item) {
+  return new Promise((resolve) => {
+    if (!item) {
+      resolve("");
+      return;
+    }
+    // Some hosts expose subject as a plain string on compose items.
+    if (typeof item.subject === "string") {
+      resolve(item.subject);
+      return;
+    }
+    if (item.subject && typeof item.subject.getAsync === "function") {
+      try {
+        item.subject.getAsync((r) => {
+          if (r && r.status === Office.AsyncResultStatus.Succeeded) {
+            resolve(String(r.value || ""));
+          } else {
+            resolve("");
+          }
+        });
+      } catch (e) {
+        resolve("");
+      }
+      return;
+    }
+    resolve("");
+  });
+}
+
+// Detect new vs reply/forward. Fail-safe: any error or timeout → "new" (full signature).
+async function detectComposeType(item) {
+  try {
+    const cid = item && item.conversationId;
+    if (typeof cid === "string" && cid.trim()) {
+      // conversationId is set on reply/forward; empty/null on a brand-new message.
+      // Prefer subject when available so forward can be distinguished from reply.
+      try {
+        const subject = await withTimeout(readSubject(item), COMPOSE_DETECT_MS, "compose_detect_timeout");
+        const fromSubject = composeTypeFromSubject(subject);
+        if (fromSubject) return fromSubject;
+      } catch (e) {
+        // Subject timed out or failed; conversationId alone still means reply/forward.
+      }
+      return "reply";
+    }
+    const subject = await withTimeout(readSubject(item), COMPOSE_DETECT_MS, "compose_detect_timeout");
+    const fromSubject = composeTypeFromSubject(subject);
+    if (fromSubject) return fromSubject;
+  } catch (e) {
+    // detection must never block signature insertion
   }
+  return "new";
+}
+
+function signatureUrl(cfg, fromEmail, composeType) {
+  const parts = [];
+  if (fromEmail) {
+    parts.push("from_email=" + encodeURIComponent(fromEmail));
+  }
+  parts.push("compose_type=" + encodeURIComponent(composeType || "new"));
+  return cfg.apiBase + "/api/addin/outlook/signature?" + parts.join("&");
+}
+
+async function fetchSignature(cfg, token, fromEmail, composeType) {
+  const url = signatureUrl(cfg, fromEmail, composeType);
   const res = await withTimeout(
     fetch(url, {
       method: "GET",
@@ -295,10 +365,16 @@ async function insertSignature(isDone, options) {
   }
   let from = "";
   try {
-    const token = await getToken(cfg);
-    from = await fromAddress(item);
+    // Token, From, and compose-type detection in parallel so reply detection never
+    // adds latency beyond the slowest of the three (detection fails open to "new").
+    const [token, fromResult, composeType] = await Promise.all([
+      getToken(cfg),
+      fromAddress(item),
+      detectComposeType(item),
+    ]);
+    from = fromResult;
     if (!from) throw new Error("from_unavailable");
-    const sig = await fetchSignature(cfg, token, from);
+    const sig = await fetchSignature(cfg, token, from, composeType || "new");
     const addresses = sig.addresses.map((a) => String(a).toLowerCase());
     // Defense in depth: server already authorized from_email; still require From in addresses.
     if (addresses.indexOf(from) === -1) throw new Error("from_not_user");

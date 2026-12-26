@@ -153,6 +153,8 @@ class TemplateCreate(BaseModel):
     locked: bool = True
     legal_notice_id: StrictInt | None = None  # "1", true and 1.0 are refused (422)
     is_default: bool = False
+    compact_reply_enabled: bool = False
+    compact_include_legal: bool = False
 
     @field_validator("cta_url")
     @classmethod
@@ -173,6 +175,8 @@ class TemplateUpdate(BaseModel):
     locked: bool | None = None
     legal_notice_id: StrictInt | None = None  # "1", true and 1.0 are refused (422)
     is_default: bool | None = None
+    compact_reply_enabled: bool | None = None
+    compact_include_legal: bool | None = None
 
     # Omit a field to leave it unchanged. An explicit null for a NOT NULL column used to reach
     # the database and 500 on IntegrityError; reject it as a validation error (422) instead.
@@ -180,6 +184,7 @@ class TemplateUpdate(BaseModel):
     @field_validator(
         "name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",
         "social_x", "social_website", "locked", "is_default",
+        "compact_reply_enabled", "compact_include_legal",
     )
     @classmethod
     def _no_null(cls, v):
@@ -208,6 +213,8 @@ class TemplateOut(BaseModel):
     locked: bool
     legal_notice_id: int | None
     is_default: bool
+    compact_reply_enabled: bool = False
+    compact_include_legal: bool = False
     created_at: datetime
 
 
@@ -226,6 +233,8 @@ class TemplateDraftPreview(BaseModel):
     locked: bool = True
     legal_notice_id: StrictInt | None = None
     include_legal: bool = True
+    compact_include_legal: bool = False
+    variant: Literal["full", "compact"] = "full"
 
     @field_validator("cta_url")
     @classmethod
@@ -346,6 +355,7 @@ class RenderOut(BaseModel):
     plain_text: str
     deploy: dict
     preview_html: str | None = None  # Rewritten for preview iframe only; html is for Copy HTML
+    variant: Literal["full", "compact"] = "full"
 
 
 class ProvidersOut(BaseModel):

@@ -291,21 +291,20 @@ def url_logo_left_out(db: Session, org: models.Organization) -> bool:
     return bool(logo and logo.organization_id == org.id and logo.provider == "url" and not url_logo_ok(logo))
 
 
-def build_render_context(
+def resolve_employee_template(
     db: Session,
     org: models.Organization,
     employee: models.Employee,
     *,
-    include_legal: bool = True,
     template_override: models.SignatureTemplate | None = None,
-) -> RenderContext:
+) -> models.SignatureTemplate:
+    """The template that would render for this employee (same rules as build_render_context)."""
     template = None
     if template_override is not None:
-        # Draft / sample preview: never render another org's template.
         if template_override.organization_id != org.id:
             raise ValueError("No signature template configured")
-        template = template_override
-    elif employee.template_id:
+        return template_override
+    if employee.template_id:
         template = db.get(models.SignatureTemplate, employee.template_id)
         if template is not None and template.organization_id != org.id:
             template = None  # never render another org's template (same rule as the 2c backfill)
@@ -321,6 +320,31 @@ def build_render_context(
         )
     if not template:
         raise ValueError("No signature template configured")
+    return template
+
+
+def signature_variant_for_compose(
+    template: models.SignatureTemplate | None,
+    compose_type: str,
+) -> str:
+    """Map Outlook compose_type to render variant. Unknown compose types behave as new/full."""
+    kind = (compose_type or "new").strip().lower()
+    if kind in ("reply", "forward") and template is not None and bool(template.compact_reply_enabled):
+        return "compact"
+    return "full"
+
+
+def build_render_context(
+    db: Session,
+    org: models.Organization,
+    employee: models.Employee,
+    *,
+    include_legal: bool = True,
+    template_override: models.SignatureTemplate | None = None,
+) -> RenderContext:
+    template = resolve_employee_template(
+        db, org, employee, template_override=template_override
+    )
 
     legal_html = ""
     legal_marker = "SIGNOPS-LEGAL"
@@ -377,6 +401,7 @@ def build_render_context(
         legal_html=legal_html,
         legal_marker=legal_marker,
         include_legal=include_legal,
+        compact_include_legal=bool(getattr(template, "compact_include_legal", False)),
         logo_src_width=logo_src_width,
         logo_src_height=logo_src_height,
     )
@@ -580,20 +605,22 @@ def render_employee(
     employee: models.Employee,
     *,
     include_legal: bool = True,
+    variant: str = "full",
     deploy: bool = True,
 ) -> dict:
     from app.signature_html import sanitize_signature
 
+    kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
     ctx = build_render_context(db, org, employee, include_legal=include_legal)
     # Always sanitize before Copy HTML / bulk export so stored legal HTML and any other markup
     # never emit scripts, handlers or unsafe schemes on those paths.
     settings = get_settings()
     clean = sanitize_signature(
-        render_signature(ctx),
+        render_signature(ctx, variant=kind),
         block_http_links=settings.gmail_block_http_links,
     )
     html = clean.html
-    plain = plain_text_fallback(ctx)
+    plain = plain_text_fallback(ctx, variant=kind)
     deploy_info = {}
     if deploy:
         result = get_deploy_provider().deploy_html(email=employee.email, html=html)
@@ -608,4 +635,5 @@ def render_employee(
         "html": html,
         "plain_text": plain,
         "deploy": deploy_info,
+        "variant": kind,
     }

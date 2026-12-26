@@ -18,7 +18,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Features
 
-- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px
+- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional compact signature on Outlook replies/forwards
 - Versioned **legal notice** with a hidden dedup marker, so threads don't stack notices
 - People from a CSV import, or read-only directory sync from Microsoft 365 or Google Workspace
 - Group / OU **assignment rules** that decide which template each person gets
@@ -31,7 +31,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Screenshots
 
-**Template Studio:** locked signature templates with a live preview. End users cannot edit the layout.
+**Template Studio:** locked signature templates with a live Full / Compact reply preview. End users cannot edit the layout. Compact replies are off by default so existing orgs keep the full signature everywhere.
 
 ![SignOps Template Studio with live preview](docs/images/template-studio.png)
 

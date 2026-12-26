@@ -304,18 +304,20 @@ class CachedSignature:
     html: str
     etag: str
     email: str
+    variant: str = "full"
 
 
 class _SignatureCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items: OrderedDict[int, CachedSignature] = OrderedDict()
+        # Keyed by (employee_id, variant) so full and compact can coexist in cache.
+        self._items: OrderedDict[tuple[int, str], CachedSignature] = OrderedDict()
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
 
-    def get(self, key: int) -> CachedSignature | None:
+    def get(self, key: tuple[int, str]) -> CachedSignature | None:
         with self._lock:
             item = self._items.get(key)
             if item is None:
@@ -326,7 +328,7 @@ class _SignatureCache:
             self._items.move_to_end(key)
             return item
 
-    def put(self, key: int, item: CachedSignature) -> None:
+    def put(self, key: tuple[int, str], item: CachedSignature) -> None:
         with self._lock:
             self._items[key] = item
             self._items.move_to_end(key)
@@ -341,10 +343,25 @@ class _SignatureCache:
 signature_cache = _SignatureCache()
 
 
-def render_for(db: Session, org: models.Organization, emp: models.Employee) -> str | None:
+def parse_compose_type(raw: str | None) -> str:
+    """Normalize compose_type; unknown or empty values fall back safely to ``new``."""
+    value = (raw or "new").strip().lower()
+    if value in ("new", "reply", "forward"):
+        return value
+    return "new"
+
+
+def render_for(
+    db: Session,
+    org: models.Organization,
+    emp: models.Employee,
+    *,
+    variant: str = "full",
+) -> str | None:
     from app.render import render_signature
     from app.signature_html import sanitize_signature
 
+    kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
     s = get_settings()
     try:
         ctx = services.build_render_context(db, org, emp, include_legal=True)
@@ -352,7 +369,7 @@ def render_for(db: Session, org: models.Organization, emp: models.Employee) -> s
         # Missing default template (or other render misconfig): 404 render_failed, not HTTP 500.
         return None
     result = sanitize_signature(
-        render_signature(ctx),
+        render_signature(ctx, variant=kind),
         OUTLOOK_SIGNATURE_MAX_CHARS,
         block_http_links=s.gmail_block_http_links,
         hard_limit=OUTLOOK_SIGNATURE_MAX_CHARS,
@@ -360,23 +377,42 @@ def render_for(db: Session, org: models.Organization, emp: models.Employee) -> s
     return result.html if result.ok else None
 
 
-def _etag(html: str, email: str) -> str:
-    return '"' + hashlib.sha256(f"{email}\n{html}".encode()).hexdigest()[:32] + '"'
+def _etag(html: str, email: str, variant: str = "full") -> str:
+    return '"' + hashlib.sha256(f"{email}\n{variant}\n{html}".encode()).hexdigest()[:32] + '"'
 
 
-def _signature_for(db: Session, emp: models.Employee) -> CachedSignature | None:
-    ttl = cache_seconds()
-    hit = signature_cache.get(emp.id) if ttl else None
-    if hit is not None and hit.email == emp.email.lower():
-        return hit
+def _signature_for(
+    db: Session,
+    emp: models.Employee,
+    *,
+    compose_type: str = "new",
+) -> CachedSignature | None:
     org = db.get(models.Organization, emp.organization_id)
-    html = render_for(db, org, emp) if org is not None else None
+    if org is None:
+        return None
+    try:
+        template = services.resolve_employee_template(db, org, emp)
+    except ValueError:
+        return None
+    variant = services.signature_variant_for_compose(template, compose_type)
+    ttl = cache_seconds()
+    cache_key = (emp.id, variant)
+    hit = signature_cache.get(cache_key) if ttl else None
+    if hit is not None and hit.email == emp.email.lower() and hit.variant == variant:
+        return hit
+    html = render_for(db, org, emp, variant=variant)
     if html is None:
         return None
     email = emp.email.lower()
-    item = CachedSignature(expires=time.monotonic() + ttl, html=html, etag=_etag(html, email), email=email)
+    item = CachedSignature(
+        expires=time.monotonic() + ttl,
+        html=html,
+        etag=_etag(html, email, variant),
+        email=email,
+        variant=variant,
+    )
     if ttl:
-        signature_cache.put(emp.id, item)
+        signature_cache.put(cache_key, item)
     return item
 
 
@@ -449,8 +485,10 @@ def resolve_signature_employee(
 def signature(request: Request, db: Session = Depends(get_db)) -> Response:
     """Rendered signature for the signed-in caller, or an authorized shared mailbox From.
 
-    Optional ``from_email`` query parameter. Bearer access token only. Personal mailboxes
-    other than the caller's own are always refused (403).
+    Optional ``from_email`` and ``compose_type`` (``new``|``reply``|``forward``, default
+    ``new``) query parameters. Bearer access token only. Personal mailboxes other than the
+    caller's own are always refused (403). Unknown ``compose_type`` values fall back to
+    ``new`` / full signature.
     """
     cfg = config()
     if cfg is None:
@@ -464,6 +502,7 @@ def signature(request: Request, db: Session = Depends(get_db)) -> Response:
         from_email = _parse_from_email(request.query_params.get("from_email"))
     except ValueError:
         return _error(400, "invalid_from_email")
+    compose_type = parse_compose_type(request.query_params.get("compose_type"))
     org = services.get_or_bootstrap_org(db)
     caller = find_employee(db, org, claims)
     if caller is None:
@@ -474,7 +513,7 @@ def signature(request: Request, db: Session = Depends(get_db)) -> Response:
         return _error(403, str(exc) or "shared_mailbox_forbidden")
     if emp is None:
         return _error(404, "no_signature")
-    sig = _signature_for(db, emp)
+    sig = _signature_for(db, emp, compose_type=compose_type)
     if sig is None:
         log.info("outlook add-in signature not served: render_failed")
         return _error(404, "render_failed")

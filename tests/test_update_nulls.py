@@ -41,7 +41,8 @@ ORG_FIELDS = ["name", "primary_color", "accent_color", "font_stack", "website_ur
 EMP_FIELDS = ["first_name", "last_name", "job_title", "department", "phone", "mobile",
               "linkedin_url", "x_url", "photo_url", "active", "is_shared_mailbox"]
 TPL_FIELDS = ["name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",
-              "social_x", "social_website", "locked", "is_default"]
+              "social_x", "social_website", "locked", "is_default",
+              "compact_reply_enabled", "compact_include_legal"]
 
 
 @pytest.mark.parametrize("field", ORG_FIELDS)
