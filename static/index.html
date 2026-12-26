@@ -18,10 +18,11 @@
         </div>
       </div>
       <div class="top-actions">
-        <div class="top-meta" id="providerBadges"></div>
         <div class="top-meta" id="sessionMeta">
-          <span class="badge session-pill" id="sessionPill" hidden>Admin session: locked</span>
-          <button type="button" class="btn ghost small" id="lockBtn" hidden>Lock</button>
+          <button type="button" class="session-toggle is-locked" id="sessionToggle" hidden aria-pressed="false">
+            <span class="session-toggle-track" aria-hidden="true"><span class="session-toggle-thumb"></span></span>
+            <span id="sessionToggleLabel">Locked</span>
+          </button>
         </div>
         <div class="top-meta" id="whoami" hidden>
           <span class="meta" id="whoamiName"></span>
@@ -294,8 +295,8 @@
           </label>
           <label class="check"><input type="checkbox" id="includeLegal" checked /> Include legal notice</label>
           <button type="button" class="btn" id="refreshPreview">Refresh preview</button>
-          <button type="button" class="btn primary" id="copyHtml" disabled>Copy HTML</button>
           <button type="button" class="btn ghost" id="bulkExport" disabled>Bulk export JSON</button>
+          <button type="button" class="btn primary" id="copyHtml" disabled>Copy HTML</button>
         </div>
         <div class="preview-frame">
           <div class="preview-chrome">Desktop email width</div>
@@ -319,12 +320,11 @@
             <select name="department" id="assignDepartment" required>
               <option value="">Select a department…</option>
             </select>
-            <span class="meta" id="deptMatchCount"></span>
+            <span class="meta" id="deptMatchCount">Pinning sets an override for each matched licensed user in that department.</span>
           </label>
           <label>Template
             <select name="template_id" id="assignTemplate" required></select>
           </label>
-          <p class="meta full">Pinning sets an override for each matched licensed user in that department.</p>
           <button type="submit" class="btn primary" id="assignPinBtn" disabled>Pin template for a department</button>
         </form>
 

@@ -336,16 +336,37 @@ def test_console_ux_critique_structure():
     html = (STATIC / "index.html").read_text()
     css = (STATIC / "styles.css").read_text()
     app = (STATIC / "app.js").read_text()
-    assert 'id="sessionPill"' in html and 'id="lockBtn"' in html
-    assert "Admin session: unlocked" in app and 'setStatus("Unlocked."' not in app
+    assert 'id="sessionToggle"' in html and 'id="sessionToggleLabel"' in html
+    assert 'id="sessionPill"' not in html and 'id="lockBtn"' not in html
+    assert 'id="providerBadges"' not in html
+    assert "providerBadges" not in app and "renderProviders" not in app
+    assert "sessionToggle" in app and "Unlocked" in app and "Locked" in app
+    assert 'setStatus("Unlocked."' not in app
+    assert "session-toggle" in css and "session-toggle-thumb" in css
+    assert "background: transparent" in css and "box-shadow: none" in css  # no outer toggle frame/halo
+    assert "border-radius: 999px" not in css  # enterprise rectangular chrome, no pills
     assert 'data-tab="assets"' in html.split('data-tab="org"', 1)[1].split("Signatures", 1)[0]
     assert "Setup" in html and "Signatures" in html and "Deliver" in html
     assert 'id="primaryColorHex"' in html and 'id="accentColorHex"' in html
-    assert "font-weight: 400" in css and "accent-color: var(--forest)" in css
+    assert "font-weight: 400" in css and "accent-color: var(--accent)" in css
     assert "min-height: 100vh" in css
     assert "animation: fade" not in css  # tab switches must not wash out mid-fade
     assert "flex-wrap: nowrap" in css  # desktop nav keeps Setup/Signatures/Deliver on one row
+    assert "@font-face" in css and "IBM Plex Sans" in css and "IBM Plex Mono" in css
+    assert "font-display: swap" in css
+    assert "ui-serif" not in css and "var(--display)" not in css
+    assert "--accent: #0F766E" in css and "--bg: #F4F6F6" in css
+    assert "--label: #334145" in css  # form labels/legends stay slate; teal is for interactive only
+    assert "color: var(--label)" in css
+    assert "#E6EBEB" in css  # neutral disabled primary buttons
+    assert "#f3f0e8" not in css.lower() and "#f6e7dc" not in css.lower() and "#efebe1" not in css.lower()
     assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
+    assert "#assignPinBtn" in css  # content-width pin button, not stretched grid cell
+    assert 'id="deptMatchCount"' in html
+    assert "Pinning sets an override for each matched licensed user in that department." in html
+    assert html.count("Pinning sets an override") == 1  # one caption under Department, not two helpers
+    preview_bar = html[html.index('class="preview-bar"'):html.index("preview-frame")]
+    assert preview_bar.index('id="refreshPreview"') < preview_bar.index('id="bulkExport"') < preview_bar.index('id="copyHtml"')
     assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
     assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
     assert 'id="peopleEmptyPanel"' in html and "<h1>People</h1>" in html
@@ -364,7 +385,18 @@ def test_console_ux_critique_structure():
     assert 'rel="icon" type="image/svg+xml" href="/static/logo.svg"' in html
     assert 'src="/static/logo.svg"' in html
     assert (STATIC / "logo.svg").is_file()
-    assert "#0B3D2E" in (STATIC / "logo.svg").read_text()
+    assert "#0B3D2E" in (STATIC / "logo.svg").read_text()  # Logo A unchanged (not recolored for Option B)
+    fonts_dir = STATIC / "fonts"
+    for name in (
+        "ibm-plex-sans-latin-400.woff2",
+        "ibm-plex-sans-latin-500.woff2",
+        "ibm-plex-sans-latin-600.woff2",
+        "ibm-plex-mono-latin-400.woff2",
+        "ibm-plex-mono-latin-500.woff2",
+        "LICENSE.txt",
+    ):
+        assert (fonts_dir / name).is_file(), name
+    assert "Open Font License" in (fonts_dir / "LICENSE.txt").read_text()
     # Do not assert README.md: CI removes docs/README before pytest so docs-only PRs can skip.
 
 
