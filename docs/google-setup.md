@@ -273,4 +273,26 @@ the SignOps project only:
 - Cut off the server: remove the Token Creator grant from `signops-sync` (or delete any key).
 - Remove everything: delete the SignOps Cloud project.
 
+## Server-side legal notice (Phase 3b, optional)
+
+Gmail signature push covers compose in Gmail. Mail from phones, CRMs, or a deleted signature can
+still leave without the legal notice. Slice **3b** closes that gap with Google Admin **Content
+compliance** and/or **Append footer**, using the same per-org dedup marker as Microsoft 365
+slice 3a.
+
+**SignOps needs zero extra Google Workspace permissions for this.** There is no Admin API to write
+footers; SignOps only generates the sanitized HTML, plain-text fallback, and a Markdown runbook.
+IT pastes them under Apps → Google Workspace → Gmail → Compliance.
+
+1. Set `SERVER_RULE_ENABLED=true` and restart (same flag as the Microsoft 365 panel).
+2. Open **Directory** → Server-side legal notice → **Google Workspace**.
+3. Generate the org marker if it is missing (shared with Microsoft 365).
+4. Preview the Append footer HTML and plain text; copy the dedup marker ("Not contains text").
+5. Download the Markdown runbook and follow Content compliance (preferred, with Body → Not
+   contains text on the marker) or Append footer (OU-scoped alternative).
+6. Start on a pilot OU of 10–20 licensed users; allow up to 24 hours for Gmail Compliance changes.
+
+Design: [`phase3-server-side.md`](phase3-server-side.md) section 6b. Runbook detail:
+[`self-hosted-setup.md`](self-hosted-setup.md) section 7b.
+
 Background, research and sources for reviewers: [`google-keyless-design.md`](google-keyless-design.md).

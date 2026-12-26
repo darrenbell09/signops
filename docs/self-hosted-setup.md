@@ -896,6 +896,41 @@ Sources (checked 2026-10-23):
 - PowerShell quoting rules (U+2018–U+201B are single quotes too):
   https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_quoting_rules
 
+### 7b. Google Workspace Content compliance / Append footer (Phase 3, slice 3b, optional)
+
+Same goal as 7.1 for Google Workspace: append the active legal notice when the Gmail signature is
+missing. **SignOps never connects to Google Admin and needs no new Google Workspace permission.**
+It generates sanitized footer HTML, a plain-text fallback, and a Markdown runbook; IT pastes them
+under Apps → Google Workspace → Gmail → Compliance. Design: [`docs/phase3-server-side.md`](phase3-server-side.md)
+section 6b. Google docs cited below were checked on **2026-12-17**.
+
+1. Turn on `SERVER_RULE_ENABLED` (same flag as Microsoft 365). Open **Directory** → Server-side
+   legal notice → **Google Workspace**.
+2. Generate the shared per-org marker if needed (same control as Microsoft 365).
+3. Optional: set a **pilot OU** path (10–20 licensed users). Prefer a child OU before the org root.
+4. Preview the Append footer HTML (sandboxed) and plain-text fallback. Copy the dedup marker,
+   HTML, or plain text with one click.
+5. **Download Markdown runbook** (`signops-google-legal-notice.md`). Generating the bundle is
+   audited (category "Server-side notice", action `server_rule_google`) without the notice body
+   or marker.
+6. In Google Admin (Gmail Settings privilege):
+   - **Preferred — Content compliance:** description `SignOps legal notice`; email messages to
+     affect from the notice's external/internal flags; expressions **If ALL of the following
+     match** → Advanced content match → Body → **Not contains text** → paste the marker (and
+     legacy `SIGNOPS-LEGAL` while migrating); action Modify message and append the footer.
+   - **Alternative — Append footer:** paste the plain-text form (the editor does not accept HTML
+     source; up to 10,000 characters). Tick internal messages only when `apply_internal` is on.
+     Append footer has no marker exception — test stacking with the SignOps Gmail signature.
+7. Propagation can take **up to 24 hours**. CSE mail is not covered by Append footer.
+8. **Rollback:** delete or disable the Content compliance rule and/or Append footer setting on
+   that OU, then Save.
+
+Google sources:
+
+- Append footer: https://knowledge.workspace.google.com/admin/gmail/advanced/add-a-standard-footer-to-outgoing-emails
+- Content compliance: https://knowledge.workspace.google.com/admin/gmail/advanced/set-up-rules-for-advanced-email-content-filtering
+- Policy API (no mutate for Gmail footers): https://cloud.google.com/identity/docs/concepts/supported-policy-api-settings
+
 ---
 
 ## 8. Optional: sync Exchange delegates into SignOps

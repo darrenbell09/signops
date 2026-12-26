@@ -308,9 +308,27 @@ async function syncNow(provider, btn, allowDeactivations = 0) {
   }
 }
 
-// ---- Server-side legal notice (slice 3a) -----------------------------------------------------
+// ---- Server-side legal notice (slice 3a M365 + 3b Google Workspace) -------------------------
 // Admin-only and behind SERVER_RULE_ENABLED: a 404 (flag off) or 403 (viewer) hides the panel.
 // The preview is shown only in a sandboxed iframe (no scripts, opaque origin), never innerHTML.
+
+let googleFooter = null; // last successful /api/server-rule/google payload for copy buttons
+
+function showServerRulePlatform(platform) {
+  const m365 = platform === "m365";
+  $("#serverRuleM365").hidden = !m365;
+  $("#serverRuleGoogle").hidden = m365;
+  $("#serverRuleTabM365").classList.toggle("primary", m365);
+  $("#serverRuleTabGoogle").classList.toggle("primary", !m365);
+  $("#serverRuleTabM365").setAttribute("aria-selected", m365 ? "true" : "false");
+  $("#serverRuleTabGoogle").setAttribute("aria-selected", m365 ? "false" : "true");
+}
+
+$("#serverRuleTabM365").addEventListener("click", () => showServerRulePlatform("m365"));
+$("#serverRuleTabGoogle").addEventListener("click", () => {
+  showServerRulePlatform("google");
+  refreshServerRuleGoogle().catch((err) => setStatus(err.message, "err"));
+});
 
 async function refreshServerRule() {
   const panel = $("#serverRule");
@@ -344,19 +362,189 @@ async function refreshServerRule() {
   if (status.preview_html) {
     preview.append(sandboxFrame(status.preview_html, "Legal notice preview"));
   }
+  if (location.hash === "#serverRuleGoogle") {
+    showServerRulePlatform("google");
+    await refreshServerRuleGoogle();
+  }
 }
 
-$("#serverRuleMarker").addEventListener("click", async (event) => {
-  const rotate = !!event.target.dataset.rotate;
-  if (rotate && !window.confirm("Rotate the legal marker? Run 30-update-rule.ps1 right after, or messages get the notice twice until you do.")) return;
+async function rotateOrGenerateMarker(rotate, afterOk) {
+  if (rotate && !window.confirm("Rotate the legal marker? Update Microsoft 365 scripts (30-update-rule.ps1) and the Google Content compliance Not contains expressions right after, or messages get the notice twice until you do.")) return;
   try {
     await api("/api/server-rule/marker", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ rotate }),
     });
-    setStatus(rotate ? "Marker rotated. Generate the scripts and run 30-update-rule.ps1." : "Marker generated.", "ok");
+    setStatus(rotate
+      ? "Marker rotated. Update Exchange scripts and the Google Not contains expressions."
+      : "Marker generated.", "ok");
+    await afterOk();
+  } catch (err) {
+    setStatus(err.message, "err");
+  }
+}
+
+$("#serverRuleMarker").addEventListener("click", async (event) => {
+  await rotateOrGenerateMarker(!!event.target.dataset.rotate, async () => {
     await refreshServerRule();
+    if (!$("#serverRuleGoogle").hidden) await refreshServerRuleGoogle();
+  });
+});
+
+$("#serverRuleGoogleMarker").addEventListener("click", async (event) => {
+  await rotateOrGenerateMarker(!!event.target.dataset.rotate, async () => {
+    await refreshServerRule();
+    await refreshServerRuleGoogle();
+  });
+});
+
+function googleQuery() {
+  const f = $("#serverRuleGoogleForm");
+  const params = new URLSearchParams();
+  const ou = (f.pilot_ou.value || "").trim();
+  if (ou) params.set("pilot_ou", ou);
+  params.set("legacy_marker_exception", f.legacy_marker_exception.checked ? "true" : "false");
+  return params.toString();
+}
+
+function setGoogleCopyEnabled(on) {
+  for (const id of ["serverRuleGoogleCopyHtml", "serverRuleGoogleCopyPlain", "serverRuleGoogleCopyMarker"]) {
+    $(`#${id}`).disabled = !on;
+  }
+}
+
+async function copyText(value, label) {
+  try {
+    await navigator.clipboard.writeText(value);
+    setStatus(`Copied ${label}.`, "ok");
+  } catch {
+    setStatus(`Couldn't copy ${label}. Select and copy from the preview instead.`, "err");
+  }
+}
+
+async function refreshServerRuleGoogle() {
+  const q = googleQuery();
+  const data = await api(`/api/server-rule/google${q ? `?${q}` : ""}`);
+  googleFooter = data.footer_html ? data : null;
+  const root = $("#serverRuleGoogleStatus");
+  root.replaceChildren();
+  const card = el("div", "", "card");
+  card.append(el("strong", `Rule: ${data.rule_description}`));
+  const n = data.notice;
+  card.append(el("div", n ? `Active legal notice: ${n.title} (version ${n.version})` : "No active legal notice.", "meta"));
+  card.append(el("div", data.marker.state === "set"
+    ? `Legal marker: set (ends ${data.marker.hint})`
+    : "Legal marker: not set. Generate it before downloading the runbook.", "meta"));
+  if (data.scope) card.append(el("div", `Scope: ${data.scope.label}`, "meta"));
+  if (data.zero_extra_permissions) {
+    card.append(el("div", "SignOps needs zero extra Google Workspace permissions for this path.", "meta"));
+  }
+  for (const w of data.warnings || []) card.append(el("div", `Warning: ${w}`, "meta"));
+  root.append(card);
+
+  const btn = $("#serverRuleGoogleMarker");
+  btn.textContent = data.marker.state === "set" ? "Rotate marker" : "Generate marker";
+  btn.dataset.rotate = data.marker.state === "set" ? "1" : "";
+  $("#serverRuleGoogleMarkerNote").textContent = data.marker.state === "set"
+    ? "Rotate only if the marker leaked, then update the Google Not contains expressions."
+    : "";
+
+  const preview = $("#serverRuleGooglePreview");
+  preview.replaceChildren();
+  $("#serverRuleGooglePreviewNote").textContent = data.preview_error ? data.preview_error.message : "";
+  const plainWrap = $("#serverRuleGooglePlainWrap");
+  const plain = $("#serverRuleGooglePlain");
+  if (data.footer_html) {
+    preview.append(sandboxFrame(data.footer_html, "Google Append footer preview"));
+    plainWrap.hidden = false;
+    plain.textContent = data.footer_plain || "";
+    setGoogleCopyEnabled(true);
+  } else {
+    plainWrap.hidden = true;
+    plain.textContent = "";
+    setGoogleCopyEnabled(false);
+  }
+
+  const config = $("#serverRuleGoogleConfig");
+  config.replaceChildren();
+  if (data.dedup_expressions?.length) {
+    const dedup = el("div", "", "card");
+    dedup.append(el("strong", "Dedup expressions (Content compliance)"));
+    dedup.append(el("div", 'If ALL of the following match → Advanced content match', "meta"));
+    for (const expr of data.dedup_expressions) {
+      dedup.append(el("div", `${expr.location} → ${expr.match_type}: ${expr.content}`, "meta"));
+    }
+    config.append(dedup);
+  }
+  if (data.checklist?.length) {
+    const steps = el("div", "", "card");
+    steps.append(el("strong", "Setup / pilot checklist"));
+    const ol = document.createElement("ol");
+    ol.className = "meta";
+    for (const step of data.checklist) {
+      const li = document.createElement("li");
+      li.textContent = step;
+      ol.append(li);
+    }
+    steps.append(ol);
+    config.append(steps);
+  }
+  if (data.rollback?.length) {
+    const rb = el("div", "", "card");
+    rb.append(el("strong", "Rollback"));
+    const ol = document.createElement("ol");
+    ol.className = "meta";
+    for (const step of data.rollback) {
+      const li = document.createElement("li");
+      li.textContent = step;
+      ol.append(li);
+    }
+    rb.append(ol);
+    config.append(rb);
+  }
+}
+
+$("#serverRuleGoogleCopyHtml").addEventListener("click", () => {
+  if (googleFooter?.footer_html) copyText(googleFooter.footer_html, "footer HTML");
+});
+$("#serverRuleGoogleCopyPlain").addEventListener("click", () => {
+  if (googleFooter?.footer_plain) copyText(googleFooter.footer_plain, "plain-text footer");
+});
+$("#serverRuleGoogleCopyMarker").addEventListener("click", () => {
+  const marker = googleFooter?.dedup_expressions?.[0]?.content;
+  if (marker) copyText(marker, "dedup marker");
+});
+
+$("#serverRuleGoogleForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await refreshServerRuleGoogle();
+    setStatus("Google Workspace preview updated.", "ok");
+  } catch (err) {
+    setStatus(err.message, "err");
+  }
+});
+
+$("#serverRuleGoogleBundle").addEventListener("click", async () => {
+  try {
+    const q = googleQuery();
+    const headers = {};
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    const res = await fetch(`/api/server-rule/google/bundle${q ? `?${q}` : ""}`, {
+      headers, cache: "no-store",
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const data = await res.json();
+        detail = data?.detail?.message || data?.detail || detail;
+      } catch { /* keep statusText */ }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    const text = await res.text();
+    downloadText("signops-google-legal-notice.md", text);
+    setStatus("Downloaded Google Workspace runbook.", "ok");
   } catch (err) {
     setStatus(err.message, "err");
   }

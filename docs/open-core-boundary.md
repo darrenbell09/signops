@@ -268,7 +268,7 @@ register_provider("audit", "analytics", AuditAnalyticsProvider)
 | Admin SSO (OIDC) | `app/sso.py` | ✅ Yes | ❌ No | Security requirement |
 | Basic audit log | `app/models.py` (AuditEvent) | ✅ Yes | ❌ No | Compliance baseline |
 | Assignment rules | `app/rules.py` | ✅ Yes | ❌ No | Core functionality |
-| Server rule generator | `app/server_rule.py` | ✅ Yes | ❌ No | Phase 3 compliance |
+| Server rule generator | `app/server_rule.py`, `app/google_server_rule.py` | ✅ Yes | ❌ No | Phase 3a/3b compliance (M365 scripts + Google runbook; zero extra Google permissions) |
 | Scheduled sync | `app/scheduler.py` | ✅ Yes | ❌ No | Production requirement |
 | Multi-worker locking | `app/leases.py` | ✅ Yes | ❌ No | Production requirement |
 | Tests (1,370+) | `tests/` | ✅ Yes | ❌ No | Open source quality |

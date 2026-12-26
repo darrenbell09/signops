@@ -14,7 +14,18 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app import directory_sync, gmail_push, install_key, models, rules, scheduler, schemas, server_rule, services
+from app import (
+    directory_sync,
+    gmail_push,
+    google_server_rule,
+    install_key,
+    models,
+    rules,
+    scheduler,
+    schemas,
+    server_rule,
+    services,
+)
 from app.auth import admin_gate, admin_required, configured_admin_token, require_admin
 from app.config import ASSETS_DIR, get_settings
 import app.db as dbmod
@@ -760,7 +771,7 @@ AUDIT_CATEGORIES = {
     "overrides": set(rules.OVERRIDE_ACTIONS),
     "gmail": {"gmail_push_preview", "gmail_signature_push"},
     "directory": {"directory_sync"},
-    "server_rule": {"server_rule_marker", "server_rule_scripts"},
+    "server_rule": {"server_rule_marker", "server_rule_scripts", "server_rule_google"},
     "templates": {"template_create", "template_update", "legal_create", "org_update", "logo_set",
                   "asset_upload", "asset_url_register"},
 }
@@ -1453,3 +1464,162 @@ def server_rule_scripts(payload: schemas.ServerRuleScriptsIn, db: Session = Depe
         "notice_version": notice.version,
         "files": [{"name": name, "content": content} for name, content in files.items()],
     }
+
+
+def _google_footer_request(
+    org: models.Organization,
+    notice: models.LegalNotice,
+    *,
+    pilot_ou: str | None,
+    legacy_marker_exception: bool,
+) -> google_server_rule.GoogleFooterRequest:
+    return google_server_rule.GoogleFooterRequest(
+        org_id=org.id,
+        marker=org.legal_marker or "",
+        notice=_notice_input(notice),
+        font_stack=server_rule.safe_font_stack(org.font_stack),
+        pilot_ou=google_server_rule.clean_pilot_ou(pilot_ou),
+        legacy_exception=legacy_marker_exception,
+    )
+
+
+def _google_preview_payload(
+    org: models.Organization,
+    notice: models.LegalNotice | None,
+    *,
+    pilot_ou: str | None,
+    legacy_marker_exception: bool,
+) -> dict:
+    """Shared status/preview for Google Workspace 3b. Never echoes a missing marker value."""
+    marker_ok = server_rule.valid_marker(org.legal_marker)
+    base = {
+        "platform": "google_workspace",
+        "rule_description": google_server_rule.RULE_DESCRIPTION,
+        "marker": {"state": "set" if marker_ok else "missing", "hint": _marker_hint(org.legal_marker)},
+        "notice": None if notice is None else {
+            "id": notice.id, "title": notice.title, "version": notice.version,
+            "apply_external": notice.apply_external, "apply_internal": notice.apply_internal,
+        },
+        "footer_max_chars": google_server_rule.GOOGLE_FOOTER_MAX_CHARS,
+        "bundle_filename": google_server_rule.BUNDLE_FILENAME,
+        "zero_extra_permissions": True,
+    }
+    if notice is None:
+        return {
+            **base,
+            "preview_error": {"code": "no_notice", "message": "There is no active legal notice."},
+            "footer_html": None,
+            "footer_plain": None,
+            "dedup_expressions": [],
+            "scope": None,
+            "warnings": [],
+            "checklist": [],
+            "rollback": [],
+            "pilot_ou": google_server_rule.clean_pilot_ou(pilot_ou),
+        }
+    if not marker_ok:
+        return {
+            **base,
+            "preview_error": {"code": "bad_marker",
+                              "message": "Generate the organization's legal marker first."},
+            "footer_html": None,
+            "footer_plain": None,
+            "dedup_expressions": [],
+            "scope": None,
+            "warnings": [],
+            "checklist": [],
+            "rollback": [],
+            "pilot_ou": google_server_rule.clean_pilot_ou(pilot_ou),
+        }
+    try:
+        result = google_server_rule.build(_google_footer_request(
+            org, notice, pilot_ou=pilot_ou, legacy_marker_exception=legacy_marker_exception,
+        ))
+    except server_rule.RuleError as exc:
+        return {
+            **base,
+            "preview_error": {"code": exc.code, "message": exc.message},
+            "footer_html": None,
+            "footer_plain": None,
+            "dedup_expressions": [],
+            "scope": None,
+            "warnings": [],
+            "checklist": [],
+            "rollback": [],
+            "pilot_ou": google_server_rule.clean_pilot_ou(pilot_ou),
+        }
+    return {
+        **base,
+        "preview_error": None,
+        "footer_html": result.footer_html,
+        "footer_plain": result.footer_plain,
+        "dedup_expressions": [
+            {"location": e.location, "match_type": e.match_type, "content": e.content,
+             "label": e.label}
+            for e in result.dedup_expressions
+        ],
+        "scope": {
+            "outbound": result.scope.outbound,
+            "internal_outbound": result.scope.internal_outbound,
+            "append_footer_internal": result.scope.append_footer_internal,
+            "label": result.scope.label,
+        },
+        "warnings": list(result.warnings),
+        "checklist": list(result.checklist),
+        "rollback": list(result.rollback),
+        "pilot_ou": result.pilot_ou,
+        "footer_html_length": len(result.footer_html),
+        "footer_plain_length": len(result.footer_plain),
+    }
+
+
+@app.get("/api/server-rule/google", dependencies=SERVER_RULE_GUARDS)
+def server_rule_google(
+    pilot_ou: str | None = None,
+    legacy_marker_exception: bool = True,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Preview the Google Workspace Append footer / Content compliance payload. Nothing is sent
+    to Google. Uses the same per-org marker as Microsoft 365 slice 3a."""
+    org = _org(db)
+    notice = _active_legal(db, org)
+    try:
+        return _google_preview_payload(
+            org, notice, pilot_ou=pilot_ou, legacy_marker_exception=legacy_marker_exception,
+        )
+    except server_rule.RuleError as exc:
+        raise _server_rule_error(exc) from exc
+
+
+@app.get("/api/server-rule/google/bundle", dependencies=SERVER_RULE_GUARDS)
+def server_rule_google_bundle(
+    pilot_ou: str | None = None,
+    legacy_marker_exception: bool = True,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Downloadable Markdown runbook for Google Admin console. Audited; nothing is sent to Google."""
+    org = _org(db)
+    notice = _active_legal(db, org)
+    if notice is None:
+        raise HTTPException(400, {"code": "no_notice", "message": "There is no active legal notice."})
+    try:
+        bundle = google_server_rule.generate_bundle(_google_footer_request(
+            org, notice, pilot_ou=pilot_ou, legacy_marker_exception=legacy_marker_exception,
+        ))
+    except server_rule.RuleError as exc:
+        raise _server_rule_error(exc) from exc
+    result = bundle["result"]
+    services.audit(
+        db, org.id, "server_rule_google",
+        f"notice={notice.id} v{notice.version} "
+        f"legacy_exception={'on' if legacy_marker_exception else 'off'} "
+        f"pilot_ou={'set' if result.pilot_ou else 'root'}",
+    )
+    db.commit()
+    return Response(
+        content=bundle["markdown"],
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{google_server_rule.BUNDLE_FILENAME}"',
+        },
+    )

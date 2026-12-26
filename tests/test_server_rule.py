@@ -613,7 +613,8 @@ def _audits(action):
 
 def test_flag_off_is_404(env):
     for method, path in [("get", "/api/server-rule/status"), ("post", "/api/server-rule/marker"),
-                         ("post", "/api/server-rule/scripts")]:
+                         ("post", "/api/server-rule/scripts"), ("get", "/api/server-rule/google"),
+                         ("get", "/api/server-rule/google/bundle")]:
         r = getattr(env, method)(path, headers=_auth(), **({} if method == "get" else {"json": {}}))
         assert r.status_code == 404, path
 
@@ -622,6 +623,8 @@ def test_needs_admin(on):
     assert on.get("/api/server-rule/status").status_code in (401, 403)
     assert on.post("/api/server-rule/marker", json={}).status_code in (401, 403)
     assert on.post("/api/server-rule/scripts", json={"group": GROUP}).status_code in (401, 403)
+    assert on.get("/api/server-rule/google").status_code in (401, 403)
+    assert on.get("/api/server-rule/google/bundle").status_code in (401, 403)
 
 
 def test_marker_then_scripts_flow(on):
@@ -986,7 +989,8 @@ def test_flag_off_without_auth_is_401_and_with_auth_404(env):
     """The console gate (middleware) runs before any route dependency, so with the flag off an
     unauthenticated caller gets the gate's 401, and only an authenticated admin sees the 404."""
     for method, path in [("get", "/api/server-rule/status"), ("post", "/api/server-rule/marker"),
-                         ("post", "/api/server-rule/scripts")]:
+                         ("post", "/api/server-rule/scripts"), ("get", "/api/server-rule/google"),
+                         ("get", "/api/server-rule/google/bundle")]:
         kw = {} if method == "get" else {"json": {}}
         assert getattr(env, method)(path, **kw).status_code == 401, path
         assert getattr(env, method)(path, headers=_auth(), **kw).status_code == 404, path

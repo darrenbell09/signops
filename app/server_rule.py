@@ -288,27 +288,40 @@ def except_words(marker: str, legacy: bool) -> list[str]:
     return words
 
 
-def disclaimer_html(body_html: str, marker: str, font_stack: str) -> str:
-    """The notice exactly as the rule appends it: the sanitized legal HTML in the same styled
+def disclaimer_html(
+    body_html: str,
+    marker: str,
+    font_stack: str,
+    *,
+    max_chars: int = DISCLAIMER_MAX_CHARS,
+    forbid_exchange_tokens: bool = True,
+) -> str:
+    """The notice exactly as a server rule appends it: the sanitized legal HTML in the same styled
     block the signature uses, with the shared hidden dedup-marker table. Refuses (without
-    echoing the text) anything the sanitizer rejects, ``%%`` tokens, and anything over 5,000
-    characters."""
+    echoing the text) anything the sanitizer rejects and anything over ``max_chars``.
+
+    Exchange Online caps ``ApplyHtmlDisclaimerText`` at 5,000 characters (the default). Google
+    Workspace Append footer / Content compliance footers allow about 10,000. Set
+    ``forbid_exchange_tokens=False`` for Google so a literal ``%%`` in legal copy is allowed.
+    """
     if not valid_marker(marker):
         raise RuleError("bad_marker", "The organization's legal marker isn't set. Generate it first.")
     if not valid_font_stack(font_stack):
         raise RuleError("bad_font_stack", "The organization's font stack can only contain letters, "
                         "digits, spaces, hyphens, quotes around a name and commas (for example: Arial, Helvetica, "
                         "sans-serif). Fix it under Organization first.")
-    result = sanitize_signature(body_html, DISCLAIMER_MAX_CHARS, hard_limit=DISCLAIMER_MAX_CHARS)
+    if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars < 1:
+        raise RuleError("encoding", "Internal size limit check failed.")
+    result = sanitize_signature(body_html, max_chars, hard_limit=max_chars)
     if "empty_signature" in result.errors:
         raise RuleError("empty_notice", "The active legal notice is empty.")
     if "signature_too_large" in result.errors:
         raise RuleError("notice_too_large",
-                        f"The legal notice is longer than {DISCLAIMER_MAX_CHARS} characters.")
+                        f"The legal notice is longer than {max_chars} characters.")
     if result.errors:
         raise RuleError("notice_rejected",
                         "The legal notice has content the sanitizer refuses: " + ", ".join(result.errors))
-    if "%%" in result.html:
+    if forbid_exchange_tokens and "%%" in result.html:
         # Exchange replaces %%Token%% with sender attributes; the notice must stay as written.
         raise RuleError("notice_tokens", "The legal notice can't contain %% (Exchange sender tokens).")
     # Same marker HTML as signatures: outside the visible legal font, layered hide for Outlook.
@@ -317,9 +330,9 @@ def disclaimer_html(body_html: str, marker: str, font_stack: str) -> str:
         f'line-height:14px;color:#667085;">{result.html}</div>'
         f"{hidden_dedup_marker_html(marker)}"
     )
-    if len(html) > DISCLAIMER_MAX_CHARS:
+    if len(html) > max_chars:
         raise RuleError("notice_too_large",
-                        f"The legal notice is longer than {DISCLAIMER_MAX_CHARS} characters "
+                        f"The legal notice is longer than {max_chars} characters "
                         "once the marker and styling are added.")
     return html
 
