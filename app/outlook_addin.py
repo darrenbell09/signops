@@ -724,8 +724,8 @@ def manifest_xml(cfg: AddinConfig, provider: str) -> str:
             </Runtime>
           </Runtimes>
           <DesktopFormFactor>
-            <FunctionFile resid="SignOps.Runtime.Url"/>
             <SupportsSharedFolders>true</SupportsSharedFolders>
+            <FunctionFile resid="SignOps.Runtime.Url"/>
             <ExtensionPoint xsi:type="LaunchEvent">
               <LaunchEvents>
                 <LaunchEvent Type="OnNewMessageCompose" FunctionName="onNewMessageComposeHandler"/>

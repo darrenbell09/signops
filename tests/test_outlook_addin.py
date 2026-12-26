@@ -893,6 +893,12 @@ def test_manifest_content(addin):
     ]
     assert events == expected_event * 2  # desktop + mobile
     assert "<SupportsSharedFolders>true</SupportsSharedFolders>" in res.text
+    # mailappversionoverrides schema: SupportsSharedFolders must precede FunctionFile in DesktopFormFactor
+    # (office-addin-manifest validate fails if FunctionFile comes first).
+    desktop = next(h for h in root.iter("{%s}DesktopFormFactor" % ns["v"]))
+    desktop_kids = [c.tag.rsplit("}", 1)[-1] for c in list(desktop)]
+    assert "SupportsSharedFolders" in desktop_kids and "FunctionFile" in desktop_kids
+    assert desktop_kids.index("SupportsSharedFolders") < desktop_kids.index("FunctionFile")
     urls = {u.get("id"): u.get("DefaultValue") for u in root.iter("{%s}Url" % ns["bt"])}
     assert urls == {"SignOps.Runtime.Url": "https://testserver/addin/outlook/commands.html",
                     "SignOps.Script.Url": "https://testserver/addin/outlook/launchevent.js"}
