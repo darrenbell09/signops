@@ -828,7 +828,7 @@ function renderProviders(p) {
       ["directory", p.directory],
       ["assets", p.assets],
       ["deploy", p.deploy],
-    ].map(([key, value]) => el("span", `${key}: ${value}`, "badge", {
+    ].map(([key, value]) => el("span", `${key}: ${value}`, "provider-meta", {
       title: PROVIDER_TITLES[key] || "",
       "aria-label": `${key} adapter: ${value}. ${PROVIDER_TITLES[key] || ""}`,
     }))

@@ -352,8 +352,12 @@ def test_console_ux_critique_structure():
     assert "--accent: #0F766E" in css and "--bg: #F4F6F6" in css
     assert "--label: #334145" in css  # form labels/legends stay slate; teal is for interactive only
     assert "color: var(--label)" in css
-    assert "#E6F4F1" in css  # unlocked session badge in teal/slate family
     assert "#E6EBEB" in css  # neutral disabled primary buttons
+    assert 'id="providerBadges"' in html
+    assert '"provider-meta"' in app  # header providers stay unboxed (IDs unchanged)
+    assert "#providerBadges" in css and "provider-meta" in css  # quiet unboxed provider line
+    assert ".badge.session-pill::before" in css  # 7px status dot, not a bordered chip
+    assert "#E6F4F1" not in css  # no boxed unlocked session chip
     assert "#f3f0e8" not in css.lower() and "#f6e7dc" not in css.lower() and "#efebe1" not in css.lower()
     assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
     assert "#assignPinBtn" in css  # content-width pin button, not stretched grid cell
