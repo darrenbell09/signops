@@ -380,16 +380,16 @@ def patch_employee(
             if key == "active":  # B3: active is a resolver input; audit from -> to
                 services.audit(db, org.id, "employee_active_changed", f"email={emp.email} active={emp.active}->{value}")
             if key == "is_shared_mailbox":
+                # Flag/badge only; explicit delegates are managed via
+                # PUT /api/employees/{id}/shared-mailbox-delegates and are not cleared here.
                 services.audit(
                     db,
                     org.id,
                     "shared_mailbox_flag_changed",
-                    f"email={emp.email} is_shared_mailbox={emp.is_shared_mailbox}->{value}",
+                    f"email={emp.email} is_shared_mailbox={emp.is_shared_mailbox}->{value} "
+                    f"delegates_preserved=true",
                 )
         setattr(emp, key, value)
-    if "is_shared_mailbox" in changes and not emp.is_shared_mailbox:
-        # Turning shared off drops every delegate mapping (fail closed).
-        services.clear_shared_mailbox_delegates(db, org, emp)
     services.audit(db, org.id, "employee_update", f"{emp.email} fields={','.join(sorted(changes)) or 'none'}")
     db.commit()
     db.refresh(emp)

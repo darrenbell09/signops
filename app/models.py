@@ -128,8 +128,8 @@ class Employee(Base):
     )
     template_rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # TemplateRule.id
     template_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Outlook add-in: when true, licensed delegates listed in shared_mailbox_delegates may
-    # request this mailbox's signature via from_email. Personal mailboxes stay false (fail closed).
+    # Outlook add-in badge: true for Exchange SharedMailbox rows. Explicit delegates (Send As /
+    # Send on Behalf) live in shared_mailbox_delegates and may apply to shared or user mailboxes.
     is_shared_mailbox: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False
     )
@@ -138,11 +138,12 @@ class Employee(Base):
 
 
 class SharedMailboxDelegate(Base):
-    """IT-managed mapping: which licensed users may fetch a shared mailbox's Outlook signature.
+    """IT-managed mapping: which licensed users may fetch another mailbox's Outlook signature.
 
-    Fail-closed for the add-in: a caller may only obtain from_email's signature when that
-    employee is marked is_shared_mailbox and this row authorizes the caller (or the mailbox
-    is listed in OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES). Never used for personal mailboxes.
+    Fail-closed for the add-in: a caller may only obtain from_email's signature when this row
+    authorizes the caller (or the mailbox is listed in OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES).
+    Covers shared mailboxes and delegated user mailboxes (executive + EA). Shared mailboxes
+    themselves cannot be assigned as delegates.
     """
 
     __tablename__ = "shared_mailbox_delegates"

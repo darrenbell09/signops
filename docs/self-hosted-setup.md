@@ -12,7 +12,9 @@ write to the directory or read mail.
 Phase 2b adds **Gmail signature push** (section 3). It needs its own, separate grant: domain-wide
 delegation for exactly one scope, `gmail.settings.basic`. It never reads or sends mail. The
 Outlook add-in (Phase 2d, off by default) has its own setup: see
-[`phase2d-outlook-addin.md`](phase2d-outlook-addin.md), section 8.
+[`phase2d-outlook-addin.md`](phase2d-outlook-addin.md), section 8. Shared mailboxes and
+delegated user mailboxes (`Send As` / `Send on Behalf`) are covered there in section 3.6; an
+optional Exchange Online sync script is documented below in [section 8](#8-optional-sync-exchange-delegates-into-signops).
 
 Background and sources: [`phase2-permissions.md`](phase2-permissions.md) (permission map) and
 [`phase2-verification.md`](phase2-verification.md) (verification of its open items).
@@ -893,3 +895,41 @@ Sources (checked 2026-10-23):
   https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies
 - PowerShell quoting rules (U+2018–U+201B are single quotes too):
   https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_quoting_rules
+
+---
+
+## 8. Optional: sync Exchange delegates into SignOps
+
+When licensed users compose **From:** a shared mailbox or a delegated user mailbox (`Send As` /
+`Send on Behalf`, for example an executive and an EA), the Outlook add-in needs those addresses
+authorized in SignOps (fail closed). Full rules: [`phase2d-outlook-addin.md`](phase2d-outlook-addin.md)
+section 3.6.
+
+You can assign delegates in **People → Delegates**, via the admin API, or with the opt-in script
+`scripts/sync-m365-delegates.ps1`. The script:
+
+- Uses **interactive browser** `Connect-ExchangeOnline` on the admin’s machine (never device-code
+  auth). **Zero Exchange permissions are ever granted to the SignOps server.**
+- Reads `Get-EXOMailbox` (`SharedMailbox` and, by default, `UserMailbox`) plus
+  `Get-EXORecipientPermission` (Send As) and each mailbox’s `GrantSendOnBehalfTo`.
+- Diffs against SignOps (`GET /api/employees`, `GET …/shared-mailbox-delegates`) and applies only
+  changes (`PATCH` flag, `PUT` delegates). Idempotent.
+- Supports `-WhatIf` for a complete dry-run preview (`[CmdletBinding(SupportsShouldProcess)]`).
+- Respects SignOps invariants (no self-delegate, shared mailboxes cannot be delegates, skip
+  addresses missing from SignOps).
+
+```powershell
+# Preview (no SignOps writes):
+.\scripts\sync-m365-delegates.ps1 -SignOpsUrl https://signatures.example.com -WhatIf
+
+# Apply:
+.\scripts\sync-m365-delegates.ps1 -SignOpsUrl https://signatures.example.com
+
+# Shared mailboxes only; leave is_shared_mailbox untouched:
+.\scripts\sync-m365-delegates.ps1 -SignOpsUrl https://signatures.example.com `
+  -SharedMailboxesOnly -SkipSharedFlag
+```
+
+Admin token: `-AdminToken` (SecureString or string) or `$env:SIGNOPS_ADMIN_TOKEN`. The script
+never prints or logs the token. `SignOpsUrl` must be `https` unless the host is `localhost` /
+`127.0.0.1`.

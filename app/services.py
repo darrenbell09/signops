@@ -449,14 +449,16 @@ def caller_may_use_shared_mailbox(
     caller: models.Employee,
     target: models.Employee,
 ) -> bool:
-    """Fail-closed: True only when target is an authorized shared mailbox for this caller.
+    """Fail-closed: True only when target is an authorized mailbox for this caller.
 
     Authorization is either:
     - target.email is in OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES (any authenticated licensed
       caller in the same org), or
-    - target.is_shared_mailbox and a shared_mailbox_delegates row maps caller -> target.
+    - an explicit shared_mailbox_delegates row maps caller → target (same org, both active).
 
-    Personal mailboxes (not shared, not env-listed) always return False.
+    The target may be a shared mailbox (is_shared_mailbox) or a regular licensed user
+    mailbox with Send As / Send on Behalf delegates (for example an executive + EA).
+    Without an env allowlist entry or an explicit delegate row, return False.
     """
     if caller.organization_id != org.id or target.organization_id != org.id:
         return False
@@ -467,8 +469,6 @@ def caller_may_use_shared_mailbox(
     target_email = normalize_email(target.email)
     if target_email and target_email in env_allowed_shared_mailboxes():
         return True
-    if not target.is_shared_mailbox:
-        return False
     row = (
         db.query(models.SharedMailboxDelegate.id)
         .filter(
@@ -507,14 +507,18 @@ def replace_shared_mailbox_delegates(
     shared: models.Employee,
     delegate_ids: list[int],
 ) -> list[models.Employee]:
-    """Replace the delegate set for a shared mailbox. Raises ValueError on bad input."""
+    """Replace the delegate set for a mailbox. Raises ValueError on bad input.
+
+    Works for shared mailboxes and for regular licensed user mailboxes (Send As /
+    Send on Behalf). Shared mailboxes cannot be assigned as delegates.
+    """
     if shared.organization_id != org.id:
-        raise ValueError("shared mailbox not found")
-    if not shared.is_shared_mailbox:
-        raise ValueError("mark this person as a shared mailbox before assigning delegates")
+        raise ValueError("mailbox not found")
+    if not shared.active:
+        raise ValueError("mailbox is inactive")
     unique_ids = sorted({int(i) for i in delegate_ids})
     if any(i == shared.id for i in unique_ids):
-        raise ValueError("a shared mailbox cannot be its own delegate")
+        raise ValueError("a mailbox cannot be its own delegate")
     delegates: list[models.Employee] = []
     if unique_ids:
         found = (
@@ -531,7 +535,7 @@ def replace_shared_mailbox_delegates(
         if missing:
             raise ValueError("one or more delegates were not found or are inactive")
         if any(e.is_shared_mailbox for e in found):
-            raise ValueError("a shared mailbox cannot be a delegate of another shared mailbox")
+            raise ValueError("a shared mailbox cannot be assigned as a delegate")
         delegates = [by_id[i] for i in unique_ids]
     (
         db.query(models.SharedMailboxDelegate)
@@ -553,7 +557,8 @@ def replace_shared_mailbox_delegates(
         db,
         org.id,
         "shared_mailbox_delegates_set",
-        f"shared={shared.email} delegates={len(delegates)}",
+        f"mailbox={shared.email} is_shared_mailbox={bool(shared.is_shared_mailbox)} "
+        f"delegates={len(delegates)}",
     )
     return delegates
 

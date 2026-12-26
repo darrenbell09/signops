@@ -325,20 +325,24 @@ def test_from_email_preferred_username_alias_is_own(addin):
     assert "ada.lovelace@contoso.example" in body["addresses"]
 
 
-def _mark_shared(emp_id, delegates=()):
+def _set_delegates(emp_id, delegates=(), *, shared=False):
+    """Assign explicit delegates; optionally set the shared-mailbox badge."""
     from app import models, services
 
     db = session()
     try:
         org = services.get_or_bootstrap_org(db)
         emp = db.get(models.Employee, emp_id)
-        emp.is_shared_mailbox = True
+        emp.is_shared_mailbox = bool(shared)
         db.flush()
-        if delegates:
-            services.replace_shared_mailbox_delegates(db, org, emp, list(delegates))
+        services.replace_shared_mailbox_delegates(db, org, emp, list(delegates))
         db.commit()
     finally:
         db.close()
+
+
+def _mark_shared(emp_id, delegates=()):
+    _set_delegates(emp_id, delegates=delegates, shared=True)
 
 
 def test_authorized_shared_mailbox_via_delegate_mapping(addin):
@@ -356,6 +360,65 @@ def test_authorized_shared_mailbox_via_delegate_mapping(addin):
     assert body["email"] == "support@contoso.example"
     assert body["addresses"] == ["support@contoso.example"]
     assert "Support" in body["html"] and "Ada" not in body["html"]
+
+
+def test_user_mailbox_explicit_delegate_allows_ea_not_bob(addin):
+    """Regular licensed user (executive) with an EA delegate: EA gets 200, unrelated caller 403."""
+    ea = add_employee()  # ada = EA (token oid)
+    ceo = add_employee(
+        email="ceo@contoso.example",
+        ext="cccccccc-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Casey",
+        job_title="CEO",
+    )
+    bob = add_employee(
+        email="bob@contoso.example",
+        ext="dddddddd-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Bob",
+    )
+    _set_delegates(ceo, delegates=[ea], shared=False)
+    ok = addin.get(SIG + "?from_email=ceo@contoso.example", headers=bearer(make_jwt(claims())))
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["email"] == "ceo@contoso.example"
+    assert "Casey" in ok.json()["html"]
+    bob_tok = make_jwt(claims(oid="dddddddd-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+                               preferred_username="bob@contoso.example"))
+    bad = addin.get(SIG + "?from_email=ceo@contoso.example", headers=bearer(bob_tok))
+    assert bad.status_code == 403 and bad.json() == {"error": "shared_mailbox_forbidden"}
+    assert "Casey" not in bad.text
+    assert bob  # roster present; authorization is delegate-only
+
+
+def test_executive_with_ea_can_also_be_board_shared_delegate(addin):
+    """CEO has an EA, and CEO is also a delegate on board@ shared mailbox."""
+    ea = add_employee()  # token user
+    ceo = add_employee(
+        email="ceo@contoso.example",
+        ext="cccccccc-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Casey",
+        job_title="CEO",
+    )
+    board = add_employee(
+        email="board@contoso.example",
+        ext="bbbbbbbb-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Board",
+        job_title="Board mailbox",
+    )
+    _set_delegates(ceo, delegates=[ea], shared=False)
+    _set_delegates(board, delegates=[ceo], shared=True)
+    # EA may use CEO's signature.
+    ea_ceo = addin.get(SIG + "?from_email=ceo@contoso.example", headers=bearer(make_jwt(claims())))
+    assert ea_ceo.status_code == 200 and ea_ceo.json()["email"] == "ceo@contoso.example"
+    # CEO may use board@ (shared) signature.
+    ceo_tok = make_jwt(claims(oid="cccccccc-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+                              preferred_username="ceo@contoso.example"))
+    ceo_board = addin.get(SIG + "?from_email=board@contoso.example", headers=bearer(ceo_tok))
+    assert ceo_board.status_code == 200, ceo_board.text
+    assert ceo_board.json()["email"] == "board@contoso.example"
+    assert "Board" in ceo_board.json()["html"]
+    # EA is not a board delegate → 403.
+    ea_board = addin.get(SIG + "?from_email=board@contoso.example", headers=bearer(make_jwt(claims())))
+    assert ea_board.status_code == 403 and ea_board.json() == {"error": "shared_mailbox_forbidden"}
 
 
 def test_shared_mailbox_without_delegate_is_forbidden(addin):
@@ -449,20 +512,7 @@ def test_admin_shared_mailbox_delegates_api(addin):
         ext="aaaaaaaa-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
         first_name="Support",
     )
-    # Not shared yet: PUT refused.
-    bad = addin.put(
-        f"/api/employees/{shared}/shared-mailbox-delegates",
-        headers=AUTH,
-        json={"delegate_ids": [caller]},
-    )
-    assert bad.status_code == 400
-    # Mark shared, then assign delegates.
-    patched = addin.patch(
-        f"/api/employees/{shared}",
-        headers=AUTH,
-        json={"is_shared_mailbox": True},
-    )
-    assert patched.status_code == 200 and patched.json()["is_shared_mailbox"] is True
+    # Delegates may be assigned without the shared-mailbox badge (user-mailbox / Send As case).
     put = addin.put(
         f"/api/employees/{shared}/shared-mailbox-delegates",
         headers=AUTH,
@@ -470,13 +520,73 @@ def test_admin_shared_mailbox_delegates_api(addin):
     )
     assert put.status_code == 200, put.text
     assert [d["employee_id"] for d in put.json()["delegates"]] == [caller]
+    assert put.json()["is_shared_mailbox"] is False
+    # Badge can be toggled independently; delegates are preserved.
+    patched = addin.patch(
+        f"/api/employees/{shared}",
+        headers=AUTH,
+        json={"is_shared_mailbox": True},
+    )
+    assert patched.status_code == 200 and patched.json()["is_shared_mailbox"] is True
     got = addin.get(f"/api/employees/{shared}/shared-mailbox-delegates", headers=AUTH)
     assert got.status_code == 200 and got.json()["delegates"][0]["email"] == "ada.lovelace@contoso.example"
-    # Clearing the shared flag drops delegates and blocks the add-in again.
     addin.patch(f"/api/employees/{shared}", headers=AUTH, json={"is_shared_mailbox": False})
-    assert addin.get(f"/api/employees/{shared}/shared-mailbox-delegates", headers=AUTH).json()["delegates"] == []
+    after = addin.get(f"/api/employees/{shared}/shared-mailbox-delegates", headers=AUTH).json()
+    assert [d["employee_id"] for d in after["delegates"]] == [caller]
+    assert after["is_shared_mailbox"] is False
+    # Explicit delegate still authorizes the add-in after the badge is cleared.
     res = addin.get(SIG + "?from_email=support@contoso.example", headers=bearer(make_jwt(claims())))
-    assert res.status_code == 403
+    assert res.status_code == 200 and res.json()["email"] == "support@contoso.example"
+    # Clearing delegates (empty PUT) fails closed again.
+    cleared = addin.put(
+        f"/api/employees/{shared}/shared-mailbox-delegates",
+        headers=AUTH,
+        json={"delegate_ids": []},
+    )
+    assert cleared.status_code == 200 and cleared.json()["delegates"] == []
+    denied = addin.get(SIG + "?from_email=support@contoso.example", headers=bearer(make_jwt(claims())))
+    assert denied.status_code == 403
+
+
+def test_delegate_invariants_reject_self_shared_and_inactive(addin):
+    caller = add_employee()
+    shared = add_employee(
+        email="support@contoso.example",
+        ext="aaaaaaaa-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Support",
+    )
+    other_shared = add_employee(
+        email="info@contoso.example",
+        ext="eeeeeeee-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Info",
+    )
+    inactive = add_employee(
+        email="gone@contoso.example",
+        ext="ffffffff-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        first_name="Gone",
+        active=False,
+    )
+    addin.patch(f"/api/employees/{shared}", headers=AUTH, json={"is_shared_mailbox": True})
+    addin.patch(f"/api/employees/{other_shared}", headers=AUTH, json={"is_shared_mailbox": True})
+    self_put = addin.put(
+        f"/api/employees/{shared}/shared-mailbox-delegates",
+        headers=AUTH,
+        json={"delegate_ids": [shared]},
+    )
+    assert self_put.status_code == 400 and "own delegate" in self_put.json()["detail"].lower()
+    shared_as_delegate = addin.put(
+        f"/api/employees/{caller}/shared-mailbox-delegates",
+        headers=AUTH,
+        json={"delegate_ids": [shared]},
+    )
+    assert shared_as_delegate.status_code == 400
+    assert "shared mailbox cannot be assigned as a delegate" in shared_as_delegate.json()["detail"].lower()
+    inactive_put = addin.put(
+        f"/api/employees/{shared}/shared-mailbox-delegates",
+        headers=AUTH,
+        json={"delegate_ids": [inactive]},
+    )
+    assert inactive_put.status_code == 400 and "inactive" in inactive_put.json()["detail"].lower()
 
 
 @pytest.mark.parametrize("override,reason", [

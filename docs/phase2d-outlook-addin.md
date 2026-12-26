@@ -152,7 +152,7 @@ served (404 `render_failed`); the user keeps their own Outlook signature.
 
 ### 3.6 Shared and delegated mailboxes (fail closed)
 
-IT can let licensed users who compose **From:** a shared mailbox (for example `support@company.com`) get that mailbox's SignOps signature. Personal mailboxes stay locked: an authenticated user can never pass a colleague's email and read their signature.
+IT can let licensed users who compose **From:** a shared mailbox (for example `support@company.com`) **or** a delegated user mailbox (for example an executive with an EA’s `Send As` / `Send on Behalf`) get that mailbox’s SignOps signature. Without an explicit authorization, personal mailboxes stay locked: an authenticated user can never pass a colleague’s email and read their signature.
 
 **Authorization (server, every request):**
 
@@ -161,19 +161,22 @@ IT can let licensed users who compose **From:** a shared mailbox (for example `s
    - Omitted, or equal to the caller's own SignOps email / `preferred_username` → return the caller's signature (identical to pre-1.0.2.0 behaviour).
    - Different from the caller → **only** return that address's signature when all of the following hold:
      - There is exactly one **active** employee in the **same organization** with that email.
-     - That employee is authorized as a shared mailbox for this caller by **either**:
-       - **People UI / admin API:** `is_shared_mailbox = true` **and** a `shared_mailbox_delegates` row maps this caller → that mailbox, or
-       - **Env allowlist:** `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` contains that email (comma-separated). Any authenticated licensed caller in the same org may then request it. Prefer the People UI when you need per-delegate control. **Never** list personal mailboxes here.
+     - That employee is authorized for this caller by **either**:
+       - **People UI / admin API:** a `shared_mailbox_delegates` row maps this caller → that mailbox (the target may be a shared mailbox *or* a regular licensed user mailbox; `is_shared_mailbox` is only the People badge and is **not** required for the row to authorize), or
+       - **Env allowlist:** `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` contains that email (comma-separated). Any authenticated licensed caller in the same org may then request it. Prefer the People UI when you need per-delegate control. **Never** list personal mailboxes here unless you intend every licensed caller to fetch them.
      - Otherwise **403** `shared_mailbox_forbidden` (same response whether the address is unknown, inactive, another org, or a personal colleague — fail closed, no enumeration).
 
-The add-in app registration still has **no** Microsoft Graph permission (`Mail.Read`, `MailboxSettings.*`, etc.). Exchange already decides who can *send* as the shared mailbox; SignOps only decides whose *signature HTML* a token may fetch.
+Invariants for delegate rows: a mailbox cannot be its own delegate; inactive / missing / cross-org IDs are rejected; an `is_shared_mailbox` row cannot be assigned *as* a delegate (shared mailboxes do not sign in), but a user mailbox that *has* delegates may still be a delegate of a shared mailbox (for example CEO → `board@`).
+
+The add-in app registration still has **no** Microsoft Graph permission (`Mail.Read`, `MailboxSettings.*`, etc.). Exchange already decides who can *send* as the mailbox; SignOps only decides whose *signature HTML* a token may fetch. The SignOps server is never granted Exchange permissions.
 
 **IT setup:**
 
-1. Create (or sync) an employee row for the shared mailbox address and assign it a template like any licensed user.
-2. On **People**, open **Shared mailbox** for that row: turn on "Treat this address as a shared mailbox", pick the licensed users who may insert it, Save. (Or `PATCH /api/employees/{id}` with `is_shared_mailbox: true`, then `PUT /api/employees/{id}/shared-mailbox-delegates` with `delegate_ids`.)
+1. Create (or sync) an employee row for the shared or delegated mailbox address and assign it a template like any licensed user.
+2. On **People**, open **Delegates** for that row: optionally turn on "Treat this address as a shared mailbox" (badge only), pick the licensed users who may insert it, Save. Clearing the badge does **not** remove delegates — manage them explicitly in the same drawer (or `PUT /api/employees/{id}/shared-mailbox-delegates`). `PATCH /api/employees/{id}` with `is_shared_mailbox` only updates the flag.
 3. Optionally set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` for a small allowlist without per-delegate rows.
-4. Redeploy manifest **1.0.2.0** (section 8, step 6) so clients register `OnMessageFromChanged` and `SupportsSharedFolders`.
+4. Optionally sync Exchange Online `Send As` / `Send on Behalf` into SignOps with `scripts/sync-m365-delegates.ps1` (preview with `-WhatIf`; interactive browser sign-in to Exchange; zero Exchange permissions on the SignOps server). See [self-hosted-setup.md](self-hosted-setup.md) (Outlook add-in / delegates).
+5. Redeploy manifest **1.0.2.0** (section 8, step 6) so clients register `OnMessageFromChanged` and `SupportsSharedFolders`.
 
 ### 3.5 CORS and CSP
 
@@ -243,7 +246,7 @@ every add-in URL is 404 and `/api/health` reports `outlook_addin: "off"` or `"mi
 4. **Deploy:** Microsoft 365 admin center → Settings → Integrated apps → Upload custom apps → App type *Office Add-in* → upload the file → assign to a pilot group → accept the permissions (*read/write item*). It can take a while (hours, not minutes) before clients pick it up.
 5. **Check:** a pilot user opens a new message; the SignOps signature appears. If not, see section 10.
 6. **After a SignOps update that changes the manifest** (its `<Version>` goes up, e.g. 1.0.1.0 → 1.0.2.0 for shared-mailbox From switching): download it again (step 3), then Integrated apps → the add-in → Update with the new file, and accept it again. Until then users are blocked from the add-in.
-7. **Shared mailboxes (optional):** on People, mark the shared address and assign delegates (section 3.6), or set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES`.
+7. **Shared / delegated mailboxes (optional):** on People, open **Delegates**, assign licensed users (and optionally the shared-mailbox badge), or set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES`, or run `scripts/sync-m365-delegates.ps1 -WhatIf` then apply (section 3.6).
 
 Users install nothing.
 
@@ -304,8 +307,11 @@ call, as in Microsoft's event-based samples, with `associate` kept at top level.
 
 ### 11.2 Shared and delegated mailboxes
 
-Shipped in manifest **1.0.2.0** (section 3.6): IT marks shared mailboxes and delegates in the
-console (or `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES`); the add-in passes `from_email` on compose and
-on `OnMessageFromChanged`; the server fails closed for personal mailboxes. Live verification in a
-real tenant (compose From a shared mailbox, switch From, unauthorized colleague spoof) is still
-needed on the clients in section 2.
+Shipped in manifest **1.0.2.0** (section 3.6), extended in **v0.2.1** for delegated user
+mailboxes (`Send As` / `Send on Behalf`) alongside shared mailboxes: IT assigns delegates in the
+People **Delegates** drawer (badge optional), via the admin API, via
+`OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES`, or via `scripts/sync-m365-delegates.ps1` (`-WhatIf`
+preview; no Exchange permissions on the SignOps server). The add-in passes `from_email` on
+compose and on `OnMessageFromChanged`; the server fails closed without an explicit authorization.
+Live verification in a real tenant (compose From a shared or delegated mailbox, switch From,
+unauthorized colleague spoof) is still needed on the clients in section 2.
