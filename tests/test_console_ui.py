@@ -416,6 +416,40 @@ def test_server_rule_form_sends_every_field_from_its_own_input():
         assert f'name="{name}"' in form, name
 
 
+def test_server_rule_google_panel_and_rollout_card_wired():
+    """Phase 3b: Google Workspace tab beside M365, copy/download controls, rollout card."""
+    directory = (STATIC / "directory.html").read_text()
+    assert 'id="serverRuleTabGoogle"' in directory
+    assert 'id="serverRuleGoogle"' in directory
+    assert 'id="serverRuleGoogleForm"' in directory
+    form = directory.split('<form id="serverRuleGoogleForm"', 1)[1].split("</form>", 1)[0]
+    assert 'name="pilot_ou"' in form
+    assert re.search(r'<input type="checkbox" name="legacy_marker_exception"', form)
+    for btn in ("serverRuleGoogleCopyHtml", "serverRuleGoogleCopyPlain",
+                "serverRuleGoogleCopyMarker", "serverRuleGoogleBundle"):
+        assert f'id="{btn}"' in directory
+    assert "licensed users" in directory.lower() or "licensed user" in form.lower() or "Pilot" in form
+    assert "seat" not in directory.lower()
+
+    js = (STATIC / "directory.js").read_text()
+    assert "/api/server-rule/google" in js
+    assert "/api/server-rule/google/bundle" in js
+    assert "googleQuery" in js
+    assert "refreshServerRuleGoogle" in js
+    assert "params.set(\"pilot_ou\"" in js or 'params.set("pilot_ou"' in js
+    assert "params.set(\"legacy_marker_exception\"" in js or 'params.set("legacy_marker_exception"' in js
+
+    index = (STATIC / "index.html").read_text()
+    assert 'id="rolloutServerRuleGoogle"' in index
+    assert 'id="rolloutServerRuleGoogleStatus"' in index
+    assert 'href="/directory#serverRuleGoogle"' in index
+    assert "seat" not in index.lower()
+
+    app = (STATIC / "app.js").read_text()
+    assert "/api/server-rule/google" in app
+    assert "rolloutServerRuleGoogleStatus" in app
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 @pytest.mark.parametrize("clear,legacy", [(True, False), (False, True)])
 def test_server_rule_form_body_in_node(clear, legacy):

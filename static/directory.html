@@ -132,35 +132,79 @@
       </section>
 
       <section class="panel active" id="serverRule" hidden>
-        <h1>Server-side legal notice (Microsoft 365)</h1>
-        <p class="lede">Generates PowerShell scripts that add your active legal notice to outgoing mail with one Exchange Online mail flow rule, for mail sent from phones, CRMs or anywhere the signature is missing. SignOps never connects to Exchange: IT reviews and runs the scripts. Messages that already carry the notice (from the signature or the quoted thread) are skipped by a hidden per-org marker. See the runbook in docs/self-hosted-setup.md.</p>
-        <div id="serverRuleStatus" class="card-list"></div>
-        <div class="inline-form">
-          <button type="button" class="btn" id="serverRuleMarker">Generate marker</button>
-          <span class="meta" id="serverRuleMarkerNote"></span>
+        <h1>Server-side legal notice</h1>
+        <p class="lede">Enforce the active legal notice at the mail server for phones, CRMs, and other clients that skip the signature. SignOps generates scripts or a Google Admin runbook; IT reviews and applies them. No new Microsoft or Google permissions are granted to SignOps. Messages that already carry the notice are skipped by a shared per-org marker.</p>
+
+        <div class="inline-form server-rule-platform-tabs" role="tablist" aria-label="Mail stack">
+          <button type="button" class="btn primary" id="serverRuleTabM365" role="tab" aria-selected="true" data-platform="m365">Microsoft 365</button>
+          <button type="button" class="btn" id="serverRuleTabGoogle" role="tab" aria-selected="false" data-platform="google">Google Workspace</button>
         </div>
 
-        <h2>Notice as the rule will append it</h2>
-        <p class="meta" id="serverRulePreviewNote"></p>
-        <div id="serverRulePreview"></div>
+        <div id="serverRuleM365" data-platform-panel="m365">
+          <p class="meta">Exchange Online mail flow rule scripts. SignOps never connects to Exchange.</p>
+          <div id="serverRuleStatus" class="card-list"></div>
+          <div class="inline-form">
+            <button type="button" class="btn" id="serverRuleMarker">Generate marker</button>
+            <span class="meta" id="serverRuleMarkerNote"></span>
+          </div>
 
-        <h2>Generate scripts</h2>
-        <form id="serverRuleForm" class="inline-form" autocomplete="off">
-          <label>Group (pilot of 10-20 licensed users, or all staff)
-            <input type="text" name="group" maxlength="256" required spellcheck="false" />
-          </label>
-          <label>Priority (0 is first; review existing rules first)
-            <input type="number" name="priority" min="0" max="999" value="0" required />
-          </label>
-          <label>Expiry in UTC, not your local time (optional)
-            <input type="datetime-local" name="expiry" />
-          </label>
-          <label><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
-          <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
-            carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
-          <button type="submit" class="btn primary">Generate scripts</button>
-        </form>
-        <ul id="serverRuleFiles" class="card-list"></ul>
+          <h2>Notice as the rule will append it</h2>
+          <p class="meta" id="serverRulePreviewNote"></p>
+          <div id="serverRulePreview"></div>
+
+          <h2>Generate scripts</h2>
+          <form id="serverRuleForm" class="inline-form" autocomplete="off">
+            <label>Group (pilot of 10-20 licensed users, or all staff)
+              <input type="text" name="group" maxlength="256" required spellcheck="false" />
+            </label>
+            <label>Priority (0 is first; review existing rules first)
+              <input type="number" name="priority" min="0" max="999" value="0" required />
+            </label>
+            <label>Expiry in UTC, not your local time (optional)
+              <input type="datetime-local" name="expiry" />
+            </label>
+            <label><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
+            <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+              carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
+            <button type="submit" class="btn primary">Generate scripts</button>
+          </form>
+          <ul id="serverRuleFiles" class="card-list"></ul>
+        </div>
+
+        <div id="serverRuleGoogle" data-platform-panel="google" hidden>
+          <p class="meta">Google Admin Content compliance + Append footer runbook. SignOps never connects to Google Admin and needs zero extra Google Workspace permissions.</p>
+          <div id="serverRuleGoogleStatus" class="card-list"></div>
+          <div class="inline-form">
+            <button type="button" class="btn" id="serverRuleGoogleMarker">Generate marker</button>
+            <span class="meta" id="serverRuleGoogleMarkerNote"></span>
+          </div>
+
+          <h2>Append footer preview</h2>
+          <p class="meta" id="serverRuleGooglePreviewNote"></p>
+          <div id="serverRuleGooglePreview"></div>
+          <h3 class="meta">Plain-text fallback</h3>
+          <div class="code-block" id="serverRuleGooglePlainWrap" hidden>
+            <pre id="serverRuleGooglePlain"></pre>
+          </div>
+          <div class="inline-form">
+            <button type="button" class="btn" id="serverRuleGoogleCopyHtml" disabled>Copy HTML</button>
+            <button type="button" class="btn" id="serverRuleGoogleCopyPlain" disabled>Copy plain text</button>
+            <button type="button" class="btn" id="serverRuleGoogleCopyMarker" disabled>Copy dedup marker</button>
+          </div>
+
+          <h2>Content compliance / Append footer setup</h2>
+          <form id="serverRuleGoogleForm" class="inline-form" autocomplete="off">
+            <label>Pilot OU path (optional; start with 10–20 licensed users)
+              <input type="text" name="pilot_ou" maxlength="256" spellcheck="false"
+                     placeholder="/Pilot or leave blank for org root" />
+            </label>
+            <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+              carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
+            <button type="submit" class="btn primary">Refresh Google preview</button>
+            <button type="button" class="btn" id="serverRuleGoogleBundle">Download Markdown runbook</button>
+          </form>
+          <div id="serverRuleGoogleConfig" class="card-list"></div>
+        </div>
       </section>
     </main>
   </div>

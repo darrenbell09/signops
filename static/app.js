@@ -692,6 +692,9 @@ async function renderRolloutConnectors() {
   const ruleStatus = $("#rolloutServerRuleStatus");
   const ruleHint = $("#rolloutServerRuleHint");
   const ruleLink = $("#rolloutServerRuleLink");
+  const googleStatus = $("#rolloutServerRuleGoogleStatus");
+  const googleHint = $("#rolloutServerRuleGoogleHint");
+  const googleLink = $("#rolloutServerRuleGoogleLink");
   try {
     const rule = await api("/api/server-rule/status");
     const markerOk = rule.marker?.state === "set";
@@ -705,19 +708,45 @@ async function renderRolloutConnectors() {
       ruleHint.textContent = `Active notice “${notice.title}” v${notice.version} · marker set. Generate or update scripts on Directory sync.`;
     }
     ruleLink.hidden = false;
+
+    try {
+      const google = await api("/api/server-rule/google");
+      setStatusBadge(googleStatus, "Available", "ok");
+      if (!google.notice) {
+        googleHint.textContent = "No active legal notice yet. Publish one, then download the Google runbook.";
+      } else if (google.marker?.state !== "set") {
+        googleHint.textContent = `Active notice “${google.notice.title}” v${google.notice.version}. Generate the org marker before the runbook.`;
+      } else {
+        googleHint.textContent = `Active notice “${google.notice.title}” v${google.notice.version} · marker set. Open Directory sync for the Append footer runbook.`;
+      }
+      googleLink.hidden = false;
+    } catch (gerr) {
+      setStatusBadge(googleStatus, "Unavailable", "err");
+      googleHint.textContent = `Couldn't load Google Workspace notice status: ${gerr.message}`;
+      googleLink.hidden = false;
+    }
   } catch (err) {
     if (err.status === 404) {
       setStatusBadge(ruleStatus, "Disabled", "");
       ruleHint.textContent = "SERVER_RULE_ENABLED is off on this install. Turn it on to generate Exchange Online scripts.";
       ruleLink.hidden = true;
+      setStatusBadge(googleStatus, "Disabled", "");
+      googleHint.textContent = "SERVER_RULE_ENABLED is off on this install. Turn it on for Google Workspace Content compliance / Append footer.";
+      googleLink.hidden = true;
     } else if (err.status === 401 || err.status === 403) {
       setStatusBadge(ruleStatus, "Unavailable", "err");
       ruleHint.textContent = "Admin access required to check the server-side legal notice.";
       ruleLink.hidden = false;
+      setStatusBadge(googleStatus, "Unavailable", "err");
+      googleHint.textContent = "Admin access required to check the Google Workspace legal notice.";
+      googleLink.hidden = false;
     } else {
       setStatusBadge(ruleStatus, "Unavailable", "err");
       ruleHint.textContent = `Couldn't load server-side notice status: ${err.message}`;
       ruleLink.hidden = false;
+      setStatusBadge(googleStatus, "Unavailable", "err");
+      googleHint.textContent = "Microsoft 365 status failed; Google Workspace status not checked.";
+      googleLink.hidden = false;
     }
   }
 }

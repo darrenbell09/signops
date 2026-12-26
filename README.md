@@ -24,7 +24,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Group / OU **assignment rules** that decide which template each person gets
 - Local image upload with email-safe public URLs (asset port)
 - HTML + plain-text render (table-based, email-safe)
-- Delivery: bulk HTML export, Gmail signature push (preview + confirm), the Outlook add-in (inserts each person's signature on compose, including IT-authorized shared and delegated user mailboxes), and a generated Exchange Online mail flow rule that adds the legal notice server-side
+- Delivery: bulk HTML export, Gmail signature push (preview + confirm), the Outlook add-in (inserts each person's signature on compose, including IT-authorized shared and delegated user mailboxes), a generated Exchange Online mail flow rule that adds the legal notice server-side, and a Google Workspace Content compliance / Append footer runbook (same dedup marker; zero extra Google permissions on SignOps)
 - Optional `scripts/sync-m365-delegates.ps1` to preview (`-WhatIf`) and sync Exchange Online `Send As` / `Send on Behalf` into SignOps — interactive admin sign-in; zero Exchange permissions on the SignOps server
 - IT sign-in for the console with Microsoft Entra ID or Google (optional; the admin token works otherwise)
 - Audit log of admin actions
