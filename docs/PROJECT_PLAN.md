@@ -3,7 +3,7 @@
 IT-controlled, vendor-agnostic email signatures for organizations of any size.
 Employees do not design signatures. IT owns brand, layout, legal notices, assets, and rollout.
 
-- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — public **v0.3.0** (Apache 2.0 + CLA)
+- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — public **v0.3.1** (Apache 2.0 + CLA)
 - CLA Assistant: active on pull requests
 - Branch protection and security scanning: enabled
 - Local app: http://127.0.0.1:8742
@@ -37,15 +37,15 @@ Employees do not design signatures. IT owns brand, layout, legal notices, assets
 
 - End-user signature designer
 - Tracking pixels / campaign A/B (unless Legal asks later)
-- Competing with Exclaimer on day one for enterprise transport rules
+- Competing with full-relay enterprise signature vendors on day one for complex transport rules
 
 ## Competitive framing
 
 | Lane | Incumbents | SignOps angle |
 |---|---|---|
-| Solo design | WiseStamp | Not primary |
-| SMB marketing | Newoldstamp | Defer campaigns |
-| Enterprise IT | Exclaimer | North star for control; start lighter |
+| Solo design | Consumer signature generators | Not primary |
+| SMB marketing | Marketing signature banner tools | Defer campaigns |
+| Enterprise IT | Hosted enterprise signature platforms | North star for control; start lighter |
 
 ## Architecture (vendor-agnostic)
 
