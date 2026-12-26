@@ -137,6 +137,10 @@ Use [`static/sample-employees.csv`](static/sample-employees.csv). Required colum
 - Asset providers must expose recipient-reachable URLs (auth-only SharePoint deep links are not enough for Outlook)
 - Least privilege throughout: directory sync is read-only, the Gmail push uses one settings scope, the Outlook add-in holds no Microsoft Graph permission, and SignOps never connects to Exchange
 
+## Pro & MSP Waitlist
+
+The single-organization self-hosted core is free forever under Apache 2.0. If you are interested in upcoming commercial features — **MSP multi-tenant management**, **scheduled campaign banners**, **advanced governance** (domain allowlists, two-person approval, real-time change alerts, SAML SSO), or a **managed hosted option** — [join the Pro / MSP waitlist](https://github.com/darrenbell09/signops/issues/new?template=pro_msp_waitlist.yml) so we know what to prioritize first.
+
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Licensed under [Apache 2.0](LICENSE).
