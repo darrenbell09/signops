@@ -35,7 +35,8 @@ function loadSource() {
 
 // Runs one event. `from` is the compose From address (null = unreadable).
 // `eventName` defaults to onNewMessageComposeHandler.
-function runEvent({ from, addresses, html, eventName, status, fetchImpl }) {
+// Optional `conversationId` / `subject` drive compose_type detection (reply/forward vs new).
+function runEvent({ from, addresses, html, eventName, status, fetchImpl, conversationId, subject }) {
   const logs = [];
   const fetches = [];
   const setCalls = [];
@@ -45,6 +46,7 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl }) {
   const done = new Promise((r) => (resolveDone = r));
 
   const item = {
+    conversationId: conversationId === undefined ? null : conversationId,
     from: {
       getAsync(cb) {
         if (from === null) cb({ status: "failed", value: null });
@@ -58,6 +60,19 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl }) {
       },
     },
   };
+  if (subject !== undefined) {
+    if (typeof subject === "string") {
+      item.subject = subject;
+    } else if (subject && typeof subject === "object") {
+      item.subject = {
+        getAsync(cb) {
+          if (subject.hang) return; // never settles → detectComposeType times out → "new"
+          if (subject.fail) cb({ status: "failed", value: null });
+          else cb({ status: "succeeded", value: subject.value || "" });
+        },
+      };
+    }
+  }
   const Office = {
     AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
     CoercionType: { Html: "html" },
@@ -128,7 +143,8 @@ test("a From address that isn't one of the returned addresses throws from_not_us
   assert.equal(r.fetches.length, 1);
   assert.equal(
     r.fetches[0].url,
-    CONFIG.apiBase + "/api/addin/outlook/signature?from_email=" + encodeURIComponent("shared@contoso.example")
+    CONFIG.apiBase + "/api/addin/outlook/signature?from_email=" +
+      encodeURIComponent("shared@contoso.example") + "&compose_type=new"
   );
   assert.ok(!r.logs.join(" ").includes("shared@"), "logs carry reason codes only, never addresses");
 });
@@ -144,8 +160,67 @@ test("passes from_email and inserts an authorized shared mailbox signature", asy
   assert.equal(r.setCalls[0].html, SHARED_HTML);
   assert.equal(
     r.fetches[0].url,
-    CONFIG.apiBase + "/api/addin/outlook/signature?from_email=" + encodeURIComponent("support@contoso.example")
+    CONFIG.apiBase + "/api/addin/outlook/signature?from_email=" +
+      encodeURIComponent("support@contoso.example") + "&compose_type=new"
   );
+});
+
+test("new mail (no conversationId / subject) sends compose_type=new", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    conversationId: "",
+    subject: "",
+  });
+  assert.deepEqual(r.logs, ["SignOps add-in: inserted"]);
+  assert.match(r.fetches[0].url, /compose_type=new/);
+});
+
+test("conversationId alone sends compose_type=reply", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    conversationId: "AAQkAGI=",
+  });
+  assert.deepEqual(r.logs, ["SignOps add-in: inserted"]);
+  assert.match(r.fetches[0].url, /compose_type=reply/);
+});
+
+test("Re: subject without conversationId sends compose_type=reply", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    conversationId: null,
+    subject: "Re: Quarterly update",
+  });
+  assert.match(r.fetches[0].url, /compose_type=reply/);
+});
+
+test("Fw:/Fwd: subject sends compose_type=forward", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    conversationId: "thread-1",
+    subject: { value: "Fwd: Contract" },
+  });
+  assert.match(r.fetches[0].url, /compose_type=forward/);
+  const r2 = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    subject: "Fw: Budget",
+  });
+  assert.match(r2.fetches[0].url, /compose_type=forward/);
+});
+
+test("subject detection timeout falls back to compose_type=new", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    conversationId: null,
+    subject: { hang: true },
+  });
+  assert.deepEqual(r.logs, ["SignOps add-in: inserted"]);
+  assert.match(r.fetches[0].url, /compose_type=new/);
 });
 
 test("OnMessageFromChanged inserts when From switches to an authorized address", async () => {
@@ -194,7 +269,8 @@ test("the From comparison is case-insensitive and accepts any listed alias", asy
   assert.equal(r.setCalls[0].html, SIGNATURE_HTML);
   assert.equal(r.setCalls[0].options.coercionType, "html");
   assert.equal(r.completed, 1);
-  assert.match(r.fetches[0].url, /from_email=ada\.lovelace%40contoso\.example$/i);
+  assert.match(r.fetches[0].url, /from_email=ada\.lovelace%40contoso\.example/i);
+  assert.match(r.fetches[0].url, /compose_type=new/);
 });
 
 test("an unreadable From fails closed with from_unavailable", async () => {
@@ -256,7 +332,12 @@ test("from.getAsync is used before the signature fetch", async () => {
   handlers.onNewMessageComposeHandler({ completed: () => { completed += 1; resolveDone(); } });
   await done;
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(order, ["token", "from", "fetch"]);
+  // Token, From, and compose-type detection run in parallel; fetch must still wait for From.
+  assert.equal(order.filter((s) => s === "token").length, 1);
+  assert.equal(order.filter((s) => s === "from").length, 1);
+  assert.equal(order[order.length - 1], "fetch");
+  assert.ok(order.indexOf("from") < order.indexOf("fetch"));
+  assert.ok(order.indexOf("token") < order.indexOf("fetch"));
   assert.equal(completed, 1);
 });
 
@@ -371,9 +452,12 @@ test("a silent call that hangs times out before the guard and drops the cached c
   assert.deepEqual(rt.logs, ["SignOps add-in: token_timeout", "SignOps add-in: inserted"]);
   assert.equal(rt.stats.created, 2, "a client whose silent call hung must not be reused");
   // Token limit plus fetch limit stays under the guard, so a slow token never eats the fetch.
-  // First compose: guard, token limit (fired). Second: guard, token limit, fetch limit.
-  assert.deepEqual(rt.delays, [20000, 10000, 20000, 10000, 8000]);
-  const [guard, token, fetchLimit] = rt.delays.slice(2);
+  // Each compose also schedules COMPOSE_DETECT_MS (1500) alongside the token timeout.
+  // First compose: guard, token limit, compose detect. Second: guard, token, compose detect, fetch.
+  assert.deepEqual(rt.delays, [20000, 10000, 1500, 20000, 10000, 1500, 8000]);
+  const guard = 20000;
+  const token = 10000;
+  const fetchLimit = 8000;
   assert.ok(token + fetchLimit < guard);
 });
 

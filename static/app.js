@@ -19,6 +19,7 @@ let state = {
   peoplePage: 1,
   sessionUnlocked: false,
   previewIsSample: false,
+  templatePreviewVariant: "full",
   outlookAddin: "off",
 };
 let auditReady = false;
@@ -206,6 +207,24 @@ function renderTemplatePicker(selectedId) {
   }
 }
 
+function syncCompactLegalToggle() {
+  const form = $("#templateForm");
+  const enabled = !!form.compact_reply_enabled.checked;
+  form.compact_include_legal.disabled = !enabled;
+  if (!enabled) form.compact_include_legal.checked = false;
+  const label = $("#compactIncludeLegalLabel");
+  if (label) label.classList.toggle("is-disabled", !enabled);
+}
+
+function setTemplatePreviewVariant(variant) {
+  const kind = variant === "compact" ? "compact" : "full";
+  state.templatePreviewVariant = kind;
+  $$(".preview-variant-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.variant === kind);
+  });
+  scheduleTemplatePreview();
+}
+
 function fillTemplateForm(tpl) {
   const form = $("#templateForm");
   const isNew = !tpl;
@@ -218,7 +237,10 @@ function fillTemplateForm(tpl) {
   form.social_website.checked = isNew ? true : !!tpl.social_website;
   form.social_linkedin.checked = isNew ? true : !!tpl.social_linkedin;
   form.social_x.checked = isNew ? false : !!tpl.social_x;
+  form.compact_reply_enabled.checked = isNew ? false : !!tpl.compact_reply_enabled;
+  form.compact_include_legal.checked = isNew ? false : !!tpl.compact_include_legal;
   form.locked.checked = isNew ? true : tpl.locked !== false;
+  syncCompactLegalToggle();
   setDefaultControls(tpl);
   if (!isNew) renderTemplatePicker(tpl.id);
   scheduleTemplatePreview();
@@ -249,6 +271,7 @@ function setDefaultControls(tpl, { keepChoice = false } = {}) {
 function templateDraftBody() {
   const form = $("#templateForm");
   const editing = state.templates.find((t) => t.id === Number(form.id.value)) || null;
+  const variant = state.templatePreviewVariant === "compact" ? "compact" : "full";
   return {
     name: form.name.value || "Draft",
     show_photo: form.show_photo.checked,
@@ -261,6 +284,8 @@ function templateDraftBody() {
     locked: form.locked.checked,
     legal_notice_id: editing?.legal_notice_id ?? null,
     include_legal: true,
+    compact_include_legal: form.compact_reply_enabled.checked && form.compact_include_legal.checked,
+    variant,
   };
 }
 
@@ -268,7 +293,10 @@ async function refreshTemplatePreview() {
   const card = $("#templatePreviewCard");
   const meta = $("#templatePreviewMeta");
   if (!card || !state.org) return;
-  meta.textContent = "Sample employee · Alex Sample";
+  const variant = state.templatePreviewVariant === "compact" ? "compact" : "full";
+  meta.textContent = variant === "compact"
+    ? "Sample employee · Alex Sample · Compact reply"
+    : "Sample employee · Alex Sample · Full";
   card.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
     // Live form draft always uses the fixed sample person so toggles update before save.
@@ -295,7 +323,13 @@ $("#newTemplate").addEventListener("click", () => {
   $("#templateForm").name.focus();
 });
 $("#templateForm").addEventListener("input", scheduleTemplatePreview);
-$("#templateForm").addEventListener("change", scheduleTemplatePreview);
+$("#templateForm").addEventListener("change", (e) => {
+  if (e.target && e.target.name === "compact_reply_enabled") syncCompactLegalToggle();
+  scheduleTemplatePreview();
+});
+$$(".preview-variant-btn").forEach((btn) => {
+  btn.addEventListener("click", () => setTemplatePreviewVariant(btn.dataset.variant));
+});
 
 $("#templateForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -311,6 +345,8 @@ $("#templateForm").addEventListener("submit", async (e) => {
     social_linkedin: form.social_linkedin.checked,
     social_x: form.social_x.checked,
     locked: form.locked.checked,
+    compact_reply_enabled: form.compact_reply_enabled.checked,
+    compact_include_legal: form.compact_reply_enabled.checked && form.compact_include_legal.checked,
   };
   const makeDefault = form.is_default.checked && !form.is_default.disabled;
   if (makeDefault) body.is_default = true; // only when IT ticked it; never implied by saving

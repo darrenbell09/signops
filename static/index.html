@@ -185,6 +185,12 @@
                 <label class="check"><input type="checkbox" name="social_linkedin" /> LinkedIn</label>
                 <label class="check"><input type="checkbox" name="social_x" /> X / Twitter</label>
               </fieldset>
+              <fieldset class="checks full compact-reply-toggles">
+                <legend>Replies &amp; forwards</legend>
+                <label class="check"><input type="checkbox" name="compact_reply_enabled" /> Use compact signature on replies &amp; forwards</label>
+                <label class="check" id="compactIncludeLegalLabel"><input type="checkbox" name="compact_include_legal" /> Include legal notice in compact replies</label>
+                <p class="meta" id="compactReplyHelp">Off by default: new mail keeps the full signature. When on, Outlook replies and forwards use a shorter signature (name, title, contact) unless you include the legal notice below.</p>
+              </fieldset>
               <fieldset class="checks full governance-row">
                 <legend>Governance</legend>
                 <label class="check"><input type="checkbox" name="locked" checked /> Locked (IT only)</label>
@@ -199,6 +205,10 @@
           <aside class="template-live-preview" aria-labelledby="templatePreviewTitle">
             <h2 id="templatePreviewTitle">Live preview</h2>
             <p class="meta" id="templatePreviewMeta">Sample employee · Alex Sample</p>
+            <div class="preview-variant-toggle" role="group" aria-label="Signature preview variant">
+              <button type="button" class="btn ghost preview-variant-btn is-active" data-variant="full" id="previewVariantFull">Full</button>
+              <button type="button" class="btn ghost preview-variant-btn" data-variant="compact" id="previewVariantCompact">Compact reply</button>
+            </div>
             <div class="preview-card" id="templatePreviewCard">
               <p class="meta">Loading preview…</p>
             </div>

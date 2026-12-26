@@ -194,6 +194,42 @@ def test_happy_path_returns_own_signature(addin, idp):
     assert res.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
 
 
+def test_compose_type_reply_uses_compact_when_enabled(addin):
+    from app import models, outlook_addin, services
+
+    add_employee()
+    db = session()
+    try:
+        org = services.get_or_bootstrap_org(db)
+        tpl = (
+            db.query(models.SignatureTemplate)
+            .filter(models.SignatureTemplate.organization_id == org.id)
+            .first()
+        )
+        tpl.compact_reply_enabled = True
+        tpl.compact_include_legal = False
+        db.commit()
+    finally:
+        db.close()
+    outlook_addin.signature_cache.clear()
+
+    headers = bearer(make_jwt(claims()))
+    full = addin.get(f"{SIG}?compose_type=new", headers=headers)
+    reply = addin.get(f"{SIG}?compose_type=reply", headers=headers)
+    forward = addin.get(f"{SIG}?compose_type=forward", headers=headers)
+    invalid = addin.get(f"{SIG}?compose_type=nope", headers=headers)
+    assert full.status_code == 200 and reply.status_code == 200, (full.text, reply.text)
+    assert forward.status_code == 200 and invalid.status_code == 200
+    assert "Ada" in full.json()["html"]
+    assert reply.json()["html"] != full.json()["html"]
+    assert forward.json()["html"] == reply.json()["html"]
+    assert invalid.json()["html"] == full.json()["html"]  # unknown → new / full
+    # Compact keeps the marker but omits the visible legal wall of text by default.
+    assert "SIGNOPS-LEGAL" in reply.json()["html"]
+    assert "Unauthorized use is prohibited" not in reply.json()["html"]
+    assert "Unauthorized use is prohibited" in full.json()["html"]
+
+
 def test_admin_token_is_not_needed_and_not_accepted(addin):
     add_employee()
     assert addin.get(SIG).json() == {"error": "missing_token"}
@@ -768,18 +804,21 @@ def test_cache_is_bounded():
     from app import outlook_addin
 
     cache = outlook_addin._SignatureCache()
-    item = outlook_addin.CachedSignature(expires=time.monotonic() + 60, html="x", etag='"e"', email="a@b.c")
+    item = outlook_addin.CachedSignature(
+        expires=time.monotonic() + 60, html="x", etag='"e"', email="a@b.c", variant="full"
+    )
     for i in range(outlook_addin.CACHE_MAX_ENTRIES + 50):
-        cache.put(i, item)
+        cache.put((i, "full"), item)
     assert len(cache) == outlook_addin.CACHE_MAX_ENTRIES
-    assert cache.get(0) is None and cache.get(outlook_addin.CACHE_MAX_ENTRIES + 49) is item
+    assert cache.get((0, "full")) is None
+    assert cache.get((outlook_addin.CACHE_MAX_ENTRIES + 49, "full")) is item
 
 
 def test_render_failure_is_404_not_unsafe_html(addin, monkeypatch):
     add_employee()
     from app import outlook_addin
 
-    monkeypatch.setattr(outlook_addin, "render_for", lambda db, org, emp: None)
+    monkeypatch.setattr(outlook_addin, "render_for", lambda db, org, emp, **kwargs: None)
     res = addin.get(SIG, headers=bearer(make_jwt(claims())))
     assert res.status_code == 404 and res.json() == {"error": "render_failed"}
 

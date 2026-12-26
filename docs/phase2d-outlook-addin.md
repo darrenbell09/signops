@@ -61,11 +61,15 @@ Common limits:
 Outlook compose  --OnNewMessageCompose / OnMessageFromChanged-->  launchevent.js (served by SignOps)
    launchevent.js --NAA acquireTokenSilent(api://<client-id>/access_as_user)--> Outlook (broker) --> Entra ID
    launchevent.js -- item.from.getAsync --> From address
-   launchevent.js --GET /api/addin/outlook/signature?from_email=<From>  (Authorization: Bearer <token>)--> SignOps
+   launchevent.js -- detect compose_type (new | reply | forward; fail-safe → new)
+   launchevent.js --GET /api/addin/outlook/signature?from_email=<From>&compose_type=<…>
+                    (Authorization: Bearer <token>)--> SignOps
    SignOps: verify token -> caller Employee by oid / UPN
             if from_email is caller (or omitted): caller's signature
             else: only if from_email is an IT-authorized shared mailbox for this caller
-            render + sanitize (cached)  -> {html, email, addresses}
+            if compose_type is reply|forward AND template.compact_reply_enabled: compact variant
+            else: full signature (default; backwards-compatible)
+            render + sanitize (cached per employee+variant)  -> {html, email, addresses}
    launchevent.js: From in addresses ?  setSignatureAsync(html)  : insert nothing (From-changed: clear)
    always event.completed()
 ```
@@ -183,10 +187,28 @@ The add-in app registration still has **no** Microsoft Graph permission (`Mail.R
 - The API endpoint is bearer-only (no cookies), so it answers CORS with `Access-Control-Allow-Origin: *`, no credentials, `Authorization` as the only allowed request header. The well-known file is what classic Windows checks.
 - The add-in pages get their own CSP: scripts only from `'self'` and `https://appsforoffice.microsoft.com` (Office.js), `connect-src 'self' https://login.microsoftonline.com` (MSAL), `frame-ancestors` limited to Outlook's hosts (`https://outlook.office.com https://outlook.office365.com https://outlook.cloud.microsoft https://*.officeapps.live.com`). Everything else keeps the strict console CSP (`frame-ancestors 'none'`).
 
+### 3.7 Compact signatures on replies and forwards (opt-in)
+
+Templates default to the **full** signature on every compose (new, reply, forward) — same as
+before. IT can opt in per template:
+
+| Template setting | Default | Effect |
+|---|---|---|
+| `compact_reply_enabled` | `false` | When true, Outlook replies/forwards get a compact signature (name, title/department, email/phone; no logo/photo/CTA banner). |
+| `compact_include_legal` | `false` | When compact replies are on: include the visible legal notice. The hidden dedup marker is still kept whenever a legal notice is active, so the server-side rule does not double-stamp. |
+
+The add-in detects reply/forward via `conversationId` and/or a `Re:` / `Fw:` / `Fwd:` subject
+prefix (with a short timeout). Detection failures fall back to `compose_type=new` (full
+signature) and never block insertion. Template Studio has toggles plus a Full / Compact reply
+live preview.
+
+Admin preview / export: `GET /api/employees/{id}/signature?variant=full|compact` (default `full`).
+
 ## 4. The endpoint
 
 `GET /api/addin/outlook/signature` (also `OPTIONS` for preflight). Bearer token required; no
-admin token or console session is accepted. Optional query parameter `from_email` (section 3.6).
+admin token or console session is accepted. Optional query parameters: `from_email` (section 3.6)
+and `compose_type` (`new`|`reply`|`forward`, default `new`; unknown values fall back to `new`).
 Response:
 
 ```json

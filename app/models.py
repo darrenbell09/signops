@@ -90,6 +90,14 @@ class SignatureTemplate(Base):
         ForeignKey("legal_notices.id"), nullable=True
     )
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Opt-in compact signature on Outlook reply/forward. Defaults keep full signature behaviour.
+    compact_reply_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
+    # When compact replies are on: include the visible legal notice (marker always kept if active).
+    compact_include_legal: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     organization: Mapped["Organization"] = relationship(back_populates="templates")

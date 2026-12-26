@@ -41,6 +41,8 @@ class RenderContext:
     legal_html: str
     legal_marker: str
     include_legal: bool = True
+    # When variant=compact: show the visible legal block (marker is kept whenever legal is active).
+    compact_include_legal: bool = False
     # Intrinsic pixel size of the logo asset when known (local upload header); used for classic Outlook.
     logo_src_width: int | None = None
     logo_src_height: int | None = None
@@ -147,8 +149,98 @@ def _link_row(items: list[tuple[str, str]], accent: str, font: str) -> str:
     )
 
 
-def render_signature(ctx: RenderContext) -> str:
-    name = " ".join(p for p in [ctx.first_name, ctx.last_name] if p).strip() or ctx.email
+def _display_name(ctx: RenderContext) -> str:
+    return " ".join(p for p in [ctx.first_name, ctx.last_name] if p).strip() or ctx.email
+
+
+def _legal_plain_text(legal_html: str) -> str:
+    # Strip tags lightly for plain text. [^<>], not [^>]: with a run of "<" and no ">", each
+    # start then fails at the next "<" instead of scanning to the end (linear, not quadratic).
+    import re
+
+    text = re.sub(r"<[^<>]+>", " ", legal_html)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _full_legal_row(ctx: RenderContext) -> str:
+    if not (ctx.include_legal and ctx.legal_html):
+        return ""
+    # Marker is a sibling of the legal div (not inside it) so stripping display:none cannot
+    # leave the marker inheriting the visible 10px legal font.
+    return (
+        f'<tr><td style="padding:14px 0 0 0;border-top:1px solid #EAECF0;">'
+        f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
+        f'line-height:14px;color:#667085;">{ctx.legal_html}</div>'
+        f"{hidden_dedup_marker_html(ctx.legal_marker)}"
+        f"</td></tr>"
+    )
+
+
+def _compact_legal_block(ctx: RenderContext) -> str:
+    """Visible legal only when compact_include_legal; always keep the hidden marker if legal is active."""
+    if not ctx.include_legal or not ctx.legal_html:
+        return ""
+    marker = hidden_dedup_marker_html(ctx.legal_marker)
+    if ctx.compact_include_legal:
+        return (
+            f'<div style="padding:8px 0 0 0;border-top:1px solid #EAECF0;">'
+            f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
+            f'line-height:14px;color:#667085;">{ctx.legal_html}</div>'
+            f"{marker}</div>"
+        )
+    # Marker only: keeps transport-rule dedup without the wall-of-text on replies.
+    return marker
+
+
+def render_compact_signature(ctx: RenderContext) -> str:
+    """Compact reply/forward signature: name, title/dept, email/phone — no logo/photo/CTA banner."""
+    name = _display_name(ctx)
+    role_bits = [p for p in [ctx.job_title, ctx.department] if p]
+    role = " · ".join(role_bits)
+    contact_bits: list[str] = []
+    if ctx.email:
+        contact_bits.append(
+            f'<a href="mailto:{_e(ctx.email)}" style="color:#101828;text-decoration:none;">'
+            f"{_e(ctx.email)}</a>"
+        )
+    phone = ctx.phone or ctx.mobile
+    if phone:
+        contact_bits.append(_e(phone))
+    contact = (
+        f'<span style="color:#D0D5DD;padding:0 6px;">·</span>'.join(contact_bits)
+        if contact_bits
+        else ""
+    )
+    role_row = (
+        f'<div style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
+        f'color:#344054;padding:0 0 2px 0;">{_e(role)}</div>'
+        if role
+        else ""
+    )
+    contact_row = (
+        f'<div style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
+        f'color:#101828;padding:0;">{contact}</div>'
+        if contact
+        else ""
+    )
+    legal = _compact_legal_block(ctx)
+    return (
+        f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+        f'style="border-collapse:collapse;max-width:560px;">'
+        f'<tr><td style="padding:8px 0 0 0;border-top:1px solid #EAECF0;">'
+        f'<div style="font-family:{_e(ctx.font_stack)};font-size:14px;font-weight:bold;'
+        f'line-height:20px;color:{_e(ctx.primary_color)};padding:0 0 2px 0;">'
+        f"{_e(name)}</div>"
+        f"{role_row}{contact_row}{legal}"
+        f"</td></tr></table>"
+    )
+
+
+def render_signature(ctx: RenderContext, *, variant: str = "full") -> str:
+    if variant == "compact":
+        return render_compact_signature(ctx)
+
+    name = _display_name(ctx)
     photo_cell = ""
     photo = _https(ctx.photo_url)
     if ctx.show_photo and photo:
@@ -201,18 +293,6 @@ def render_signature(ctx: RenderContext) -> str:
             f"</td></tr>"
         )
 
-    legal = ""
-    if ctx.include_legal and ctx.legal_html:
-        # Marker is a sibling of the legal div (not inside it) so stripping display:none cannot
-        # leave the marker inheriting the visible 10px legal font.
-        legal = (
-            f'<tr><td style="padding:14px 0 0 0;border-top:1px solid #EAECF0;">'
-            f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
-            f'line-height:14px;color:#667085;">{ctx.legal_html}</div>'
-            f"{hidden_dedup_marker_html(ctx.legal_marker)}"
-            f"</td></tr>"
-        )
-
     return (
         f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
         f'style="border-collapse:collapse;max-width:560px;">'
@@ -227,13 +307,28 @@ def render_signature(ctx: RenderContext) -> str:
         f"{details}"
         f"{_link_row(social_items, ctx.accent_color, ctx.font_stack)}"
         f"{cta}"
-        f"{legal}"
+        f"{_full_legal_row(ctx)}"
         f"</table></td></tr></table>"
     )
 
 
-def plain_text_fallback(ctx: RenderContext) -> str:
-    name = " ".join(p for p in [ctx.first_name, ctx.last_name] if p).strip() or ctx.email
+def plain_text_fallback(ctx: RenderContext, *, variant: str = "full") -> str:
+    name = _display_name(ctx)
+    if variant == "compact":
+        lines = [name]
+        role_bits = [p for p in [ctx.job_title, ctx.department] if p]
+        if role_bits:
+            lines.append(" · ".join(role_bits))
+        contact_bits = [p for p in [ctx.email, ctx.phone or ctx.mobile] if p]
+        if contact_bits:
+            lines.append(" · ".join(contact_bits))
+        if ctx.include_legal and ctx.compact_include_legal and ctx.legal_html:
+            text = _legal_plain_text(ctx.legal_html)
+            if text:
+                lines.append("---")
+                lines.append(text)
+        return "\n".join(lines)
+
     lines = [name]
     for label, value in [
         ("Title", ctx.job_title),
@@ -246,12 +341,7 @@ def plain_text_fallback(ctx: RenderContext) -> str:
         if value:
             lines.append(f"{label}: {value}")
     if ctx.include_legal and ctx.legal_html:
-        # Strip tags lightly for plain text. [^<>], not [^>]: with a run of "<" and no ">", each
-        # start then fails at the next "<" instead of scanning to the end (linear, not quadratic).
-        import re
-
-        text = re.sub(r"<[^<>]+>", " ", ctx.legal_html)
-        text = re.sub(r"\s+", " ", text).strip()
+        text = _legal_plain_text(ctx.legal_html)
         if text:
             lines.append("---")
             lines.append(text)

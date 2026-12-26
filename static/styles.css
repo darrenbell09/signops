@@ -258,7 +258,7 @@ input[type="color"] {
   color: var(--ink);
 }
 .check input { width: auto; }
-.display-toggles, .governance-row {
+.display-toggles, .governance-row, .compact-reply-toggles {
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
@@ -493,6 +493,19 @@ tr:last-child td { border-bottom: 0; }
 .template-live-preview h2 { margin-top: 0; }
 .template-live-preview .preview-card { margin-top: 8px; min-height: 200px; }
 .template-live-preview .preview-card iframe { height: 280px; }
+.preview-variant-toggle {
+  display: inline-flex;
+  gap: 4px;
+  margin: 4px 0 0;
+}
+.preview-variant-btn.is-active {
+  background: var(--forest, #0B3D2E);
+  color: #fff;
+  border-color: var(--forest, #0B3D2E);
+}
+#compactIncludeLegalLabel.is-disabled {
+  opacity: 0.55;
+}
 
 .preview-bar {
   display: flex;

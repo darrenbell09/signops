@@ -724,15 +724,17 @@ def _rewrite_asset_urls_for_preview(html: str) -> str:
 def employee_signature(
     employee_id: int,
     include_legal: bool = True,
+    variant: str = "full",
     db: Session = Depends(get_db),
 ) -> schemas.RenderOut:
     org = _org(db)
     emp = db.get(models.Employee, employee_id)
     if not emp or emp.organization_id != org.id:
         raise HTTPException(404, "Employee not found")
+    kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
     try:
         result = services.render_employee(
-            db, org, emp, include_legal=include_legal, deploy=True
+            db, org, emp, include_legal=include_legal, variant=kind, deploy=True
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -1276,22 +1278,25 @@ def _sample_render(
     template: models.SignatureTemplate,
     *,
     include_legal: bool = True,
+    variant: str = "full",
 ) -> schemas.RenderOut:
     """Render a fixed sample person against a template (saved or unbound draft). No real user data."""
     from app.render import plain_text_fallback, render_signature
 
+    kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
     sample = models.Employee(organization_id=org.id, template_id=getattr(template, "id", None), **SAMPLE_PERSON)
     ctx = services.build_render_context(
         db, org, sample, include_legal=include_legal, template_override=template,
     )
-    html = render_signature(ctx)
+    html = render_signature(ctx, variant=kind)
     return schemas.RenderOut(
         employee_id=0,
         email=sample.email,
         html=html,  # absolute URLs for Copy HTML
-        plain_text=plain_text_fallback(ctx),
+        plain_text=plain_text_fallback(ctx, variant=kind),
         deploy={},
         preview_html=_rewrite_asset_urls_for_preview(html),
+        variant=kind,
     )
 
 
@@ -1299,6 +1304,7 @@ def _sample_render(
 def template_preview(
     template_id: int,
     include_legal: bool = True,
+    variant: str = "full",
     db: Session = Depends(get_db),
 ) -> schemas.RenderOut:
     """Render a saved template for a fixed sample person (no real user data)."""
@@ -1306,7 +1312,8 @@ def template_preview(
     tpl = db.get(models.SignatureTemplate, template_id)
     if not tpl or tpl.organization_id != org.id:
         raise HTTPException(404, "Template not found")
-    return _sample_render(db, org, tpl, include_legal=include_legal)
+    kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
+    return _sample_render(db, org, tpl, include_legal=include_legal, variant=kind)
 
 
 @app.post("/api/templates/preview", response_model=schemas.RenderOut)
@@ -1342,8 +1349,12 @@ def template_draft_preview(
         locked=payload.locked,
         legal_notice_id=legal_id,
         is_default=False,
+        compact_reply_enabled=False,
+        compact_include_legal=payload.compact_include_legal,
     )
-    return _sample_render(db, org, draft, include_legal=payload.include_legal)
+    return _sample_render(
+        db, org, draft, include_legal=payload.include_legal, variant=payload.variant
+    )
 
 
 # ---- Slice 3a: server-side legal notice (Microsoft 365 mail flow rule scripts) -----------------
