@@ -1,17 +1,19 @@
 """Slice 2d: Outlook add-in (event-based signature insertion). Off by default.
 
-The add-in (addin/outlook/src/launchevent.js) runs on OnNewMessageCompose, gets an access token
-for SignOps' own API through nested app authentication, and fetches the signed-in user's own
-rendered signature from ``GET /api/addin/outlook/signature``. This module serves that endpoint,
-the add-in files and the XML manifest. It holds no Microsoft Graph permission and never reads
-mail. Design and sources: docs/phase2d-outlook-addin.md.
+The add-in (addin/outlook/src/launchevent.js) runs on OnNewMessageCompose and
+OnMessageFromChanged, gets an access token for SignOps' own API through nested app
+authentication, and fetches a rendered signature from ``GET /api/addin/outlook/signature``.
+This module serves that endpoint, the add-in files and the XML manifest. It holds no Microsoft
+Graph permission and never reads mail. Design and sources: docs/phase2d-outlook-addin.md.
 
 Security:
 - The access token is verified locally (RS256 against the configured tenant's JWKS, reusing the
   sign-in JWKS cache): issuer, audience and authorized party are the add-in app, tenant pinned,
   ``access_as_user`` scope, v2 tokens only, no app-only or guest tokens, exp/iat/nbf.
-- The person comes only from the verified token (``oid``, then ``preferred_username``); the
-  endpoint has no parameter that could name anyone else.
+- The caller is derived only from the verified token (``oid``, then ``preferred_username``).
+- Optional ``from_email`` may name a shared mailbox signature only when IT has authorized it
+  (``is_shared_mailbox`` + ``shared_mailbox_delegates``, or
+  ``OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES``). Personal mailboxes stay fail-closed (403).
 - Tokens are never logged or echoed; refusals log a short reason code.
 """
 
@@ -65,7 +67,7 @@ SCOPE = "access_as_user"
 OUTLOOK_SIGNATURE_MAX_CHARS = 30000  # Office.Body.setSignatureAsync limit
 MAX_TOKEN_CHARS = 16384
 CACHE_MAX_ENTRIES = 2000
-MANIFEST_VERSION = "1.0.1.0"  # bump on every add-in release admins must pick up (they accept it again); keep stable otherwise
+MANIFEST_VERSION = "1.0.2.0"  # bump on every add-in release admins must pick up (they accept it again); keep stable otherwise
 OFFICE_JS = "https://appsforoffice.microsoft.com/lib/1/hosted/office.js"
 GUID_RE = sso.GUID_RE
 ENTRA_BASE = sso.ENTRA_BASE
@@ -395,9 +397,61 @@ def signature_preflight() -> Response:
     return Response(status_code=204, headers=CORS_HEADERS)
 
 
+def _own_emails(emp: models.Employee, claims: dict) -> set[str]:
+    """Caller's SignOps email plus preferred_username when it is a valid email."""
+    addresses = {emp.email.lower()}
+    upn = claims.get("preferred_username")
+    if isinstance(upn, str) and sso.EMAIL_RE.match(upn.strip()):
+        addresses.add(upn.strip().lower())
+    return addresses
+
+
+def _parse_from_email(raw: str | None) -> str | None:
+    """Normalized from_email, or None when omitted. Invalid values raise ValueError."""
+    if raw is None:
+        return None
+    value = raw.strip().lower()
+    if not value:
+        return None
+    if not sso.EMAIL_RE.match(value) or "." not in value.split("@", 1)[1]:
+        raise ValueError("invalid_from_email")
+    return value
+
+
+def resolve_signature_employee(
+    db: Session,
+    org: models.Organization,
+    caller: models.Employee,
+    claims: dict,
+    from_email: str | None,
+) -> models.Employee | None:
+    """The employee whose signature to serve, or None when the caller has no signature.
+
+    Raises PermissionError when from_email names someone the caller must not see (403).
+    Raises LookupError when from_email is authorized as shared but that mailbox has no
+    active employee row (404 no_signature).
+    """
+    if from_email is None or from_email in _own_emails(caller, claims):
+        return caller
+    target = services.find_active_employee_by_email(db, org, from_email)
+    if target is None:
+        # Fail closed: do not reveal whether the address exists; never serve a personal
+        # colleague's signature. Unknown / inactive / ambiguous / other-org all look the same.
+        log.info("outlook add-in shared from_email refused: not_authorized")
+        raise PermissionError("shared_mailbox_forbidden")
+    if not services.caller_may_use_shared_mailbox(db, org, caller, target):
+        log.info("outlook add-in shared from_email refused: not_authorized")
+        raise PermissionError("shared_mailbox_forbidden")
+    return target
+
+
 @router.get(SIGNATURE_PATH, include_in_schema=False)
 def signature(request: Request, db: Session = Depends(get_db)) -> Response:
-    """The signed-in user's own rendered signature. Bearer access token only."""
+    """Rendered signature for the signed-in caller, or an authorized shared mailbox From.
+
+    Optional ``from_email`` query parameter. Bearer access token only. Personal mailboxes
+    other than the caller's own are always refused (403).
+    """
     cfg = config()
     if cfg is None:
         return _not_found()
@@ -406,18 +460,32 @@ def signature(request: Request, db: Session = Depends(get_db)) -> Response:
     except sso.TokenError as exc:
         log.info("outlook add-in token refused: %s", exc.reason)
         return _error(503 if exc.reason == "jwks_unavailable" else 401, exc.reason)
+    try:
+        from_email = _parse_from_email(request.query_params.get("from_email"))
+    except ValueError:
+        return _error(400, "invalid_from_email")
     org = services.get_or_bootstrap_org(db)
-    emp = find_employee(db, org, claims)
+    caller = find_employee(db, org, claims)
+    if caller is None:
+        return _error(404, "no_signature")
+    try:
+        emp = resolve_signature_employee(db, org, caller, claims, from_email)
+    except PermissionError as exc:
+        return _error(403, str(exc) or "shared_mailbox_forbidden")
     if emp is None:
         return _error(404, "no_signature")
     sig = _signature_for(db, emp)
     if sig is None:
         log.info("outlook add-in signature not served: render_failed")
         return _error(404, "render_failed")
-    addresses = [sig.email]
-    upn = claims.get("preferred_username")
-    if isinstance(upn, str) and sso.EMAIL_RE.match(upn.strip()) and upn.strip().lower() not in addresses:
-        addresses.append(upn.strip().lower())
+    # Own signature: list aliases so the client From check accepts preferred_username.
+    # Shared mailbox: only that mailbox's address (never the caller's personal aliases).
+    if emp.id == caller.id:
+        addresses = sorted(_own_emails(caller, claims))
+        # Keep primary SignOps email first for stable clients / older tests.
+        addresses = [sig.email] + [a for a in addresses if a != sig.email]
+    else:
+        addresses = [sig.email]
     ttl = cache_seconds()
     headers = {
         **CORS_HEADERS,
@@ -656,10 +724,12 @@ def manifest_xml(cfg: AddinConfig, provider: str) -> str:
             </Runtime>
           </Runtimes>
           <DesktopFormFactor>
+            <SupportsSharedFolders>true</SupportsSharedFolders>
             <FunctionFile resid="SignOps.Runtime.Url"/>
             <ExtensionPoint xsi:type="LaunchEvent">
               <LaunchEvents>
                 <LaunchEvent Type="OnNewMessageCompose" FunctionName="onNewMessageComposeHandler"/>
+                <LaunchEvent Type="OnMessageFromChanged" FunctionName="onMessageFromChangedHandler"/>
               </LaunchEvents>
               <SourceLocation resid="SignOps.Runtime.Url"/>
             </ExtensionPoint>
@@ -669,6 +739,7 @@ def manifest_xml(cfg: AddinConfig, provider: str) -> str:
             <ExtensionPoint xsi:type="LaunchEvent">
               <LaunchEvents>
                 <LaunchEvent Type="OnNewMessageCompose" FunctionName="onNewMessageComposeHandler"/>
+                <LaunchEvent Type="OnMessageFromChanged" FunctionName="onMessageFromChangedHandler"/>
               </LaunchEvents>
               <SourceLocation resid="SignOps.Runtime.Url"/>
             </ExtensionPoint>

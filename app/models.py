@@ -128,8 +128,37 @@ class Employee(Base):
     )
     template_rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # TemplateRule.id
     template_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Outlook add-in: when true, licensed delegates listed in shared_mailbox_delegates may
+    # request this mailbox's signature via from_email. Personal mailboxes stay false (fail closed).
+    is_shared_mailbox: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
 
     organization: Mapped["Organization"] = relationship(back_populates="employees")
+
+
+class SharedMailboxDelegate(Base):
+    """IT-managed mapping: which licensed users may fetch a shared mailbox's Outlook signature.
+
+    Fail-closed for the add-in: a caller may only obtain from_email's signature when that
+    employee is marked is_shared_mailbox and this row authorizes the caller (or the mailbox
+    is listed in OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES). Never used for personal mailboxes.
+    """
+
+    __tablename__ = "shared_mailbox_delegates"
+    __table_args__ = (
+        UniqueConstraint("shared_employee_id", "delegate_employee_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
+    shared_employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    delegate_employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AuditEvent(Base):

@@ -133,6 +133,11 @@ class Settings(BaseSettings):
     outlook_addin_client_id: str = ""
     outlook_addin_tenant_id: str = ""
     outlook_addin_cache_seconds: int = 300  # per-signature server cache, clamped 0..3600
+    # Comma-separated shared mailbox emails. Any authenticated licensed user in the same org
+    # may request those signatures via from_email. Personal mailboxes must never be listed here;
+    # prefer IT-managed is_shared_mailbox + shared_mailbox_delegates when you need per-delegate
+    # control. See docs/phase2d-outlook-addin.md.
+    outlook_addin_allow_shared_mailboxes: str = ""
 
     # Server-side legal notice (slice 3a): generates PowerShell scripts IT runs in Exchange Online.
     # Off by default; the /api/server-rule endpoints return 404 while it's off. SignOps never

@@ -39,7 +39,7 @@ def test_null_is_refused_exactly_for_not_null_columns(schema):
 
 ORG_FIELDS = ["name", "primary_color", "accent_color", "font_stack", "website_url"]
 EMP_FIELDS = ["first_name", "last_name", "job_title", "department", "phone", "mobile",
-              "linkedin_url", "x_url", "photo_url", "active"]
+              "linkedin_url", "x_url", "photo_url", "active", "is_shared_mailbox"]
 TPL_FIELDS = ["name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",
               "social_x", "social_website", "locked", "is_default"]
 
