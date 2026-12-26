@@ -45,6 +45,7 @@
   --accent: #0F766E;
   --accent-hover: #115E59;
   --accent-soft: #F0FDFA;
+  --label: #334145;
   --ok: #166534;
   --err: #BE123C;
   --shadow: 0 8px 24px rgba(17, 24, 28, 0.06);
@@ -120,14 +121,14 @@ body {
   border: 1px solid var(--line);
 }
 .badge.session-pill {
-  background: #DCFCE7;
-  border-color: #BBF7D0;
+  background: #E6F4F1;
+  border: 1px solid var(--accent);
   color: var(--ink);
   font-weight: 600;
 }
 .badge.session-pill.is-locked {
   background: var(--surface-2);
-  border-color: var(--line);
+  border: 1px solid var(--line);
   color: var(--ink);
   font-weight: 500;
 }
@@ -229,7 +230,7 @@ label {
   gap: 6px;
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--label);
 }
 input, textarea, select {
   width: 100%;
@@ -334,6 +335,20 @@ a.btn { text-decoration: none; }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); filter: none; }
 .btn.ghost { background: transparent; }
 .btn:hover { filter: brightness(1.02); }
+.btn:disabled,
+.btn.primary:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  filter: none;
+  background: #E6EBEB;
+  color: #5A6B6E;
+  border-color: #D5DFE0;
+}
+#assignPinBtn {
+  justify-self: start;
+  width: auto;
+  grid-column: 1 / -1;
+}
 .inline-form {
   display: flex;
   flex-wrap: wrap;
@@ -467,7 +482,15 @@ tr:last-child td { border-bottom: 0; }
   padding: 1px 5px;
   border-radius: 4px;
 }
-.rollout-actions { margin: 0; }
+.rollout-actions {
+  margin: 0;
+  align-items: center;
+}
+.rollout-actions .meta {
+  align-self: center;
+  line-height: 1.35;
+  max-width: 42ch;
+}
 .manual-fallback {
   margin-top: 22px;
   border: 1px solid var(--line);
@@ -683,7 +706,6 @@ h2 { margin: 26px 0 6px; font-size: 1.1rem; }
 .section-head .tools input { width: auto; }
 .status .btn { margin-left: 8px; padding: 6px 12px; }
 .status .actions { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.small { padding: 6px 10px; font-size: 0.85rem; }
 .btn.danger { color: var(--err); }
 .push-line { margin: -12px 0 18px; font-weight: 600; color: var(--accent); }
@@ -714,7 +736,7 @@ td.handle { white-space: nowrap; }
 .preview-card iframe { width: 100%; height: 190px; border: 0; display: block; }
 .preview-card p { margin: 10px 12px; }
 fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
-legend { font-size: 0.86rem; font-weight: 600; color: var(--accent); padding: 0; margin-bottom: 4px; }
+legend { font-size: 0.86rem; font-weight: 600; color: var(--label); padding: 0; margin-bottom: 4px; }
 
 /* The one new primitive (Studio): a right-anchored native <dialog>. */
 dialog.drawer {

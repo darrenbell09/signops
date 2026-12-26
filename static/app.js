@@ -801,14 +801,16 @@ function updateDeptMatchCount() {
   const meta = $("#deptMatchCount");
   const pinBtn = $("#assignPinBtn");
   if (pinBtn) pinBtn.disabled = !dept;
+  if (!state.employees.length) {
+    meta.textContent = "Import people first to choose a department.";
+    return;
+  }
   if (!dept) {
-    meta.textContent = state.employees.length
-      ? "Departments come from imported or synced licensed users."
-      : "Import people first to choose a department.";
+    meta.textContent = "Pinning sets an override for each matched licensed user in that department.";
     return;
   }
   const n = state.employees.filter((e) => e.department === dept && e.active !== false).length;
-  meta.textContent = `${num(n)} licensed ${n === 1 ? "user" : "users"} match.`;
+  meta.textContent = `Pinning sets an override for ${num(n)} matched licensed ${n === 1 ? "user" : "users"} in this department.`;
 }
 
 $("#assignDepartment").addEventListener("change", updateDeptMatchCount);

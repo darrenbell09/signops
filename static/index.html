@@ -294,8 +294,8 @@
           </label>
           <label class="check"><input type="checkbox" id="includeLegal" checked /> Include legal notice</label>
           <button type="button" class="btn" id="refreshPreview">Refresh preview</button>
-          <button type="button" class="btn primary" id="copyHtml" disabled>Copy HTML</button>
           <button type="button" class="btn ghost" id="bulkExport" disabled>Bulk export JSON</button>
+          <button type="button" class="btn primary" id="copyHtml" disabled>Copy HTML</button>
         </div>
         <div class="preview-frame">
           <div class="preview-chrome">Desktop email width</div>
@@ -319,12 +319,11 @@
             <select name="department" id="assignDepartment" required>
               <option value="">Select a department…</option>
             </select>
-            <span class="meta" id="deptMatchCount"></span>
+            <span class="meta" id="deptMatchCount">Pinning sets an override for each matched licensed user in that department.</span>
           </label>
           <label>Template
             <select name="template_id" id="assignTemplate" required></select>
           </label>
-          <p class="meta full">Pinning sets an override for each matched licensed user in that department.</p>
           <button type="submit" class="btn primary" id="assignPinBtn" disabled>Pin template for a department</button>
         </form>
 

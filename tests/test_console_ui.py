@@ -350,8 +350,18 @@ def test_console_ux_critique_structure():
     assert "font-display: swap" in css
     assert "ui-serif" not in css and "var(--display)" not in css
     assert "--accent: #0F766E" in css and "--bg: #F4F6F6" in css
+    assert "--label: #334145" in css  # form labels/legends stay slate; teal is for interactive only
+    assert "color: var(--label)" in css
+    assert "#E6F4F1" in css  # unlocked session badge in teal/slate family
+    assert "#E6EBEB" in css  # neutral disabled primary buttons
     assert "#f3f0e8" not in css.lower() and "#f6e7dc" not in css.lower() and "#efebe1" not in css.lower()
     assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
+    assert "#assignPinBtn" in css  # content-width pin button, not stretched grid cell
+    assert 'id="deptMatchCount"' in html
+    assert "Pinning sets an override for each matched licensed user in that department." in html
+    assert html.count("Pinning sets an override") == 1  # one caption under Department, not two helpers
+    preview_bar = html[html.index('class="preview-bar"'):html.index("preview-frame")]
+    assert preview_bar.index('id="refreshPreview"') < preview_bar.index('id="bulkExport"') < preview_bar.index('id="copyHtml"')
     assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
     assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
     assert 'id="peopleEmptyPanel"' in html and "<h1>People</h1>" in html
