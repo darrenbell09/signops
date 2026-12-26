@@ -34,12 +34,18 @@ ASSET_PREFIX = "/assets/"
 
 # Slice 2d: the Outlook add-in runtime page. Office.js comes from Microsoft's CDN (the add-in
 # can't work without it) and MSAL talks to Entra; Outlook on the web and new Outlook frame it.
-# Everything else the add-in serves (script, icons, JSON, manifest, signature API) gets nothing.
+# Outlook for Android's WebView also pulls platform sub-scripts from ajax.aspnetcdn.com /
+# res.cdn.office.net and injects bridge scripts ('unsafe-inline'); without those, Office.onReady()
+# never resolves and OnNewMessageCompose never fires. Keep this policy ONLY on commands.html —
+# the admin console CSP above stays strict. Everything else the add-in serves (script, icons,
+# JSON, manifest, signature API) gets nothing.
 ADDIN_HTML_PATH = "/addin/outlook/commands.html"
 ADDIN_HTML_CSP = "; ".join([
     "default-src 'none'",
-    "script-src 'self' https://appsforoffice.microsoft.com",
-    "connect-src 'self' https://login.microsoftonline.com",
+    "script-src 'self' 'unsafe-inline' https://appsforoffice.microsoft.com "
+    "https://ajax.aspnetcdn.com https://res.cdn.office.net",
+    "connect-src 'self' https://login.microsoftonline.com "
+    "https://appsforoffice.microsoft.com https://res.cdn.office.net https://ajax.aspnetcdn.com",
     "img-src 'self' https: data:",
     "style-src 'self' 'unsafe-inline'",
     "base-uri 'none'",
