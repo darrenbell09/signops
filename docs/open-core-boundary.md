@@ -86,7 +86,7 @@ Current implementations:
 
 ## Commercial Features (Private Package)
 
-Per the 2026-10-24 open-core decision, commercial features are: **hosted service, MSP multi-tenant, advanced roles and audit log, support tooling** (see `docs/PROJECT_PLAN.md` Open decisions).
+Per the 2026-10-24, 2026-12-25, and 2026-12-26 open-core decisions, commercial features (available as **paid self-hosted Pro/MSP Docker licenses** and/or **hosted service**) are: **hosted service, MSP multi-tenant, advanced governance/roles/audit (domain allowlists, two-person template approval, real-time change alerts, SAML SSO), scheduled campaign banners & click analytics, and commercial support tooling** (see `docs/PROJECT_PLAN.md` Open decisions).
 
 ### 1. Multi-Tenant Hosted Service
 
@@ -130,13 +130,15 @@ class MSPProvider:
     def bulk_operation(self, msp_id, operation, client_filter) -> BulkResult: ...
 ```
 
-### 3. Advanced Roles and Audit Log
+### 3. Advanced Governance, Roles, and Audit Log
 
 **What it is:**
-- Advanced role-based access control beyond admin/viewer
-- Enhanced audit trail with long-term retention and tamper-evidence
-- Advanced reporting: signature adoption rates, compliance coverage, trend analysis
-- Export to SIEM (Splunk, Datadog, etc.) and real-time alerting
+- **Link & image domain allowlists (`ALLOWED_LINK_DOMAINS`):** server-enforced allowlist blocking unauthorized CTA, logo, or image domains even if an admin session is compromised
+- **Two-person ("four-eyes") approval:** require a second admin to approve live template, CTA, or legal-notice changes before publishing
+- **Real-time change alerts:** instant Slack, Microsoft Teams, email, or SIEM webhooks with URL diffs whenever a template or CTA changes
+- **SAML 2.0 SSO & granular RBAC:** enterprise identity providers and scoped roles beyond admin/viewer (e.g. marketing-only banner editors)
+- Enhanced audit trail with long-term retention, tamper-evidence, and SIEM export (Splunk, Datadog, etc.)
+- **Scheduled campaign banners & click analytics:** time-boxed promotional banners, A/B rotations, and engagement tracking
 
 **Why commercial:**
 - Requires specialized analytics infrastructure
