@@ -104,25 +104,69 @@ onAuthLost(() => {
 
 function setSessionUnlocked(unlocked) {
   state.sessionUnlocked = !!unlocked;
-  const pill = $("#sessionPill");
-  const lockBtn = $("#lockBtn");
+  const toggle = $("#sessionToggle");
+  const label = $("#sessionToggleLabel");
   if (!state.adminRequired) {
-    pill.hidden = true;
-    lockBtn.hidden = true;
+    toggle.hidden = true;
     return;
   }
-  pill.hidden = false;
-  pill.textContent = unlocked ? "Admin session: unlocked" : "Admin session: locked";
-  pill.classList.toggle("is-locked", !unlocked);
-  lockBtn.hidden = !unlocked;
+  toggle.hidden = false;
+  toggle.classList.toggle("is-unlocked", !!unlocked);
+  toggle.classList.toggle("is-locked", !unlocked);
+  toggle.setAttribute("aria-pressed", unlocked ? "true" : "false");
+  toggle.setAttribute(
+    "aria-label",
+    unlocked ? "Unlocked — click to lock or sign out" : "Locked — click to unlock",
+  );
+  label.textContent = unlocked ? "Unlocked" : "Locked";
 }
 
-$("#lockBtn").addEventListener("click", () => {
+async function lockOrSignOutSession() {
+  // OIDC session: same path as Sign out.
+  if (!$("#whoami").hidden) {
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } catch {
+      // session ends once CSRF passes; reload to a clean locked console
+    }
+    setCsrf("");
+    window.location.assign("/");
+    return;
+  }
   setToken("");
   setCsrf("");
   setSessionUnlocked(false);
-  $("#authForm").hidden = false;
-  setStatus("Admin session locked. Enter the token again to continue.", "ok");
+  if (state.sso) $("#signinBox").hidden = false;
+  if (state.tokenConfigured && state.tokenAccepted !== false) {
+    $("#authForm").hidden = false;
+  }
+  setStatus(
+    state.tokenConfigured
+      ? "Admin session locked. Enter the token again to continue."
+      : "Signed out. Sign in again to continue.",
+    "ok",
+  );
+}
+
+function openUnlockPrompt() {
+  if (state.sso) {
+    $("#signinBox").hidden = false;
+    $("#signinBox").scrollIntoView({ block: "nearest" });
+  }
+  if (state.tokenConfigured && state.tokenAccepted !== false) {
+    const form = $("#authForm");
+    form.hidden = false;
+    form.querySelector('input[name="token"]')?.focus();
+  }
+}
+
+$("#sessionToggle").addEventListener("click", () => {
+  if (!state.adminRequired) return;
+  if (state.sessionUnlocked) {
+    lockOrSignOutSession();
+    return;
+  }
+  openUnlockPrompt();
 });
 
 function normalizeHex(value) {
@@ -816,25 +860,6 @@ function updateDeptMatchCount() {
 $("#assignDepartment").addEventListener("change", updateDeptMatchCount);
 updateDeptMatchCount();
 
-const PROVIDER_TITLES = {
-  directory: "Where licensed users are loaded from (CSV import, Microsoft 365, or Google Workspace).",
-  assets: "Where shared images are stored (local disk or registered HTTPS URLs).",
-  deploy: "How signatures are delivered (export package, Gmail push, or other adapters).",
-};
-
-function renderProviders(p) {
-  $("#providerBadges").replaceChildren(
-    ...[
-      ["directory", p.directory],
-      ["assets", p.assets],
-      ["deploy", p.deploy],
-    ].map(([key, value]) => el("span", `${key}: ${value}`, "provider-meta", {
-      title: PROVIDER_TITLES[key] || "",
-      "aria-label": `${key} adapter: ${value}. ${PROVIDER_TITLES[key] || ""}`,
-    }))
-  );
-}
-
 function showPreviewEmpty() {
   const pane = $("#previewPane");
   pane.replaceChildren();
@@ -850,13 +875,12 @@ function showPreviewEmpty() {
 }
 
 async function loadAll() {
-  const [org, templates, employees, legal, assets, providers] = await Promise.all([
+  const [org, templates, employees, legal, assets] = await Promise.all([
     api("/api/org"),
     api("/api/templates"),
     api("/api/employees"),
     api("/api/legal"),
     api("/api/assets"),
-    api("/api/providers"),
   ]);
   state = { ...state, org, templates, employees, legal, assets };
   fillOrgForm(org);
@@ -866,7 +890,6 @@ async function loadAll() {
   renderEmployees();
   renderAssets();
   renderRollout();
-  renderProviders(providers);
   await renderRolloutConnectors();
   if (state.rulesEnabled) {
     await loadRules(); // People's "Assigned by" needs rule labels
@@ -1184,8 +1207,9 @@ async function start() {
   const health = await api("/api/health");
   state.adminRequired = health.admin_required;
   state.sso = !!health.sso_enabled;
+  state.tokenConfigured = !!health.admin_token_configured;
   state.tokenAccepted = health.admin_token_accepted !== false;
-  state.rulesEnabled = !!health.admin_token_configured || state.sso;
+  state.rulesEnabled = state.tokenConfigured || state.sso;
   state.outlookAddin = health.outlook_addin || "off";
   if (!health.admin_required) {
     setSessionUnlocked(true);
@@ -1209,7 +1233,7 @@ async function start() {
       await loadAll();
       form.hidden = true;
       setSessionUnlocked(true);
-      setStatus(""); // session state lives in the header pill; reserve banners for real feedback
+      setStatus(""); // session state lives in the header toggle; reserve banners for real feedback
       const active = $(".tab.active")?.dataset.tab;
       if (active === "audit") loadAudit();
     } catch (err) {

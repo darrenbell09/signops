@@ -336,8 +336,14 @@ def test_console_ux_critique_structure():
     html = (STATIC / "index.html").read_text()
     css = (STATIC / "styles.css").read_text()
     app = (STATIC / "app.js").read_text()
-    assert 'id="sessionPill"' in html and 'id="lockBtn"' in html
-    assert "Admin session: unlocked" in app and 'setStatus("Unlocked."' not in app
+    assert 'id="sessionToggle"' in html and 'id="sessionToggleLabel"' in html
+    assert 'id="sessionPill"' not in html and 'id="lockBtn"' not in html
+    assert 'id="providerBadges"' not in html
+    assert "providerBadges" not in app and "renderProviders" not in app
+    assert "sessionToggle" in app and "Unlocked" in app and "Locked" in app
+    assert 'setStatus("Unlocked."' not in app
+    assert "session-toggle" in css and "session-toggle-thumb" in css
+    assert "border-radius: 999px" not in css  # enterprise rectangular chrome, no pills
     assert 'data-tab="assets"' in html.split('data-tab="org"', 1)[1].split("Signatures", 1)[0]
     assert "Setup" in html and "Signatures" in html and "Deliver" in html
     assert 'id="primaryColorHex"' in html and 'id="accentColorHex"' in html
@@ -345,7 +351,6 @@ def test_console_ux_critique_structure():
     assert "min-height: 100vh" in css
     assert "animation: fade" not in css  # tab switches must not wash out mid-fade
     assert "flex-wrap: nowrap" in css  # desktop nav keeps Setup/Signatures/Deliver on one row
-    assert "border-radius: 999px" not in css  # enterprise rectangular chrome, no pills
     assert "@font-face" in css and "IBM Plex Sans" in css and "IBM Plex Mono" in css
     assert "font-display: swap" in css
     assert "ui-serif" not in css and "var(--display)" not in css
@@ -353,11 +358,6 @@ def test_console_ux_critique_structure():
     assert "--label: #334145" in css  # form labels/legends stay slate; teal is for interactive only
     assert "color: var(--label)" in css
     assert "#E6EBEB" in css  # neutral disabled primary buttons
-    assert 'id="providerBadges"' in html
-    assert '"provider-meta"' in app  # header providers stay unboxed (IDs unchanged)
-    assert "#providerBadges" in css and "provider-meta" in css  # quiet unboxed provider line
-    assert ".badge.session-pill::before" in css  # 7px status dot, not a bordered chip
-    assert "#E6F4F1" not in css  # no boxed unlocked session chip
     assert "#f3f0e8" not in css.lower() and "#f6e7dc" not in css.lower() and "#efebe1" not in css.lower()
     assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
     assert "#assignPinBtn" in css  # content-width pin button, not stretched grid cell

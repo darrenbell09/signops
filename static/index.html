@@ -18,10 +18,11 @@
         </div>
       </div>
       <div class="top-actions">
-        <div class="top-meta" id="providerBadges"></div>
         <div class="top-meta" id="sessionMeta">
-          <span class="badge session-pill" id="sessionPill" hidden>Admin session: locked</span>
-          <button type="button" class="btn ghost small" id="lockBtn" hidden>Lock</button>
+          <button type="button" class="session-toggle is-locked" id="sessionToggle" hidden aria-pressed="false">
+            <span class="session-toggle-track" aria-hidden="true"><span class="session-toggle-thumb"></span></span>
+            <span id="sessionToggleLabel">Locked</span>
+          </button>
         </div>
         <div class="top-meta" id="whoami" hidden>
           <span class="meta" id="whoamiName"></span>
