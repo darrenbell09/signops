@@ -1,0 +1,60 @@
+name: Pro / MSP Waitlist & Interest
+description: Raise your hand for upcoming SignOps Pro / MSP features (hosted or paid self-hosted)
+title: "[Waitlist] "
+labels: ["waitlist"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SignOps open core (single-organization self-hosted) is free forever under Apache 2.0.
+        If you'd be interested in upcoming **Pro / MSP** capabilities, let us know what you need below (please don't include secrets or private tenant IDs).
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Preferred deployment model
+      options:
+        - Paid self-hosted Docker license (run in our own cloud/VPC)
+        - Managed hosted SaaS
+        - Either / open to both
+    validations:
+      required: true
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Which commercial features matter most to you?
+      options:
+        - label: MSP multi-tenant management (one console for multiple client tenants)
+        - label: Scheduled & rotating campaign banners + click analytics
+        - label: Advanced governance (link/image domain allowlists, two-person approval, real-time change alerts)
+        - label: SAML 2.0 SSO & granular RBAC
+        - label: Optional self-hosted SMTP relay container (for native Apple Mail / iOS Mail / CRMs)
+        - label: Commercial support / SLA
+  - type: dropdown
+    id: scale
+    attributes:
+      label: Organization or MSP scale
+      options:
+        - Under 50 licensed users
+        - 50–250 licensed users
+        - 250–1,000 licensed users
+        - 1,000+ licensed users
+        - MSP managing 2–10 client tenants
+        - MSP managing 10–50 client tenants
+        - MSP managing 50+ client tenants
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Primary mail platform
+      options:
+        - Microsoft 365
+        - Google Workspace
+        - Both Microsoft 365 and Google Workspace
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else we should know?
+      placeholder: Timeline, must-have integrations, or what would make this an easy yes for your team.
