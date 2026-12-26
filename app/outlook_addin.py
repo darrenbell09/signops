@@ -11,9 +11,9 @@ Security:
   sign-in JWKS cache): issuer, audience and authorized party are the add-in app, tenant pinned,
   ``access_as_user`` scope, v2 tokens only, no app-only or guest tokens, exp/iat/nbf.
 - The caller is derived only from the verified token (``oid``, then ``preferred_username``).
-- Optional ``from_email`` may name a shared mailbox signature only when IT has authorized it
-  (``is_shared_mailbox`` + ``shared_mailbox_delegates``, or
-  ``OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES``). Personal mailboxes stay fail-closed (403).
+- Optional ``from_email`` may name another mailbox's signature only when IT has authorized it
+  (explicit ``shared_mailbox_delegates`` row for a shared or user mailbox, or
+  ``OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES``). Unauthorized addresses stay fail-closed (403).
 - Tokens are never logged or echoed; refusals log a short reason code.
 """
 

@@ -17,7 +17,7 @@ const LABELS = {
   employee_update: "Person edited",
   employee_active_changed: "Person activated/deactivated",
   shared_mailbox_flag_changed: "Shared mailbox flag changed",
-  shared_mailbox_delegates_set: "Shared mailbox delegates set",
+  shared_mailbox_delegates_set: "Mailbox delegates set",
   directory_sync: "Directory sync",
   gmail_push_preview: "Gmail push previewed",
   gmail_signature_push: "Gmail signature push",

@@ -477,8 +477,8 @@ function renderEmployees() {
       }));
     }
     if (state.outlookAddin === "on") {
-      actions.append(button("Shared mailbox", "btn ghost small", (e) => openSharedMailbox(emp, e.currentTarget), {
-        "aria-label": `Manage shared mailbox delegates for ${emp.email}`,
+      actions.append(button("Delegates", "btn ghost small", (e) => openSharedMailbox(emp, e.currentTarget), {
+        "aria-label": `Manage delegates for ${emp.email}`,
       }));
     }
     actions.append(button("Preview", "btn ghost small", () => {
@@ -520,14 +520,15 @@ async function openSharedMailbox(emp, opener) {
   if (!dlg) return;
   dlg.replaceChildren();
   const head = el("div", "", "drawer-head");
-  head.append(el("h2", "Shared mailbox", "", { id: "sharedMailboxDialogTitle" }));
+  head.append(el("h2", "Shared & delegates", "", { id: "sharedMailboxDialogTitle" }));
   head.append(button("Close", "btn ghost small", () => dlg.close()));
   dlg.append(head);
   dlg.append(el("p", personLabel(emp), "meta"));
   dlg.append(el(
     "p",
-    "Only IT-authorized shared mailboxes can be requested when someone composes From: that address. "
-    + "Personal licensed users stay locked: a colleague’s address can never be used to fetch their signature.",
+    "Authorize licensed users who may insert this address’s signature when they compose From: it "
+    + "(shared mailboxes or delegated user mailboxes such as Send As / Send on Behalf). "
+    + "Without an explicit delegate, a colleague’s address can never be used to fetch their signature.",
     "lede",
   ));
 
@@ -536,6 +537,11 @@ async function openSharedMailbox(emp, opener) {
   flag.checked = !!emp.is_shared_mailbox;
   flagLabel.append(flag, document.createTextNode(" Treat this address as a shared mailbox"));
   dlg.append(flagLabel);
+  dlg.append(el(
+    "p",
+    "The shared-mailbox badge is independent of delegates. Clearing it does not remove authorized delegates.",
+    "meta",
+  ));
 
   const delegatesBox = el("div", "", "field");
   delegatesBox.append(el("p", "Licensed users who may insert this mailbox’s signature", "meta"));
@@ -544,12 +550,12 @@ async function openSharedMailbox(emp, opener) {
   dlg.append(delegatesBox);
 
   const selected = new Set();
-  let loaded = [];
+  let loaded = { delegates: [] };
   try {
     const data = await api(`/api/employees/${emp.id}/shared-mailbox-delegates`);
     for (const d of data.delegates || []) selected.add(d.employee_id);
   } catch (err) {
-    setStatus(err.message || "Could not load shared mailbox delegates.", "err");
+    setStatus(err.message || "Could not load delegates.", "err");
   }
 
   function renderDelegateChoices() {
@@ -573,12 +579,6 @@ async function openSharedMailbox(emp, opener) {
   }
   renderDelegateChoices();
 
-  function syncDelegateEnabled() {
-    list.querySelectorAll("input").forEach((input) => { input.disabled = !flag.checked; });
-  }
-  flag.addEventListener("change", syncDelegateEnabled);
-  syncDelegateEnabled();
-
   const foot = el("div", "", "drawer-foot");
   const right = el("div", "", "right");
   right.append(button("Cancel", "btn ghost", () => dlg.close()));
@@ -586,23 +586,21 @@ async function openSharedMailbox(emp, opener) {
     try {
       const updated = await api(`/api/employees/${emp.id}`, jsonBody("PATCH", { is_shared_mailbox: flag.checked }));
       Object.assign(emp, updated);
-      if (flag.checked) {
-        loaded = await api(
-          `/api/employees/${emp.id}/shared-mailbox-delegates`,
-          jsonBody("PUT", { delegate_ids: [...selected] }),
-        );
-      }
+      loaded = await api(
+        `/api/employees/${emp.id}/shared-mailbox-delegates`,
+        jsonBody("PUT", { delegate_ids: [...selected] }),
+      );
       state.employees = await api("/api/employees");
       renderEmployees();
+      const n = (loaded.delegates || []).length;
       setStatus(
-        flag.checked
-          ? `Shared mailbox saved · ${num((loaded.delegates || []).length)} delegate${(loaded.delegates || []).length === 1 ? "" : "s"}.`
-          : "Shared mailbox flag cleared. Delegates removed.",
+        `Delegates saved · ${num(n)} licensed user${n === 1 ? "" : "s"}`
+        + (flag.checked ? " · shared mailbox badge on." : "."),
         "ok",
       );
       dlg.close();
     } catch (err) {
-      setStatus(err.message || "Could not save shared mailbox settings.", "err");
+      setStatus(err.message || "Could not save delegate settings.", "err");
     }
   }));
   foot.append(right);
