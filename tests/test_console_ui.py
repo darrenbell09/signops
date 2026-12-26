@@ -341,10 +341,16 @@ def test_console_ux_critique_structure():
     assert 'data-tab="assets"' in html.split('data-tab="org"', 1)[1].split("Signatures", 1)[0]
     assert "Setup" in html and "Signatures" in html and "Deliver" in html
     assert 'id="primaryColorHex"' in html and 'id="accentColorHex"' in html
-    assert "font-weight: 400" in css and "accent-color: var(--forest)" in css
+    assert "font-weight: 400" in css and "accent-color: var(--accent)" in css
     assert "min-height: 100vh" in css
     assert "animation: fade" not in css  # tab switches must not wash out mid-fade
     assert "flex-wrap: nowrap" in css  # desktop nav keeps Setup/Signatures/Deliver on one row
+    assert "border-radius: 999px" not in css  # enterprise rectangular chrome, no pills
+    assert "@font-face" in css and "IBM Plex Sans" in css and "IBM Plex Mono" in css
+    assert "font-display: swap" in css
+    assert "ui-serif" not in css and "var(--display)" not in css
+    assert "--accent: #0F766E" in css and "--bg: #F4F6F6" in css
+    assert "#f3f0e8" not in css.lower() and "#f6e7dc" not in css.lower() and "#efebe1" not in css.lower()
     assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
     assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
     assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
@@ -364,7 +370,18 @@ def test_console_ux_critique_structure():
     assert 'rel="icon" type="image/svg+xml" href="/static/logo.svg"' in html
     assert 'src="/static/logo.svg"' in html
     assert (STATIC / "logo.svg").is_file()
-    assert "#0B3D2E" in (STATIC / "logo.svg").read_text()
+    assert "#0B3D2E" in (STATIC / "logo.svg").read_text()  # Logo A unchanged (not recolored for Option B)
+    fonts_dir = STATIC / "fonts"
+    for name in (
+        "ibm-plex-sans-latin-400.woff2",
+        "ibm-plex-sans-latin-500.woff2",
+        "ibm-plex-sans-latin-600.woff2",
+        "ibm-plex-mono-latin-400.woff2",
+        "ibm-plex-mono-latin-500.woff2",
+        "LICENSE.txt",
+    ):
+        assert (fonts_dir / name).is_file(), name
+    assert "Open Font License" in (fonts_dir / "LICENSE.txt").read_text()
     # Do not assert README.md: CI removes docs/README before pytest so docs-only PRs can skip.
 
 
