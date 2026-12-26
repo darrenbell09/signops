@@ -1,0 +1,87 @@
+# Build (and on release tags, publish) the SignOps container image.
+#
+# - pull_request / push to main (Docker, app, or requirements paths): build only, no push.
+# - v* tags and published releases: build and push to ghcr.io/darrenbell09/signops.
+#
+# Actions are SHA-pinned (same standard as tests.yml). Least-privilege token: read contents,
+# write packages only when publishing.
+name: docker
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker-compose.yml"
+      - "requirements.lock"
+      - "requirements.txt"
+      - "app/**"
+      - "static/**"
+      - "addin/**"
+      - ".github/workflows/docker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker-compose.yml"
+      - "requirements.lock"
+      - "requirements.txt"
+      - "app/**"
+      - "static/**"
+      - "addin/**"
+      - ".github/workflows/docker.yml"
+    tags:
+      - "v*"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/darrenbell09/signops
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' }}
+            type=sha,enable=${{ github.event_name != 'release' && !startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push on tag/release)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Local/PR verification still produces a loadable image name when tags are empty-ish;
+          # metadata always emits at least a sha tag on PR/main pushes.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

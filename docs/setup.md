@@ -10,13 +10,43 @@ in production. It links to the detailed guides rather than repeating them:
 
 ## 1. Requirements
 
-- Python 3.11 or newer (3.11, 3.12 and 3.13 are tested in CI)
+- Python 3.11 or newer (3.11, 3.12 and 3.13 are tested in CI), **or** Docker Engine with
+  Compose v2
 - Git, to clone the repository
 - Node.js 20 or newer only if you run the Outlook add-in tests or change the add-in; running
   SignOps doesn't need Node
 - PowerShell 7 only if you want to run the server-rule script tests
 
 ## 2. Local quickstart
+
+### 2.0 Docker Compose (recommended for self-hosted IT)
+
+```bash
+git clone https://github.com/darrenbell09/signops.git
+cd signops
+./scripts/setup.sh --defaults    # writes a private .env and prints the admin token
+mkdir -p data/assets && sudo chown -R 10001:10001 data
+docker compose up -d
+```
+
+SignOps listens on [http://127.0.0.1:8742](http://127.0.0.1:8742) (loopback only). The compose
+file mounts `./data` for SQLite and uploaded assets, runs as non-root UID/GID `10001`
+(`signops`) inside the image, and sets `no-new-privileges`. Make the data directory writable
+by that user once (`mkdir -p data/assets && sudo chown -R 10001:10001 data`). Save the printed
+`SIGNOPS_ADMIN_TOKEN`.
+
+Optional PostgreSQL (same stack):
+
+```bash
+# In .env: DATABASE_URL=postgresql://signops:<password>@postgres:5432/signops
+#          POSTGRES_PASSWORD=<password>   # must match the URL
+docker compose --profile postgres up -d
+```
+
+Published images (when available): `ghcr.io/darrenbell09/signops:<tag>` — uncomment `image:` in
+`docker-compose.yml` instead of building locally.
+
+### 2.0b Local Python
 
 ```bash
 git clone https://github.com/darrenbell09/signops.git
@@ -137,11 +167,13 @@ npm test          # runs: node --test test/launchevent.test.js test/bundle-naa.t
 
 ## 3. Database: SQLite (default) or PostgreSQL
 
-- **SQLite** is the zero-config default: `DATABASE_URL=sqlite:///./data/signops.db`. The
-  process needs write access to `data/`.
+- **SQLite** is the zero-config default: `DATABASE_URL=sqlite:///./data/signops.db` (or
+  `sqlite:////app/data/signops.db` in the container). The process needs write access to
+  `data/` (Compose mounts `./data` there).
 - **PostgreSQL** is optional. Set `DATABASE_URL` to a `postgres://` or `postgresql://` URL;
   SignOps maps both to the psycopg 3 SQLAlchemy dialect, and psycopg is already in
-  `requirements.txt`.
+  `requirements.txt`. With Compose, use the optional `postgres` profile (section 2.0) and
+  point `DATABASE_URL` at the `postgres` service hostname.
 
   ```bash
   DATABASE_URL=postgresql://signops:<password>@db.example.org:5432/signops
