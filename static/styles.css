@@ -122,17 +122,18 @@ body {
   color: var(--ink);
   border: 1px solid var(--line);
 }
-/* Single Locked / Unlocked session toggle — squared, no header chip clutter. */
+/* Single Locked / Unlocked session toggle — track + label only, no outer frame. */
 .session-toggle {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 6px 10px 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--muted);
+  padding: 4px 2px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
   font: inherit;
   font-size: 0.82rem;
   font-weight: 600;
@@ -147,6 +148,7 @@ body {
   border-radius: 5px;
   background: #E6EBEB;
   border: 1px solid #D5DFE0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .session-toggle-thumb {
   position: absolute;
@@ -156,11 +158,15 @@ body {
   height: 12px;
   border-radius: 3px;
   background: #5A6B6E;
-  transition: left 0.15s ease;
+  transition: left 0.15s ease, background-color 0.15s ease;
+}
+.session-toggle.is-locked {
+  color: var(--ink);
 }
 .session-toggle.is-unlocked {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   color: var(--ink);
 }
 .session-toggle.is-unlocked .session-toggle-track {
@@ -170,6 +176,17 @@ body {
 .session-toggle.is-unlocked .session-toggle-thumb {
   left: 13px;
   background: #FFFFFF;
+}
+.session-toggle:hover .session-toggle-track {
+  border-color: #B7C4C6;
+  background: #DCE3E3;
+}
+.session-toggle.is-unlocked:hover .session-toggle-track {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.session-toggle:hover {
+  color: #0A1012;
 }
 .session-toggle:focus-visible {
   outline: 2px solid var(--accent);

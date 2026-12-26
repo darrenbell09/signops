@@ -343,6 +343,7 @@ def test_console_ux_critique_structure():
     assert "sessionToggle" in app and "Unlocked" in app and "Locked" in app
     assert 'setStatus("Unlocked."' not in app
     assert "session-toggle" in css and "session-toggle-thumb" in css
+    assert "background: transparent" in css and "box-shadow: none" in css  # no outer toggle frame/halo
     assert "border-radius: 999px" not in css  # enterprise rectangular chrome, no pills
     assert 'data-tab="assets"' in html.split('data-tab="org"', 1)[1].split("Signatures", 1)[0]
     assert "Setup" in html and "Signatures" in html and "Deliver" in html
