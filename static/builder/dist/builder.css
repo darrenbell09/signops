@@ -1,0 +1,471 @@
+/* SignOps visual builder — Graphite & Deep Teal; squared tabs/badges (2px). Fonts from parent page. */
+.sob-shell {
+  --sob-bg: #f4f6f6;
+  --sob-surface: #ffffff;
+  --sob-line: #d5dfe0;
+  --sob-ink: #11181c;
+  --sob-muted: #4b5b60;
+  --sob-accent: #0f766e;
+  --sob-accent-hover: #115e59;
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  color: var(--sob-ink);
+  background: var(--sob-bg);
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+}
+
+.sob-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.sob-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+  background: var(--sob-surface);
+  border-bottom: 1px solid var(--sob-line);
+}
+
+.sob-name-field {
+  flex: 1 1 180px;
+}
+.sob-name-input {
+  width: 100%;
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 10px;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+}
+
+.sob-mode-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.sob-tab {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 6px 12px;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  background: var(--sob-surface);
+  color: var(--sob-muted);
+  cursor: pointer;
+}
+.sob-tab.is-active {
+  background: var(--sob-accent-soft, #f0fdfa);
+  border-color: var(--sob-accent);
+  color: var(--sob-ink);
+  font-weight: 600;
+}
+.sob-tab-sm {
+  padding: 4px 8px;
+  font-size: 0.75rem;
+}
+
+.sob-top-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sob-btn {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 8px 14px;
+  border-radius: 2px;
+  border: 1px solid var(--sob-line);
+  cursor: pointer;
+  background: var(--sob-surface);
+}
+.sob-btn.primary {
+  background: var(--sob-accent);
+  border-color: var(--sob-accent);
+  color: #fff;
+}
+.sob-btn.primary:hover {
+  background: var(--sob-accent-hover);
+}
+.sob-btn.ghost {
+  background: transparent;
+}
+.sob-danger-text {
+  color: #be123c;
+}
+
+.sob-panes {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 260px;
+  gap: 0;
+  flex: 1;
+  min-height: 440px;
+}
+
+.sob-left,
+.sob-right {
+  padding: 12px;
+  background: var(--sob-surface);
+  border-right: 1px solid var(--sob-line);
+  overflow: auto;
+}
+.sob-right {
+  border-right: none;
+  border-left: 1px solid var(--sob-line);
+}
+
+.sob-rail-title {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.sob-meta {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--sob-muted);
+}
+
+.sob-palette {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.sob-palette-btn {
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  margin-bottom: 4px;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  background: #eaefef;
+  cursor: pointer;
+}
+.sob-palette-label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.sob-block-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.sob-block-chip {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  background: var(--sob-surface);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.sob-block-chip.is-active {
+  border-color: var(--sob-accent);
+  background: #f0fdfa;
+}
+
+.sob-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--sob-ink);
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.sob-badge-warn {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.sob-brand-kit .sob-brand-name {
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.sob-swatches {
+  display: flex;
+  gap: 8px;
+}
+.sob-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 2px;
+  border: 1px solid var(--sob-line);
+}
+
+.sob-center {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sob-context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  background: var(--sob-surface);
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+}
+.sob-context-field {
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sob-context-field select {
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 2px;
+  border: 1px solid var(--sob-line);
+}
+
+.sob-toggle-group {
+  display: flex;
+  gap: 2px;
+}
+
+.sob-email-frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  background: var(--sob-surface);
+  min-height: 280px;
+}
+.sob-email-chrome {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--sob-line);
+  background: #eaefef;
+}
+.sob-preview-iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 260px;
+  border: 0;
+  background: #f4f6f6;
+}
+.sob-email-frame.is-narrow .sob-preview-iframe {
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.sob-field,
+.sob-fieldset {
+  margin-bottom: 10px;
+  font-size: 0.85rem;
+}
+.sob-field input,
+.sob-raw-textarea {
+  width: 100%;
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+}
+.sob-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 0.85rem;
+}
+
+.sob-raw-pane {
+  padding: 12px 16px;
+  background: var(--sob-surface);
+  border-bottom: 1px solid var(--sob-line);
+}
+.sob-raw-textarea {
+  min-height: 160px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.8rem;
+}
+
+.sob-classic-placeholder {
+  padding: 24px;
+  text-align: center;
+  color: var(--sob-muted);
+}
+
+.sob-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 28, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+.sob-modal {
+  background: var(--sob-surface);
+  border-radius: 2px;
+  max-width: 560px;
+  width: 100%;
+  padding: 20px;
+  box-shadow: 0 12px 40px rgba(17, 24, 28, 0.15);
+}
+.sob-modal h3 {
+  margin: 0 0 12px;
+}
+.sob-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.sob-readonly-html {
+  max-height: 200px;
+  overflow: auto;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.7rem;
+  background: #eaefef;
+  padding: 8px;
+  border-radius: 2px;
+  white-space: pre-wrap;
+}
+.sob-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.85rem;
+}
+
+.sob-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.sob-gallery-card {
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  padding: 8px;
+  background: #eaefef;
+  cursor: pointer;
+  text-align: left;
+}
+.sob-gallery-name {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-top: 6px;
+}
+.sob-thumb svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 2px;
+}
+
+.sob-merge-row {
+  position: relative;
+  margin: 12px 0;
+}
+.sob-merge-menu {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  z-index: 5;
+  background: var(--sob-surface);
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  padding: 8px;
+  min-width: 200px;
+  box-shadow: var(--sob-shadow, 0 8px 24px rgba(17, 24, 28, 0.08));
+}
+.sob-merge-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.sob-merge-menu button:hover {
+  background: #f0fdfa;
+}
+
+.sob-deliverability-badge {
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #11181c;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  background: #eaefef;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.sob-deliverability-badge.sob-badge-ok {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+.sob-deliverability-badge.sob-badge-warn {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+.sob-deliverability-badge.is-open {
+  outline: 2px solid var(--sob-accent);
+  outline-offset: 1px;
+}
+.sob-deliverability-panel {
+  margin: 0 12px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sob-line);
+  border-radius: 2px;
+  background: var(--sob-surface);
+}
+.sob-deliverability-list {
+  margin: 0 0 8px;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+  color: var(--sob-ink);
+}
+.sob-deliverability-list li {
+  margin-bottom: 6px;
+}
+.sob-deliverability-list strong {
+  display: block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--sob-muted);
+}
+
+@media (max-width: 960px) {
+  .sob-panes {
+    grid-template-columns: 1fr;
+  }
+  .sob-left,
+  .sob-right {
+    border: none;
+    border-bottom: 1px solid var(--sob-line);
+  }
+}

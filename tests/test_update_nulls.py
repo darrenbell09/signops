@@ -28,6 +28,9 @@ def test_every_update_schema_is_audited():
 def test_null_is_refused_exactly_for_not_null_columns(schema):
     table = UPDATE_SCHEMAS[schema].__table__
     for field in schema.model_fields:
+        # API-only control fields (e.g. Phase 5 restore_visual / confirm_detach) are not columns.
+        if field not in table.c:
+            continue
         column = table.c[field]
         try:
             schema.model_validate({field: None})

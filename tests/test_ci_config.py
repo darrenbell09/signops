@@ -37,7 +37,7 @@ def test_tests_workflow_is_locked_down():
     assert "installs pwsh" not in wf and "Tests that need pwsh skip here" not in wf
 
 
-CI_WORKFLOWS = ["tests.yml", "addin-bundle.yml"]
+CI_WORKFLOWS = ["tests.yml", "addin-bundle.yml", "builder-bundle.yml"]
 
 
 @pytest.mark.parametrize("name", CI_WORKFLOWS)
@@ -81,6 +81,8 @@ def test_the_suite_runs_with_pwsh_required_and_without_docs():
     assert all("continue-on-error" not in s for s in steps)
     addin = yaml.safe_load((ROOT / ".github/workflows/addin-bundle.yml").read_text())[True]["pull_request"]
     assert addin == {"paths": ["addin/**", ".github/workflows/addin-bundle.yml"]}
+    builder = yaml.safe_load((ROOT / ".github/workflows/builder-bundle.yml").read_text())[True]["pull_request"]
+    assert builder == {"paths": ["static/builder/**", ".github/workflows/builder-bundle.yml"]}
 
 
 def test_a_missing_pwsh_fails_when_required(tmp_path):

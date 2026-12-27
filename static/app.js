@@ -482,7 +482,29 @@ async function refreshTemplatePreview() {
   try {
     // Live form draft always uses the fixed sample person so toggles update before save.
     const data = await api("/api/templates/preview", jsonBody("POST", templateDraftBody()));
-    card.replaceChildren(sandboxFrame(data.preview_html || data.html, "Template live preview", "sandbox-frame"));
+    const warnings = data.deliverability_warnings || [];
+    const frame = sandboxFrame(data.preview_html || data.html, "Template live preview", "sandbox-frame");
+    const badge = el(
+      "button",
+      warnings.length
+        ? `Deliverability: ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`
+        : "Deliverability: OK",
+      `btn ghost small deliverability-badge${warnings.length ? " is-warn" : ""}`,
+      { type: "button", "aria-expanded": "false" },
+    );
+    const list = el("ul", "", "deliverability-list meta");
+    list.hidden = true;
+    for (const w of warnings) {
+      list.append(el("li", `${w.code}: ${w.message}`));
+    }
+    if (!warnings.length) {
+      list.append(el("li", "No deliverability warnings for this preview."));
+    }
+    badge.addEventListener("click", () => {
+      list.hidden = !list.hidden;
+      badge.setAttribute("aria-expanded", list.hidden ? "false" : "true");
+    });
+    card.replaceChildren(badge, list, frame);
   } catch (err) {
     card.replaceChildren(el("p", `Preview unavailable: ${err.message}`, "meta err-text"));
   }
@@ -551,6 +573,80 @@ $("#templateForm").addEventListener("submit", async (e) => {
     setStatus(err.message, "err");
   }
 });
+
+// ---- Phase 5 Visual Designer ---------------------------------------------------------------
+
+let builderLoaded = false;
+
+async function ensureBuilderModule() {
+  if (builderLoaded && window.SignOpsBuilder) return window.SignOpsBuilder;
+  await import("/static/builder/dist/builder.js");
+  builderLoaded = true;
+  return window.SignOpsBuilder;
+}
+
+async function openVisualDesigner() {
+  const root = $("#builderRoot");
+  const classic = $("#classicTemplateLayout");
+  const form = $("#templateForm");
+  const id = form?.id?.value;
+  const tpl = state.templates.find((t) => t.id === Number(id)) || {
+    name: form?.name?.value || "New template",
+    editor_mode: "visual",
+    visual_json: null,
+    html_body: null,
+    compact_html: null,
+  };
+  const kits = state.brandKits || [];
+  const kit = kits.find((k) => k.id === tpl.brand_kit_id) || kits[0] || state.org;
+  try {
+    const SignOpsBuilder = await ensureBuilderModule();
+    classic.hidden = true;
+    root.hidden = false;
+    $("#closeVisualDesigner").hidden = false;
+    $("#openVisualDesigner").hidden = true;
+    SignOpsBuilder.unmount?.();
+    SignOpsBuilder.mount(root, {
+      template: tpl,
+      brandKitSummary: {
+        name: kit?.name || kit?.brand_name || state.org?.name || "",
+        primary_color: kit?.primary_color || state.org?.primary_color,
+        accent_color: kit?.accent_color || state.org?.accent_color,
+      },
+      employees: (state.employees || []).filter((e) => e.active !== false).slice(0, 200),
+      fetchPreview: async (body) => api("/api/templates/preview", jsonBody("POST", body)),
+      onSave: async (payload) => {
+        const body = { ...payload };
+        const tid = form.id.value;
+        const saved = tid
+          ? await api(`/api/templates/${tid}`, jsonBody("PATCH", body))
+          : await api("/api/templates", jsonBody("POST", body));
+        state.templates = await api("/api/templates");
+        fillTemplateForm(state.templates.find((t) => t.id === saved.id));
+        setStatus("Visual template saved.", "ok");
+        clearPreviewCache();
+      },
+      onNavigateTemplates: () => closeVisualDesigner(),
+      onModeChange: () => {},
+    });
+  } catch (err) {
+    setStatus(`Visual Designer unavailable: ${err.message}`, "err");
+  }
+}
+
+function closeVisualDesigner() {
+  const root = $("#builderRoot");
+  window.SignOpsBuilder?.unmount?.();
+  root.hidden = true;
+  root.replaceChildren();
+  $("#classicTemplateLayout").hidden = false;
+  $("#closeVisualDesigner").hidden = true;
+  $("#openVisualDesigner").hidden = false;
+  scheduleTemplatePreview();
+}
+
+$("#openVisualDesigner")?.addEventListener("click", () => openVisualDesigner());
+$("#closeVisualDesigner")?.addEventListener("click", () => closeVisualDesigner());
 
 // ---- legal, people, assets, rollout -------------------------------------------------------
 

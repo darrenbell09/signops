@@ -18,7 +18,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Features
 
-- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional compact signature on Outlook replies/forwards
+- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional **Visual Signature Designer** (IT-only, `@usewaypoint/email-builder` self-hosted bundle) plus Classic and Raw HTML modes; optional compact signature on Outlook replies/forwards
 - Optional **multi-brand kits per tenant** for subsidiaries or email domains inside a single Microsoft 365 or Google Workspace tenant (employee → exact sender domain → template → organization fallback)
 - Optional **internal vs. external signature rules** for the Outlook add-in (exact domain match on To/Cc/Bcc; compact or no signature for internal-only mail; Gmail stays per-mailbox)
 - Versioned **legal notice** with a hidden dedup marker, so threads don't stack notices

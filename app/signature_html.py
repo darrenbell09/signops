@@ -206,19 +206,77 @@ def _scheme(url: str) -> str:
     return urlparse(compact).scheme.lower()
 
 
+# Phase 5: template bodies store {{merge_tokens}} in href/src before employee merge.
+_MERGE_TOKEN_ATTR = re.compile(r"^\{\{\s*[a-z_][a-z0-9_]*\s*\}\}$")
+_MERGE_TOKEN_ANY = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
+# Safe placeholders used only during sanitization of tokenized template HTML.
+_TOKEN_HTTPS = "https://signops.invalid/merge-token"
+_TOKEN_MAILTO = "mailto:merge-token@signops.invalid"
+
+
+def _protect_merge_tokens(html: str) -> tuple[str, list[str]]:
+    """Replace {{token}} attribute values with safe https/mailto placeholders for sanitization."""
+    saved: list[str] = []
+
+    def repl_href_src(match: re.Match[str]) -> str:
+        attr, quote, value = match.group(1), match.group(2), match.group(3)
+        if not _MERGE_TOKEN_ANY.search(value):
+            return match.group(0)
+        # Pure token or token-only value → placeholder by scheme intent.
+        token_name = ""
+        m = _MERGE_TOKEN_ATTR.match(value.strip())
+        if m:
+            token_name = value.strip()
+        else:
+            # Mixed text with tokens: still protect whole value.
+            token_name = value
+        idx = len(saved)
+        saved.append(value)
+        placeholder = _TOKEN_MAILTO if "email" in token_name else _TOKEN_HTTPS
+        return f"{attr}={quote}{placeholder}#t{idx}{quote}"
+
+    protected = re.sub(
+        r'\b(href|src)=(["\'])(.*?)\2',
+        repl_href_src,
+        html or "",
+        flags=re.I | re.S,
+    )
+    return protected, saved
+
+
+def _restore_merge_tokens(html: str, saved: list[str]) -> str:
+    out = html or ""
+    for idx, original in enumerate(saved):
+        out = out.replace(f"{_TOKEN_HTTPS}#t{idx}", original)
+        out = out.replace(f"{_TOKEN_MAILTO}#t{idx}", original)
+    return out
+
+
 def sanitize_signature(
     html: str,
     max_chars: int = GMAIL_SIGNATURE_MAX_CHARS,
     *,
     block_http_links: bool = True,
     hard_limit: int = GMAIL_SIGNATURE_MAX_CHARS,
+    allow_merge_tokens: bool = False,
 ) -> SanitizeResult:
     """``hard_limit`` is the client's own ceiling (Gmail 10,000 by default; the Outlook add-in
-    passes 30,000); ``max_chars`` can only make it stricter."""
+    passes 30,000); ``max_chars`` can only make it stricter.
+
+    ``allow_merge_tokens``: when True, ``{{token}}`` values in href/src are preserved through
+    sanitization (Phase 5 template html_body / compact_html). After employee merge, call again
+    with allow_merge_tokens=False.
+    """
+    saved: list[str] = []
+    source = html or ""
+    if allow_merge_tokens:
+        source, saved = _protect_merge_tokens(source)
     parser = _Sanitizer(block_http_links=block_http_links)
-    parser.feed(html or "")
+    parser.feed(source)
     parser.close()
     clean = parser.result().strip()
+    if saved:
+        clean = _restore_merge_tokens(clean, saved)
     errors = set(parser.errors)
     limit = min(max_chars, hard_limit)
     if not clean:

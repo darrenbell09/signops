@@ -267,6 +267,35 @@ class LegalOut(BaseModel):
     created_at: datetime
 
 
+EDITOR_MODES = frozenset({"classic", "visual", "raw_html"})
+
+
+def _editor_mode(value: str | None) -> str | None:
+    if value is None:
+        return None
+    mode = (value or "").strip().lower()
+    if mode not in EDITOR_MODES:
+        raise ValueError('editor_mode must be "classic", "visual", or "raw_html"')
+    return mode
+
+
+def _sanitize_template_html(value: str | None) -> str | None:
+    """Sanitize client-submitted html_body / compact_html on every save (S1/S4).
+
+    Allows ``{{merge_tokens}}`` in href/src so Visual/Raw template bodies can be stored
+    before employee merge; scripts, handlers, data:/http: images still fail closed.
+    """
+    if value is None:
+        return None
+    result = sanitize_signature(value or "", block_http_links=True, allow_merge_tokens=True)
+    if not result.ok or not result.html.strip():
+        raise ValueError(
+            "html must be non-empty after sanitization "
+            f"(errors: {', '.join(result.errors) or 'empty'})"
+        )
+    return result.html
+
+
 class TemplateCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     layout: str = "classic"
@@ -283,11 +312,29 @@ class TemplateCreate(BaseModel):
     compact_reply_enabled: bool = False
     compact_include_legal: bool = False
     brand_kit_id: StrictInt | None = None  # same-org kit; null = unset
+    # Phase 5 (optional; default classic keeps existing clients byte-identical).
+    editor_mode: str = "classic"
+    visual_json: str | None = None
+    html_body: str | None = None
+    compact_html: str | None = None
+    # Client may request detach/restore; server owns visual_snapshot_json.
+    restore_visual: bool = False
+    starter_layout: str | None = None
 
     @field_validator("cta_url")
     @classmethod
     def _https_links(cls, value):
         return _link(value)
+
+    @field_validator("editor_mode")
+    @classmethod
+    def _mode(cls, value):
+        return _editor_mode(value) or "classic"
+
+    @field_validator("html_body", "compact_html")
+    @classmethod
+    def _html(cls, value):
+        return _sanitize_template_html(value)
 
 
 class TemplateUpdate(BaseModel):
@@ -306,14 +353,21 @@ class TemplateUpdate(BaseModel):
     compact_reply_enabled: bool | None = None
     compact_include_legal: bool | None = None
     brand_kit_id: StrictInt | None = None  # null clears the kit assignment
+    editor_mode: str | None = None
+    visual_json: str | None = None
+    html_body: str | None = None
+    compact_html: str | None = None
+    restore_visual: bool | None = None
+    starter_layout: str | None = None
+    confirm_detach: bool | None = None  # required true when Visual → Raw HTML edit
 
     # Omit a field to leave it unchanged. An explicit null for a NOT NULL column used to reach
     # the database and 500 on IntegrityError; reject it as a validation error (422) instead.
-    # legal_notice_id / brand_kit_id may be null.
+    # legal_notice_id / brand_kit_id / visual_json / html bodies may be null.
     @field_validator(
         "name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",
         "social_x", "social_website", "locked", "is_default",
-        "compact_reply_enabled", "compact_include_legal",
+        "compact_reply_enabled", "compact_include_legal", "editor_mode",
     )
     @classmethod
     def _no_null(cls, v):
@@ -323,6 +377,16 @@ class TemplateUpdate(BaseModel):
     @classmethod
     def _https_links(cls, value):
         return _link(value)
+
+    @field_validator("editor_mode")
+    @classmethod
+    def _mode(cls, value):
+        return _editor_mode(value)
+
+    @field_validator("html_body", "compact_html")
+    @classmethod
+    def _html(cls, value):
+        return _sanitize_template_html(value)
 
 
 class TemplateOut(BaseModel):
@@ -345,6 +409,11 @@ class TemplateOut(BaseModel):
     compact_reply_enabled: bool = False
     compact_include_legal: bool = False
     brand_kit_id: int | None = None
+    editor_mode: str = "classic"
+    visual_json: str | None = None
+    visual_snapshot_json: str | None = None
+    html_body: str | None = None
+    compact_html: str | None = None
     created_at: datetime
 
 
@@ -364,13 +433,33 @@ class TemplateDraftPreview(BaseModel):
     legal_notice_id: StrictInt | None = None
     brand_kit_id: StrictInt | None = None
     include_legal: bool = True
+    compact_reply_enabled: bool = False
     compact_include_legal: bool = False
     variant: Literal["full", "compact"] = "full"
+    # Phase 5 preview context
+    editor_mode: str = "classic"
+    visual_json: str | None = None
+    html_body: str | None = None
+    compact_html: str | None = None
+    employee_id: StrictInt | None = None
+    audience: Literal["external", "internal"] = "external"
+    compose: Literal["new", "reply"] = "new"
+    width: Literal["desktop", "narrow"] = "desktop"
 
     @field_validator("cta_url")
     @classmethod
     def _https_links(cls, value):
         return _link(value)
+
+    @field_validator("editor_mode")
+    @classmethod
+    def _mode(cls, value):
+        return _editor_mode(value) or "classic"
+
+    @field_validator("html_body", "compact_html")
+    @classmethod
+    def _html(cls, value):
+        return _sanitize_template_html(value)
 
 
 class EmployeeOut(BaseModel):
@@ -623,6 +712,12 @@ class AssignByDepartment(BaseModel):
     template_id: int
 
 
+class DeliverabilityWarningOut(BaseModel):
+    code: str
+    severity: str
+    message: str
+
+
 class RenderOut(BaseModel):
     employee_id: int
     email: EmailStr | str
@@ -631,6 +726,9 @@ class RenderOut(BaseModel):
     deploy: dict
     preview_html: str | None = None  # Rewritten for preview iframe only; html is for Copy HTML
     variant: Literal["full", "compact"] = "full"
+    missing_fields: list[str] = []  # Phase 5: empty employee fields after merge
+    # Phase 5 advisory deliverability (preview only; never blocks save).
+    deliverability_warnings: list[DeliverabilityWarningOut] = []
 
 
 class ProvidersOut(BaseModel):

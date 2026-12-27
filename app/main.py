@@ -438,6 +438,14 @@ def delete_brand_kit(kit_id: int, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=204)
 
 
+def _visual_http_error(exc: Exception) -> HTTPException:
+    from app.visual import VisualValidationError
+
+    if isinstance(exc, VisualValidationError):
+        return HTTPException(422, {"code": exc.code, "message": exc.message})
+    return HTTPException(422, {"code": "visual_error", "message": str(exc)})
+
+
 @app.post("/api/templates", response_model=schemas.TemplateOut)
 def create_template(
     payload: schemas.TemplateCreate, db: Session = Depends(get_db)
@@ -455,7 +463,14 @@ def create_template(
             .all()
         ):
             tpl.is_default = False
-    tpl = models.SignatureTemplate(organization_id=org.id, **payload.model_dump())
+    data = payload.model_dump()
+    # Phase 5 fields applied after the row exists so legal_notice_id is available for compile.
+    phase5_keys = (
+        "editor_mode", "visual_json", "html_body", "compact_html",
+        "restore_visual", "starter_layout", "confirm_detach",
+    )
+    phase5 = {k: data.pop(k) for k in phase5_keys if k in data}
+    tpl = models.SignatureTemplate(organization_id=org.id, **data)
     if not tpl.legal_notice_id:
         legal = (
             db.query(models.LegalNotice)
@@ -469,7 +484,24 @@ def create_template(
         if legal:
             tpl.legal_notice_id = legal.id
     db.add(tpl)
-    services.audit(db, org.id, "template_create", tpl.name)
+    db.flush()
+    audit_action = "template_create"
+    if phase5.get("editor_mode", "classic") != "classic" or phase5.get("visual_json") or phase5.get("starter_layout"):
+        try:
+            action = services.apply_template_visual_fields(
+                db, org, tpl, phase5, creating=True,
+            )
+            for key, value in phase5.items():
+                if key in ("html_body", "compact_html", "visual_json") and value is not None:
+                    setattr(tpl, key, value)
+            if action:
+                audit_action = action
+        except (ValueError, Exception) as exc:
+            from app.visual import VisualValidationError
+            if isinstance(exc, (VisualValidationError, ValueError)):
+                raise _visual_http_error(exc) from exc
+            raise
+    services.audit(db, org.id, audit_action, tpl.name)
     db.flush()
     # B3: a new default only fills employees that have no template at all; everyone else
     # keeps their stored template and shows up as pending drift for review.
@@ -504,9 +536,29 @@ def patch_template(
             .all()
         ):
             other.is_default = False
+    phase5_keys = (
+        "editor_mode", "visual_json", "html_body", "compact_html",
+        "restore_visual", "starter_layout", "confirm_detach",
+    )
+    phase5 = {k: data.pop(k) for k in phase5_keys if k in data}
     for key, value in data.items():
         setattr(tpl, key, value)
-    services.audit(db, org.id, "template_update", tpl.name)
+    audit_action = "template_update"
+    if phase5:
+        try:
+            action = services.apply_template_visual_fields(db, org, tpl, phase5, creating=False)
+            for key, value in phase5.items():
+                if key in ("html_body", "compact_html", "visual_json") and key in phase5:
+                    if value is not None or key in payload.model_fields_set:
+                        setattr(tpl, key, value)
+            if action:
+                audit_action = action
+        except (ValueError, Exception) as exc:
+            from app.visual import VisualValidationError
+            if isinstance(exc, (VisualValidationError, ValueError)):
+                raise _visual_http_error(exc) from exc
+            raise
+    services.audit(db, org.id, audit_action, tpl.name)
     db.flush()
     rules.fill_null_templates(db, org.id)
     db.commit()
@@ -1446,6 +1498,21 @@ SAMPLE_PERSON = dict(
 )
 
 
+def _preview_person(
+    db: Session,
+    org: models.Organization,
+    *,
+    employee_id: int | None,
+) -> models.Employee:
+    """Same-org active employee for preview, or the fixed sample person. Cross-org → 404 (S5)."""
+    if employee_id is not None:
+        emp = db.get(models.Employee, employee_id)
+        if not emp or emp.organization_id != org.id or not emp.active:
+            raise HTTPException(404, "Employee not found")
+        return emp
+    return models.Employee(organization_id=org.id, **SAMPLE_PERSON)
+
+
 def _sample_render(
     db: Session,
     org: models.Organization,
@@ -1453,24 +1520,54 @@ def _sample_render(
     *,
     include_legal: bool = True,
     variant: str = "full",
+    employee_id: int | None = None,
+    audience: str = "external",
 ) -> schemas.RenderOut:
-    """Render a fixed sample person against a template (saved or unbound draft). No real user data."""
-    from app.render import plain_text_fallback, render_signature
+    """Render a person against a template (saved or unbound draft)."""
+    from app.deliverability import check_deliverability
+    from app.schemas import parse_stored_internal_domains
 
     kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
-    sample = models.Employee(organization_id=org.id, template_id=getattr(template, "id", None), **SAMPLE_PERSON)
+    person = _preview_person(db, org, employee_id=employee_id)
+    if getattr(person, "id", None) is None:
+        person.template_id = getattr(template, "id", None)
+    try:
+        result = services.render_employee(
+            db, org, person,
+            include_legal=include_legal,
+            variant=kind,
+            deploy=False,
+            audience=audience,
+            template_override=template,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        from app.visual import VisualValidationError
+        if isinstance(exc, VisualValidationError):
+            raise _visual_http_error(exc) from exc
+        raise
+    emp_id = int(getattr(person, "id", 0) or 0)
+    # Advisory only: never blocks save. Uses org website + internal_domains for image host advice.
     ctx = services.build_render_context(
-        db, org, sample, include_legal=include_legal, template_override=template,
+        db, org, person, include_legal=include_legal, template_override=template,
     )
-    html = render_signature(ctx, variant=kind)
+    warnings = check_deliverability(
+        result["html"],
+        website_url=ctx.website_url or org.website_url,
+        internal_domains=parse_stored_internal_domains(getattr(org, "internal_domains", None)),
+        compact_reply_enabled=bool(getattr(template, "compact_reply_enabled", False)),
+    )
     return schemas.RenderOut(
-        employee_id=0,
-        email=sample.email,
-        html=html,  # absolute URLs for Copy HTML
-        plain_text=plain_text_fallback(ctx, variant=kind),
+        employee_id=emp_id,
+        email=person.email,
+        html=result["html"],
+        plain_text=result["plain_text"],
         deploy={},
-        preview_html=_rewrite_asset_urls_for_preview(html),
+        preview_html=_rewrite_asset_urls_for_preview(result["html"]),
         variant=kind,
+        missing_fields=result.get("missing_fields") or [],
+        deliverability_warnings=warnings,
     )
 
 
@@ -1479,15 +1576,24 @@ def template_preview(
     template_id: int,
     include_legal: bool = True,
     variant: str = "full",
+    employee_id: int | None = None,
+    audience: str = "external",
+    compose: str = "new",
     db: Session = Depends(get_db),
 ) -> schemas.RenderOut:
-    """Render a saved template for a fixed sample person (no real user data)."""
+    """Render a saved template (sample person or same-org employee). Phase 5 preview context."""
     org = _org(db)
     tpl = db.get(models.SignatureTemplate, template_id)
     if not tpl or tpl.organization_id != org.id:
         raise HTTPException(404, "Template not found")
     kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
-    return _sample_render(db, org, tpl, include_legal=include_legal, variant=kind)
+    if (compose or "").strip().lower() == "reply":
+        kind = "compact" if tpl.compact_reply_enabled else kind
+    aud = "internal" if (audience or "").strip().lower() == "internal" else "external"
+    return _sample_render(
+        db, org, tpl, include_legal=include_legal, variant=kind,
+        employee_id=employee_id, audience=aud,
+    )
 
 
 @app.post("/api/templates/preview", response_model=schemas.RenderOut)
@@ -1495,7 +1601,7 @@ def template_draft_preview(
     payload: schemas.TemplateDraftPreview,
     db: Session = Depends(get_db),
 ) -> schemas.RenderOut:
-    """Render unsaved template fields for the sample person (live Template-tab preview)."""
+    """Render unsaved template fields for the sample person or a same-org employee."""
     org = _org(db)
     legal_id = payload.legal_notice_id
     if legal_id is None and payload.include_legal:
@@ -1509,6 +1615,7 @@ def template_draft_preview(
             .first()
         )
         legal_id = active.id if active else None
+    mode = payload.editor_mode or "classic"
     draft = models.SignatureTemplate(
         organization_id=org.id,
         name=payload.name or "Draft",
@@ -1524,11 +1631,46 @@ def template_draft_preview(
         legal_notice_id=legal_id,
         brand_kit_id=payload.brand_kit_id,
         is_default=False,
-        compact_reply_enabled=False,
+        compact_reply_enabled=bool(payload.compact_reply_enabled),
         compact_include_legal=payload.compact_include_legal,
+        editor_mode=mode,
+        visual_json=payload.visual_json,
+        html_body=payload.html_body,
+        compact_html=payload.compact_html,
     )
+    if mode == "visual" and payload.visual_json:
+        from app import visual as visual_mod
+        try:
+            doc = visual_mod.parse_visual_json(payload.visual_json)
+            services._reject_cross_org_refs(db, org, doc)
+            # Preview still sanitizes compiled HTML.
+            legal = ""
+            marker = "SIGNOPS-LEGAL"
+            if legal_id:
+                notice = db.get(models.LegalNotice, legal_id)
+                if notice and notice.organization_id == org.id:
+                    legal = notice.body_html
+                    marker = notice.dedup_marker
+            compiled = visual_mod.compile_visual_html(
+                doc, audience=payload.audience, include_legal_html=legal if payload.include_legal else "",
+                legal_marker=marker, compact=(payload.variant == "compact" or payload.compose == "reply"),
+            )
+            from app.signature_html import sanitize_signature
+            clean = sanitize_signature(compiled, block_http_links=True, allow_merge_tokens=True)
+            if not clean.ok:
+                raise visual_mod.VisualValidationError("html_sanitize", "preview HTML failed sanitization")
+            draft.html_body = clean.html
+        except Exception as exc:
+            from app.visual import VisualValidationError
+            if isinstance(exc, (VisualValidationError, ValueError)):
+                raise _visual_http_error(exc) from exc
+            raise
+    kind = payload.variant
+    if payload.compose == "reply":
+        kind = "compact"
     return _sample_render(
-        db, org, draft, include_legal=payload.include_legal, variant=payload.variant
+        db, org, draft, include_legal=payload.include_legal, variant=kind,
+        employee_id=payload.employee_id, audience=payload.audience,
     )
 
 
