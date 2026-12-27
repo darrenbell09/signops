@@ -53,12 +53,12 @@ Common limits:
 - At most five event-based add-ins run at once and the order between add-ins is not deterministic.
 - Any manifest change on an admin-deployed event-based add-in needs the admin to accept it again; users are blocked from the add-in until then ([event-based activation](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation)). SignOps keeps the manifest stable (fixed version, deterministic ID) and bumps the version only for a release admins must pick up.
 - The manifest requires **Mailbox 1.5** (`DefaultMinVersion="1.5"` in `VersionOverridesV1_1`) on purpose, even though `setSignatureAsync` is a Mailbox 1.10 API: Microsoft documents that Outlook on Android and iOS "only support up to Mailbox requirement set 1.5" for event-based add-ins, with `setSignatureAsync` enabled there as an exception, and its mobile event-based manifest uses 1.5 ([mobile](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/mobile-event-based)). A higher manifest requirement would stop the add-in from activating on mobile. If a newer API is ever needed, check for it at runtime in `launchevent.js` (e.g. `Office.context.requirements.isSetSupported("Mailbox", "1.x")` or a feature check) and fail safe, rather than raising `DefaultMinVersion`.
-- Manifest version **1.0.1.0** shipped the `Office.onReady()` fix (section 11.1). Version **1.0.2.0** adds `OnMessageFromChanged`, `SupportsSharedFolders`, and shared-mailbox `from_email` support (section 3.6). **Admins who already deployed an earlier version must upload the updated manifest and accept it again** (section 8, step 6); users are blocked from the add-in until they do.
+- Manifest version **1.0.1.0** shipped the `Office.onReady()` fix (section 11.1). Version **1.0.2.0** adds `OnMessageFromChanged`, `SupportsSharedFolders`, and shared-mailbox `from_email` support (section 3.6). Version **1.0.3.0** adds `OnMessageRecipientsChanged` and optional internal vs. external signature rules (section 3.8). **Admins who already deployed an earlier version must upload the updated manifest and accept it again** (section 8, step 6); users are blocked from the add-in until they do. Keep `DefaultMinVersion="1.5"` so Outlook Android and iOS continue to load the add-in.
 
 ## 3. How it works
 
 ```
-Outlook compose  --OnNewMessageCompose / OnMessageFromChanged-->  launchevent.js (served by SignOps)
+Outlook compose  --OnNewMessageCompose / OnMessageFromChanged / OnMessageRecipientsChanged-->  launchevent.js
    launchevent.js --NAA acquireTokenSilent(api://<client-id>/access_as_user)--> Outlook (broker) --> Entra ID
    launchevent.js -- item.from.getAsync --> From address
    launchevent.js -- detect compose_type (new | reply | forward; fail-safe → new)
@@ -69,8 +69,12 @@ Outlook compose  --OnNewMessageCompose / OnMessageFromChanged-->  launchevent.js
             else: only if from_email is an IT-authorized shared mailbox for this caller
             if compose_type is reply|forward AND template.compact_reply_enabled: compact variant
             else: full signature (default; backwards-compatible)
-            render + sanitize (cached per employee+variant)  -> {html, email, addresses}
-   launchevent.js: From in addresses ?  setSignatureAsync(html)  : insert nothing (From-changed: clear)
+            render + sanitize (cached per employee+variant+internal settings)
+            -> {html, email, addresses}  (+ optional internal_mode / internal_domains / internal_html)
+   launchevent.js: From in addresses ?
+            read To/Cc/Bcc (fail-closed) → pick external html vs internal compact/none
+            re-read recipients just before setSignatureAsync (race guard)
+            setSignatureAsync(chosen)  : insert nothing (From-changed: clear)
    always event.completed()
 ```
 
@@ -180,7 +184,7 @@ The add-in app registration still has **no** Microsoft Graph permission (`Mail.R
 2. On **People**, open **Delegates** for that row: optionally turn on "Treat this address as a shared mailbox" (badge only), pick the licensed users who may insert it, Save. Clearing the badge does **not** remove delegates — manage them explicitly in the same drawer (or `PUT /api/employees/{id}/shared-mailbox-delegates`). `PATCH /api/employees/{id}` with `is_shared_mailbox` only updates the flag.
 3. Optionally set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` for a small allowlist without per-delegate rows.
 4. Optionally sync Exchange Online `Send As` / `Send on Behalf` into SignOps with `scripts/sync-m365-delegates.ps1` (preview with `-WhatIf`; interactive browser sign-in to Exchange; zero Exchange permissions on the SignOps server). See [self-hosted-setup.md](self-hosted-setup.md) (Outlook add-in / delegates).
-5. Redeploy manifest **1.0.2.0** (section 8, step 6) so clients register `OnMessageFromChanged` and `SupportsSharedFolders`.
+5. Redeploy manifest **1.0.3.0** (section 8, step 6) so clients register `OnMessageFromChanged`, `OnMessageRecipientsChanged`, and `SupportsSharedFolders`.
 
 ### 3.5 CORS and CSP
 
@@ -204,29 +208,81 @@ live preview.
 
 Admin preview / export: `GET /api/employees/{id}/signature?variant=full|compact` (default `full`).
 
+### 3.8 Internal vs. external signature rules (Outlook add-in only)
+
+IT can set org-level **internal domains** (exact lowercase punycode match; never suffix) and an
+**internal signature mode** (`same` | `compact` | `none`) on the Organization brand kit.
+
+| Mode | When every To/Cc/Bcc recipient is on an internal domain | Otherwise |
+|---|---|---|
+| `same` (default) or empty domain list | External signature (today's behaviour; response omits optional fields) | External |
+| `compact` | Compact signature for this person (`internal_html`; reuses `compact_include_legal` / hidden marker) | External `html` |
+| `none` | Empty signature (`setSignatureAsync("")`) | External `html` |
+
+**Client fail-closed:** the add-in applies the internal choice only when `internal_mode` is
+`compact`/`none` with a non-empty domain list, To/Cc/Bcc all resolve, there is at least one
+recipient, every recipient is `user` or `externalUser` with a valid SMTP address, and every
+domain **exact-equals** an entry. Empty recipients on a brand-new compose, distribution lists,
+Exchange DNs, API errors/timeouts, unresolved typed recipients, and suffix spoofs
+(`evil-acme.com` vs `acme.com`) all keep the **external** signature. A re-read of recipients
+runs immediately before `setSignatureAsync` so a slower older handler cannot overwrite an
+external signature with an internal one. On `OnMessageRecipientsChanged`, if the token/fetch
+fails after the message may have gained an external recipient, the add-in restores the last
+cached **external** HTML for that `(From, compose_type)` (never another sender's), or clears
+the signature when cold — so a stale compact/empty signature cannot block the Phase 3a
+Exchange rule from appending the external legal notice.
+
+**Scope:** Outlook add-in only. Gmail signatures are pushed per mailbox and cannot vary by
+recipient. No recipient addresses are sent to the server (no new query params, headers, or
+recipient logging). Changing org internal settings changes the signature `ETag` so cached 304s
+invalidate. **Admins must re-upload manifest `1.0.3.0`** so `OnMessageRecipientsChanged` is
+registered on desktop and mobile.
+
+**Known limit:** Outlook may not resolve a recipient the user is still typing into a stable
+SMTP `emailAddress` / `recipientType` until resolve completes. Until then the add-in fails
+closed to the external signature (prefer showing the full branded signature over accidentally
+suppressing it for an unresolved external party).
+
 ## 4. The endpoint
 
 `GET /api/addin/outlook/signature` (also `OPTIONS` for preflight). Bearer token required; no
 admin token or console session is accepted. Optional query parameters: `from_email` (section 3.6)
 and `compose_type` (`new`|`reply`|`forward`, default `new`; unknown values fall back to `new`).
-Response:
+Response (default / `same` / empty domains — byte-identical to earlier releases):
 
 ```json
 {"email": "ada@contoso.com", "addresses": ["ada@contoso.com"], "html": "<table>…</table>"}
 ```
 
+When `internal_signature_mode` is `compact` or `none` **and** `internal_domains` is non-empty,
+three optional fields are added (`html` remains the external signature for this `compose_type`
+and is never empty):
+
+```json
+{
+  "email": "ada@contoso.com",
+  "addresses": ["ada@contoso.com"],
+  "html": "<table>…full or reply-compact…</table>",
+  "internal_mode": "compact",
+  "internal_domains": ["contoso.com"],
+  "internal_html": "<table>…compact…</table>"
+}
+```
+
 For the caller's own signature, `addresses` is the person's SignOps email plus the token's
 `preferred_username` when it differs. For an authorized shared mailbox, `addresses` is only that
 mailbox's email. The add-in inserts only when the compose From address is one of them. The `ETag`
-header is a hash of the address and the HTML, and `If-None-Match` gets a 304. Errors are
-`{"error": "<code>"}`: 401 with `WWW-Authenticate: Bearer error="invalid_token"` for any token
-problem, 400 `invalid_from_email`, 403 `shared_mailbox_forbidden` (unauthorized `from_email`),
-404 `no_signature` (unknown, inactive or ambiguous caller), 404 `render_failed` (the signature
-failed the sanitizer; nothing unsafe is ever sent), 503 `jwks_unavailable`.
+header hashes the address, variant, HTML, and (when present) the internal fields, and
+`If-None-Match` gets a 304. Errors are `{"error": "<code>"}`: 401 with
+`WWW-Authenticate: Bearer error="invalid_token"` for any token problem, 400 `invalid_from_email`,
+403 `shared_mailbox_forbidden` (unauthorized `from_email`), 404 `no_signature` (unknown,
+inactive or ambiguous caller), 404 `render_failed` (the signature failed the sanitizer; nothing
+unsafe is ever sent), 503 `jwks_unavailable`.
 
 Read-only; it doesn't write audit rows (it runs on every compose), but refusals are logged at
 info level with the reason code only. Admin changes to shared-mailbox flags and delegates are
-audited separately (`shared_mailbox_flag_changed`, `shared_mailbox_delegates_set`).
+audited separately (`shared_mailbox_flag_changed`, `shared_mailbox_delegates_set`). Org internal
+rule changes are audited as `org_update` (field names only).
 
 ## 5. Why not roaming signatures or a Graph mailbox push
 

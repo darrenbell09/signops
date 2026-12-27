@@ -205,6 +205,14 @@ $$("#fontPresets .chip").forEach((chip) => {
   });
 });
 
+function parseInternalDomainsInput(raw) {
+  // Comma- or newline-separated; trim empties. Server validates and punycodes.
+  return String(raw || "")
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function fillOrgForm(org) {
   const form = $("#orgForm");
   form.name.value = org.name || "";
@@ -215,6 +223,10 @@ function fillOrgForm(org) {
   $("#accentColorHex").value = String(form.accent_color.value).toUpperCase();
   form.font_stack.value = org.font_stack || "Arial, Helvetica, sans-serif";
   $$("#fontPresets .chip").forEach((c) => c.classList.toggle("active", c.dataset.font === form.font_stack.value));
+  const mode = org.internal_signature_mode || "same";
+  form.internal_signature_mode.value = ["same", "compact", "none"].includes(mode) ? mode : "same";
+  const domains = Array.isArray(org.internal_domains) ? org.internal_domains : [];
+  form.internal_domains.value = domains.join(", ");
 }
 
 // ---- custom file pickers ----------------------------------------------------------------
@@ -920,7 +932,10 @@ $("#orgForm").addEventListener("submit", async (e) => {
       primary_color: primary,
       accent_color: accent,
       font_stack: form.font_stack.value,
+      internal_signature_mode: form.internal_signature_mode.value || "same",
+      internal_domains: parseInternalDomainsInput(form.internal_domains.value),
     }, "PATCH");
+    fillOrgForm(state.org);
     clearPreviewCache();
     setStatus("Brand kit saved.", "ok");
     refreshTemplatePreview();

@@ -2,11 +2,15 @@
  * SignOps Outlook add-in: event-based signature insertion (Phase 2d).
  * See docs/phase2d-outlook-addin.md.
  *
- * On OnNewMessageCompose and OnMessageFromChanged: get an access token for SignOps' own API
- * through nested app authentication (silent only), read the compose From address, fetch the
- * rendered signature for that From (own mailbox, or an IT-authorized shared mailbox), and set
- * it with body.setSignatureAsync. Any failure inserts nothing (and on From-changed, clears a
- * previous SignOps signature); email is never blocked. Every path calls event.completed().
+ * On OnNewMessageCompose, OnMessageFromChanged and OnMessageRecipientsChanged: get an access
+ * token for SignOps' own API through nested app authentication (silent only), read the compose
+ * From address, fetch the rendered signature for that From (own mailbox, or an IT-authorized
+ * shared mailbox), then choose external vs internal HTML with a strict fail-closed recipient
+ * check and set it with body.setSignatureAsync. On From-changed, any failure clears the signature.
+ * On RecipientsChanged, a token/fetch failure restores the last cached external HTML for that
+ * (From, compose_type) when recipients are not confidently all-internal (or cannot be verified);
+ * with no cache it clears so a stale internal/empty signature cannot block Phase 3a legal append.
+ * Email is never blocked. Every path calls event.completed().
  *
  * Classic Outlook on Windows runs this file in a JavaScript-only runtime: one file, no imports
  * at runtime (MSAL is bundled in by build.sh), Office.onReady callbacks don't run there, absolute
@@ -28,13 +32,35 @@ const FETCH_TIMEOUT_MS = 8000;
 const GUARD_MS = 20000; // well under the 60 s mobile and ~300 s desktop limits; > TOKEN + FETCH
 const ONREADY_TIMEOUT_MS = 3000; // classic Windows JS-only never settles onReady
 const COMPOSE_DETECT_MS = 1500; // subject.getAsync fallback; never block insertion long
+const RECIPIENTS_TIMEOUT_MS = 2000; // to/cc/bcc getAsync; any hang → EXTERNAL
 const MAX_SIGNATURE_CHARS = 30000; // Office.Body.setSignatureAsync limit
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REPLY_SUBJECT_RE = /^re\s*:/i;
 const FORWARD_SUBJECT_RE = /^(fw|fwd)\s*:/i;
+// Local-part @ domain; domain checked separately. Split on the last @.
+const CONTROL_OR_SPACE_RE = /[\s\u0000-\u001f\u007f]/;
 
 let pcaPromise = null;
 let officeReadyPromise = null;
+// Last successfully fetched external signature HTML, keyed by "from\\ncomposeType".
+// Used only when OnMessageRecipientsChanged fails mid-fetch so we can restore EXTERNAL
+// instead of leaving a stale compact/empty signature on mail that may now be external.
+const externalHtmlByFromCompose = Object.create(null);
+
+function externalCacheKey(fromEmail, composeType) {
+  return String(fromEmail || "").toLowerCase() + "\n" + String(composeType || "new");
+}
+
+function rememberExternalHtml(fromEmail, composeType, html) {
+  if (!fromEmail || typeof html !== "string" || !html) return;
+  externalHtmlByFromCompose[externalCacheKey(fromEmail, composeType)] = html;
+}
+
+function cachedExternalHtml(fromEmail, composeType) {
+  if (!fromEmail) return null;
+  const hit = externalHtmlByFromCompose[externalCacheKey(fromEmail, composeType)];
+  return typeof hit === "string" && hit ? hit : null;
+}
 
 function log(code) {
   try {
@@ -71,6 +97,7 @@ function associateComposeHandler() {
     if (typeof Office !== "undefined" && Office.actions && typeof Office.actions.associate === "function") {
       Office.actions.associate("onNewMessageComposeHandler", onNewMessageComposeHandler);
       Office.actions.associate("onMessageFromChangedHandler", onMessageFromChangedHandler);
+      Office.actions.associate("onMessageRecipientsChangedHandler", onMessageRecipientsChangedHandler);
     }
   } catch (e) {
     log("associate_failed");
@@ -82,6 +109,13 @@ function exposeComposeHandler() {
     if (typeof globalThis !== "undefined") {
       globalThis.onNewMessageComposeHandler = onNewMessageComposeHandler;
       globalThis.onMessageFromChangedHandler = onMessageFromChangedHandler;
+      globalThis.onMessageRecipientsChangedHandler = onMessageRecipientsChangedHandler;
+      // Pure helpers for unit tests (fail-closed matrix). Never used by Office hosts.
+      globalThis.__signopsInternalApplies = internalApplies;
+      globalThis.__signopsPickSignatureHtml = pickSignatureHtml;
+      globalThis.__signopsSmtpDomain = smtpDomain;
+      globalThis.__signopsRememberExternalHtml = rememberExternalHtml;
+      globalThis.__signopsCachedExternalHtml = cachedExternalHtml;
     }
   } catch (e) {
     // ignore: some hosts have a read-only globalThis
@@ -90,6 +124,7 @@ function exposeComposeHandler() {
     if (typeof window !== "undefined") {
       window.onNewMessageComposeHandler = onNewMessageComposeHandler;
       window.onMessageFromChangedHandler = onMessageFromChangedHandler;
+      window.onMessageRecipientsChangedHandler = onMessageRecipientsChangedHandler;
     }
   } catch (e) {
     // ignore: classic Windows JS-only may have no window
@@ -334,6 +369,111 @@ function fromAddress(item) {
   });
 }
 
+function readRecipientField(field) {
+  return new Promise((resolve, reject) => {
+    if (!field || typeof field.getAsync !== "function") {
+      reject(new Error("recipients_unavailable"));
+      return;
+    }
+    try {
+      field.getAsync((r) => {
+        if (r && r.status === Office.AsyncResultStatus.Succeeded && Array.isArray(r.value)) {
+          resolve(r.value);
+        } else {
+          reject(new Error("recipients_failed"));
+        }
+      });
+    } catch (e) {
+      reject(new Error("recipients_failed"));
+    }
+  });
+}
+
+async function readAllRecipients(item) {
+  if (!item || !item.to || !item.cc || !item.bcc) {
+    throw new Error("recipients_unavailable");
+  }
+  const [to, cc, bcc] = await withTimeout(
+    Promise.all([readRecipientField(item.to), readRecipientField(item.cc), readRecipientField(item.bcc)]),
+    RECIPIENTS_TIMEOUT_MS,
+    "recipients_timeout"
+  );
+  return [].concat(to || [], cc || [], bcc || []);
+}
+
+/**
+ * Extract a lowercase ASCII domain from an SMTP address, or null when not a safe SMTP address.
+ * Split on the last @. Rejects Exchange DNs, whitespace/control, non-ASCII without IDNA, empty parts.
+ */
+function smtpDomain(emailAddress) {
+  if (typeof emailAddress !== "string") return null;
+  const raw = emailAddress.trim();
+  if (!raw || CONTROL_OR_SPACE_RE.test(raw)) return null;
+  // Exchange DN / X.500 lookalikes
+  if (raw.indexOf("/O=") !== -1 || raw.indexOf("/CN=") !== -1 || raw.indexOf("/ou=") !== -1) {
+    return null;
+  }
+  const at = raw.lastIndexOf("@");
+  if (at <= 0 || at === raw.length - 1) return null;
+  const local = raw.slice(0, at);
+  let domain = raw.slice(at + 1);
+  if (!local || !domain || domain.indexOf("@") !== -1) return null;
+  if (CONTROL_OR_SPACE_RE.test(local) || CONTROL_OR_SPACE_RE.test(domain)) return null;
+  // ASCII only in this runtime (no IDNA converter bundled). Non-ASCII → fail closed EXTERNAL.
+  for (let i = 0; i < domain.length; i++) {
+    if (domain.charCodeAt(i) > 127) return null;
+  }
+  domain = domain.toLowerCase();
+  if (domain.endsWith(".")) return null;
+  if (domain.indexOf(".") === -1) return null;
+  return domain;
+}
+
+function hasActiveInternalRule(sig) {
+  if (!sig || (sig.internal_mode !== "compact" && sig.internal_mode !== "none")) return false;
+  if (!Array.isArray(sig.internal_domains) || sig.internal_domains.length === 0) return false;
+  for (let i = 0; i < sig.internal_domains.length; i++) {
+    const d = sig.internal_domains[i];
+    if (typeof d !== "string" || !d) return false;
+  }
+  return true;
+}
+
+/**
+ * Strict fail-closed: return true only when EVERY recipient is an exact-domain internal user.
+ * Any ambiguity (empty recipients, distributionList, DN, API error already thrown) → false.
+ */
+function internalApplies(sig, recipients) {
+  if (!hasActiveInternalRule(sig)) return false;
+  if (!Array.isArray(recipients) || recipients.length < 1) return false;
+  const allowed = {};
+  for (let i = 0; i < sig.internal_domains.length; i++) {
+    allowed[String(sig.internal_domains[i]).toLowerCase()] = true;
+  }
+  for (let i = 0; i < recipients.length; i++) {
+    const r = recipients[i];
+    if (!r || typeof r !== "object") return false;
+    const type = r.recipientType;
+    if (type !== "user" && type !== "externalUser") return false;
+    const domain = smtpDomain(r.emailAddress);
+    if (!domain) return false;
+    // Exact equals only — never endsWith / substring (evil-acme.com must not match acme.com).
+    if (!allowed[domain]) return false;
+  }
+  return true;
+}
+
+function pickSignatureHtml(sig, recipients) {
+  // Default EXTERNAL html (never empty from the server).
+  if (!internalApplies(sig, recipients)) return sig.html;
+  if (sig.internal_mode === "none") return "";
+  if (sig.internal_mode === "compact") {
+    if (typeof sig.internal_html === "string" && sig.internal_html) return sig.internal_html;
+    return sig.html; // fail closed to external when compact html missing
+  }
+  return sig.html;
+}
+
 function setSignature(item, html) {
   return new Promise((resolve, reject) => {
     item.body.setSignatureAsync(html, { coercionType: Office.CoercionType.Html }, (r) => {
@@ -354,8 +494,30 @@ async function clearSignature(item) {
   }
 }
 
+/**
+ * RecipientsChanged fetch/token failure: never leave a stale internal/empty signature on mail
+ * that may now include an external recipient. Without a fresh signature payload we cannot prove
+ * "all internal", so treat as non-internal and restore cached EXTERNAL html for this
+ * (From, compose_type), or clear when cold (so Phase 3a can still append the external notice).
+ */
+async function restoreExternalOrClearOnRecipientsFailure(item, fromEmail, composeType) {
+  const cached = cachedExternalHtml(fromEmail, composeType);
+  if (cached) {
+    try {
+      await setSignature(item, cached);
+      log("restored_external");
+      return;
+    } catch (e) {
+      // fall through to clear
+    }
+  }
+  await clearSignature(item);
+  log("cleared_stale_internal");
+}
+
 async function insertSignature(isDone, options) {
   const clearOnFailure = !!(options && options.clearOnFailure);
+  const restoreExternalOnFailure = !!(options && options.restoreExternalOnFailure);
   const cfg = readConfig();
   if (!cfg) throw new Error("not_configured");
   if (!naaSupported()) throw new Error("naa_unsupported");
@@ -364,26 +526,62 @@ async function insertSignature(isDone, options) {
     throw new Error("set_signature_unsupported");
   }
   let from = "";
+  let composeType = "new";
   try {
     // Token, From, and compose-type detection in parallel so reply detection never
     // adds latency beyond the slowest of the three (detection fails open to "new").
-    const [token, fromResult, composeType] = await Promise.all([
+    const [token, fromResult, composeResult] = await Promise.all([
       getToken(cfg),
       fromAddress(item),
       detectComposeType(item),
     ]);
     from = fromResult;
+    composeType = composeResult || "new";
     if (!from) throw new Error("from_unavailable");
-    const sig = await fetchSignature(cfg, token, from, composeType || "new");
+    const sig = await fetchSignature(cfg, token, from, composeType);
     const addresses = sig.addresses.map((a) => String(a).toLowerCase());
     // Defense in depth: server already authorized from_email; still require From in addresses.
     if (addresses.indexOf(from) === -1) throw new Error("from_not_user");
+    // Always remember the external html for this sender+composeType (never empty from the API).
+    rememberExternalHtml(from, composeType, sig.html);
+    // First recipient read for the decision; race-protected re-read just before set.
+    let recipients;
+    try {
+      recipients = await readAllRecipients(item);
+    } catch (e) {
+      recipients = null; // fail closed → EXTERNAL
+    }
+    let html = pickSignatureHtml(sig, recipients);
+    // Race protection: re-read to/cc/bcc right before setSignatureAsync so a slower older
+    // handler cannot overwrite an external signature with an internal one.
+    try {
+      const again = await readAllRecipients(item);
+      html = pickSignatureHtml(sig, again);
+    } catch (e) {
+      html = sig.html; // re-read failed → EXTERNAL
+    }
     // The guard already completed the event: never touch the message after that.
     if (isDone()) throw new Error("too_late");
-    await setSignature(item, sig.html);
+    await setSignature(item, html);
   } catch (e) {
-    if (clearOnFailure && !isDone()) {
-      await clearSignature(item);
+    if (!isDone()) {
+      if (restoreExternalOnFailure) {
+        // Best-effort From/composeType for the restore key when Promise.all rejected early.
+        try {
+          if (!from) from = await fromAddress(item);
+        } catch (ignored) {
+          // keep from as-is
+        }
+        try {
+          const detected = await detectComposeType(item);
+          if (detected) composeType = detected;
+        } catch (ignored) {
+          // keep composeType as-is
+        }
+        await restoreExternalOrClearOnRecipientsFailure(item, from, composeType);
+      } else if (clearOnFailure) {
+        await clearSignature(item);
+      }
     }
     throw e;
   }
@@ -432,6 +630,13 @@ function onNewMessageComposeHandler(event) {
 function onMessageFromChangedHandler(event) {
   // Switching From away from an authorized mailbox must not leave the previous signature.
   runSignatureEvent(event, { clearOnFailure: true });
+}
+
+function onMessageRecipientsChangedHandler(event) {
+  // Recipients changed: re-evaluate internal vs external. On token/fetch failure, restore the
+  // cached EXTERNAL html for this (From, compose_type), or clear when cold — never leave a
+  // stale compact/empty signature on mail that may now be external (Phase 3a legal notice).
+  runSignatureEvent(event, { restoreExternalOnFailure: true });
 }
 
 // Register for every host: globalThis/window (mobile WebView lookups), top-level associate

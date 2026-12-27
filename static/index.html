@@ -95,6 +95,20 @@
             <button type="button" class="chip" data-font="Tahoma, Verdana, sans-serif">Tahoma</button>
             <button type="button" class="chip" data-font="Verdana, Geneva, sans-serif">Verdana</button>
           </div>
+          <fieldset class="checks full internal-rules-toggles">
+            <legend>Internal vs. external rules (Outlook add-in)</legend>
+            <label class="full">Internal signature mode
+              <select name="internal_signature_mode" id="internalSignatureMode">
+                <option value="same">Same as external (default)</option>
+                <option value="compact">Compact signature</option>
+                <option value="none">No signature</option>
+              </select>
+            </label>
+            <label class="full">Internal domains
+              <textarea name="internal_domains" id="internalDomainsInput" rows="3" spellcheck="false" placeholder="acme.com, subsidiary.example" maxlength="13000"></textarea>
+            </label>
+            <p class="meta" id="internalRulesHelp">Applies only in the Outlook add-in when every To, Cc and Bcc recipient is on one of these exact domains (no suffix match). Leave empty or choose “Same as external” to keep today’s behavior. Gmail signatures are per-mailbox and cannot vary by recipient.</p>
+          </fieldset>
           <button type="submit" class="btn primary">Save brand kit</button>
         </form>
       </section>

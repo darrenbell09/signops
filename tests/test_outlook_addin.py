@@ -1045,10 +1045,11 @@ def test_manifest_content(addin):
           "v": "http://schemas.microsoft.com/office/mailappversionoverrides/1.1",
           "bt": "http://schemas.microsoft.com/office/officeappbasictypes/1.0"}
     assert root.find("o:Permissions", ns).text == "ReadWriteItem"
-    assert root.find("o:Version", ns).text == "1.0.2.0"
+    assert root.find("o:Version", ns).text == "1.0.3.0"
     # Mailbox 1.5 on purpose: Outlook on iOS/Android only supports up to 1.5 for event-based add-ins
     # (setSignatureAsync is an exception there), so a higher DefaultMinVersion would drop mobile.
-    # OnMessageFromChanged is listed anyway; clients that lack 1.13 simply never fire it.
+    # OnMessageFromChanged / OnMessageRecipientsChanged are listed anyway; clients that lack them
+    # simply never fire those events.
     (sets,) = root.iter("{%s}Sets" % ns["bt"])
     assert sets.get("DefaultMinVersion") == "1.5"
     assert [s.get("Name") for s in sets] == ["Mailbox"]
@@ -1060,6 +1061,7 @@ def test_manifest_content(addin):
     expected_event = [
         {"Type": "OnNewMessageCompose", "FunctionName": "onNewMessageComposeHandler"},
         {"Type": "OnMessageFromChanged", "FunctionName": "onMessageFromChangedHandler"},
+        {"Type": "OnMessageRecipientsChanged", "FunctionName": "onMessageRecipientsChangedHandler"},
     ]
     assert events == expected_event * 2  # desktop + mobile
     assert "<SupportsSharedFolders>true</SupportsSharedFolders>" in res.text

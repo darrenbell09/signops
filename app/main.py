@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -213,6 +214,9 @@ def patch_org(payload: schemas.OrgUpdate, db: Session = Depends(get_db)) -> mode
     data = payload.model_dump(exclude_unset=True)
     if "logo_asset_id" in data:
         _check_asset(db, org.id, data["logo_asset_id"])
+    # API speaks list[str]; the column stores a JSON text array for SQLite/Postgres portability.
+    if "internal_domains" in data:
+        data["internal_domains"] = json.dumps(data["internal_domains"])
     for key, value in data.items():
         setattr(org, key, value)
     services.audit(db, org.id, "org_update", ", ".join(data.keys()))

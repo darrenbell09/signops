@@ -37,7 +37,10 @@ def test_null_is_refused_exactly_for_not_null_columns(schema):
         assert accepted == bool(column.nullable), f"{schema.__name__}.{field}"
 
 
-ORG_FIELDS = ["name", "primary_color", "accent_color", "font_stack", "website_url"]
+ORG_FIELDS = [
+    "name", "primary_color", "accent_color", "font_stack", "website_url",
+    "internal_domains", "internal_signature_mode",
+]
 EMP_FIELDS = ["first_name", "last_name", "job_title", "department", "phone", "mobile",
               "linkedin_url", "x_url", "photo_url", "active", "is_shared_mailbox"]
 TPL_FIELDS = ["name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",

@@ -33,10 +33,47 @@ function loadSource() {
   return src.replace(IMPORT_RE, "");
 }
 
+function recipientsField(list, opts) {
+  // opts.hang → never calls back; opts.fail → failed status; opts.sequence → successive reads
+  const sequence = opts && Array.isArray(opts.sequence) ? opts.sequence.slice() : null;
+  return {
+    getAsync(cb) {
+      if (opts && opts.hang) return;
+      if (opts && opts.fail) {
+        cb({ status: "failed", value: null });
+        return;
+      }
+      if (sequence && sequence.length) {
+        cb({ status: "succeeded", value: sequence.shift() });
+        return;
+      }
+      cb({ status: "succeeded", value: Array.isArray(list) ? list : [] });
+    },
+  };
+}
+
 // Runs one event. `from` is the compose From address (null = unreadable).
 // `eventName` defaults to onNewMessageComposeHandler.
 // Optional `conversationId` / `subject` drive compose_type detection (reply/forward vs new).
-function runEvent({ from, addresses, html, eventName, status, fetchImpl, conversationId, subject }) {
+// Optional `to`/`cc`/`bcc` (or `recipients`) stub Outlook recipient collections.
+function runEvent({
+  from,
+  addresses,
+  html,
+  eventName,
+  status,
+  fetchImpl,
+  conversationId,
+  subject,
+  to,
+  cc,
+  bcc,
+  recipients,
+  toOpts,
+  ccOpts,
+  bccOpts,
+  responseExtra,
+}) {
   const logs = [];
   const fetches = [];
   const setCalls = [];
@@ -45,6 +82,7 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl, convers
   let resolveDone;
   const done = new Promise((r) => (resolveDone = r));
 
+  const defaultRecipients = recipients !== undefined ? recipients : [];
   const item = {
     conversationId: conversationId === undefined ? null : conversationId,
     from: {
@@ -53,6 +91,9 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl, convers
         else cb({ status: "succeeded", value: { emailAddress: from } });
       },
     },
+    to: recipientsField(to !== undefined ? to : defaultRecipients, toOpts),
+    cc: recipientsField(cc !== undefined ? cc : [], ccOpts),
+    bcc: recipientsField(bcc !== undefined ? bcc : [], bccOpts),
     body: {
       setSignatureAsync(htmlArg, options, cb) {
         setCalls.push({ html: htmlArg, options });
@@ -103,6 +144,7 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl, convers
           html: html || SIGNATURE_HTML,
           email: addresses[0],
           addresses,
+          ...(responseExtra || {}),
         }),
       };
     },
@@ -116,6 +158,7 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl, convers
   vm.runInContext(loadSource(), context, { filename: SRC_PATH });
   assert.equal(typeof handlers.onNewMessageComposeHandler, "function");
   assert.equal(typeof handlers.onMessageFromChangedHandler, "function");
+  assert.equal(typeof handlers.onMessageRecipientsChangedHandler, "function");
   const name = eventName || "onNewMessageComposeHandler";
   const handler = handlers[name];
   assert.equal(typeof handler, "function", name + " must be registered with Office.actions.associate");
@@ -123,15 +166,24 @@ function runEvent({ from, addresses, html, eventName, status, fetchImpl, convers
   return done.then(() => new Promise((r) => setImmediate(r))).then(() => ({ logs, fetches, setCalls, completed, handlers, sandbox }));
 }
 
-test("both compose and From-changed handlers are registered on associate, globalThis and window", () => {
+test("compose, From-changed and Recipients-changed handlers are registered on associate, globalThis and window", () => {
   const r = runEvent({ from: "ada@contoso.example", addresses: ["ada@contoso.example"] });
   // Synchronous registration happens before the async compose work finishes.
   return r.then((out) => {
     assert.equal(typeof out.handlers.onNewMessageComposeHandler, "function");
     assert.equal(typeof out.handlers.onMessageFromChangedHandler, "function");
+    assert.equal(typeof out.handlers.onMessageRecipientsChangedHandler, "function");
     assert.equal(out.sandbox.globalThis.onNewMessageComposeHandler, out.handlers.onNewMessageComposeHandler);
     assert.equal(out.sandbox.globalThis.onMessageFromChangedHandler, out.handlers.onMessageFromChangedHandler);
+    assert.equal(
+      out.sandbox.globalThis.onMessageRecipientsChangedHandler,
+      out.handlers.onMessageRecipientsChangedHandler
+    );
     assert.equal(out.sandbox.window.onMessageFromChangedHandler, out.handlers.onMessageFromChangedHandler);
+    assert.equal(
+      out.sandbox.window.onMessageRecipientsChangedHandler,
+      out.handlers.onMessageRecipientsChangedHandler
+    );
   });
 });
 
@@ -486,6 +538,9 @@ function loadWithOnReady({ onReadyHang = false, scale = 1 } = {}) {
 
   const item = {
     from: { getAsync: (cb) => cb({ status: "succeeded", value: { emailAddress: "ada@contoso.example" } }) },
+    to: { getAsync: (cb) => cb({ status: "succeeded", value: [] }) },
+    cc: { getAsync: (cb) => cb({ status: "succeeded", value: [] }) },
+    bcc: { getAsync: (cb) => cb({ status: "succeeded", value: [] }) },
     body: { setSignatureAsync: (html, options, cb) => cb({ status: "succeeded" }) },
   };
   const Office = {
@@ -554,24 +609,29 @@ function loadWithOnReady({ onReadyHang = false, scale = 1 } = {}) {
   };
 }
 
-test("exposes both handlers on globalThis and window, and associates at top level", () => {
+test("exposes all three handlers on globalThis and window, and associates at top level", () => {
   const rt = loadWithOnReady();
   assert.equal(typeof rt.sandbox.globalThis.onNewMessageComposeHandler, "function");
   assert.equal(typeof rt.sandbox.globalThis.onMessageFromChangedHandler, "function");
+  assert.equal(typeof rt.sandbox.globalThis.onMessageRecipientsChangedHandler, "function");
   assert.equal(rt.sandbox.window.onNewMessageComposeHandler, rt.sandbox.globalThis.onNewMessageComposeHandler);
   assert.equal(rt.sandbox.window.onMessageFromChangedHandler, rt.sandbox.globalThis.onMessageFromChangedHandler);
+  assert.equal(
+    rt.sandbox.window.onMessageRecipientsChangedHandler,
+    rt.sandbox.globalThis.onMessageRecipientsChangedHandler
+  );
   assert.equal(rt.handler, rt.sandbox.globalThis.onNewMessageComposeHandler);
   assert.equal(rt.fromChangedHandler, rt.sandbox.globalThis.onMessageFromChangedHandler);
-  assert.ok(rt.topLevelAssociates >= 2, "classic Windows needs top-level associate for both handlers");
+  assert.ok(rt.topLevelAssociates >= 3, "classic Windows needs top-level associate for all handlers");
   assert.ok(rt.events.includes("onReady"), "Office.onReady must be called when the script loads");
 });
 
-test("associates both handlers again inside Office.onReady and waits for it before creating the MSAL client", async () => {
+test("associates all three handlers again inside Office.onReady and waits for it before creating the MSAL client", async () => {
   const rt = loadWithOnReady();
   assert.equal(rt.onReadyAssociates, 0, "onReady callback has not run yet");
   rt.settleReady();
   await new Promise((r) => setImmediate(r));
-  assert.ok(rt.onReadyAssociates >= 2, "Outlook mobile expects associate inside Office.onReady for both handlers");
+  assert.ok(rt.onReadyAssociates >= 3, "Outlook mobile expects associate inside Office.onReady for all handlers");
   await rt.fire();
   assert.equal(rt.createBeforeReady, false, "createNestablePublicClientApplication must await Office.onReady");
   assert.ok(rt.events.indexOf("onReady") < rt.events.indexOf("create"));
@@ -585,4 +645,424 @@ test("a hanging Office.onReady times out so classic Windows still creates the MS
   assert.ok(rt.logs.includes("SignOps add-in: inserted"));
   assert.ok(rt.delays.includes(3000), "ONREADY_TIMEOUT_MS must arm a timer");
   assert.ok(rt.events.includes("create"), "MSAL client is still created after the onReady timeout");
+});
+
+// ---- Internal vs. external fail-closed matrix -----------------------------------------
+
+const INTERNAL_HTML = "<p>Compact Ada</p>";
+const EXTERNAL_HTML = SIGNATURE_HTML;
+const INTERNAL_SIG = {
+  internal_mode: "compact",
+  internal_domains: ["contoso.example"],
+  internal_html: INTERNAL_HTML,
+};
+
+function loadHelpers() {
+  const sandbox = {
+    Office: {
+      AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
+      CoercionType: { Html: "html" },
+      actions: { associate: () => {} },
+      context: { requirements: { isSetSupported: () => true }, mailbox: { item: null } },
+    },
+    SIGNOPS_ADDIN_CONFIG: CONFIG,
+    console: { log: () => {} },
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({ status: 200, json: async () => ({}) }),
+    createNestablePublicClientApplication: async () => ({ acquireTokenSilent: async () => ({}) }),
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(loadSource(), sandbox, { filename: SRC_PATH });
+  return {
+    applies: sandbox.__signopsInternalApplies,
+    pick: sandbox.__signopsPickSignatureHtml,
+    smtpDomain: sandbox.__signopsSmtpDomain,
+  };
+}
+
+test("smtpDomain accepts SMTP and rejects Exchange DN / non-ASCII / empty", () => {
+  const { smtpDomain } = loadHelpers();
+  assert.equal(smtpDomain("Ada@Contoso.Example"), "contoso.example");
+  assert.equal(smtpDomain("a@b.co"), "b.co");
+  assert.equal(smtpDomain("/O=EXCHANGE/OU=org/CN=Ada"), null);
+  assert.equal(smtpDomain("ada@bücher.example"), null); // no IDNA in add-in runtime
+  assert.equal(smtpDomain("not-an-email"), null);
+  assert.equal(smtpDomain(""), null);
+  assert.equal(smtpDomain("ada@contoso.example "), "contoso.example");
+});
+
+test("fail-closed: empty recipients → EXTERNAL", () => {
+  const { applies, pick } = loadHelpers();
+  const sig = { html: EXTERNAL_HTML, ...INTERNAL_SIG };
+  assert.equal(applies(sig, []), false);
+  assert.equal(pick(sig, []), EXTERNAL_HTML);
+});
+
+test("fail-closed: all internal To/Cc/Bcc → compact or none", () => {
+  const { applies, pick } = loadHelpers();
+  const people = [
+    { emailAddress: "a@contoso.example", recipientType: "user" },
+    { emailAddress: "b@contoso.example", recipientType: "externalUser" },
+  ];
+  const compact = { html: EXTERNAL_HTML, ...INTERNAL_SIG };
+  assert.equal(applies(compact, people), true);
+  assert.equal(pick(compact, people), INTERNAL_HTML);
+  const none = { html: EXTERNAL_HTML, internal_mode: "none", internal_domains: ["contoso.example"], internal_html: "" };
+  assert.equal(pick(none, people), "");
+});
+
+test("fail-closed: mixed To/Cc/Bcc with one external domain → EXTERNAL", () => {
+  const { applies, pick } = loadHelpers();
+  const sig = { html: EXTERNAL_HTML, ...INTERNAL_SIG };
+  const mixed = [
+    { emailAddress: "a@contoso.example", recipientType: "user" },
+    { emailAddress: "b@other.example", recipientType: "user" },
+  ];
+  assert.equal(applies(sig, mixed), false);
+  assert.equal(pick(sig, mixed), EXTERNAL_HTML);
+});
+
+test("fail-closed: distributionList or other/missing type → EXTERNAL", () => {
+  const { applies } = loadHelpers();
+  const sig = { html: EXTERNAL_HTML, ...INTERNAL_SIG };
+  assert.equal(applies(sig, [{ emailAddress: "list@contoso.example", recipientType: "distributionList" }]), false);
+  assert.equal(applies(sig, [{ emailAddress: "a@contoso.example", recipientType: "other" }]), false);
+  assert.equal(applies(sig, [{ emailAddress: "a@contoso.example" }]), false);
+});
+
+test("fail-closed: Exchange DN recipient → EXTERNAL", () => {
+  const { applies } = loadHelpers();
+  const sig = { html: EXTERNAL_HTML, ...INTERNAL_SIG };
+  assert.equal(
+    applies(sig, [{ emailAddress: "/O=EXCHANGE/OU=org/CN=Recipients/CN=Ada", recipientType: "user" }]),
+    false
+  );
+});
+
+test("fail-closed: suffix spoofing never matches (evil-acme.com / acme.com.evil.net)", () => {
+  const { applies } = loadHelpers();
+  const sig = {
+    html: EXTERNAL_HTML,
+    internal_mode: "compact",
+    internal_domains: ["acme.com"],
+    internal_html: INTERNAL_HTML,
+  };
+  assert.equal(applies(sig, [{ emailAddress: "x@evil-acme.com", recipientType: "user" }]), false);
+  assert.equal(applies(sig, [{ emailAddress: "x@acme.com.evil.net", recipientType: "user" }]), false);
+  assert.equal(applies(sig, [{ emailAddress: "x@acme.com", recipientType: "user" }]), true);
+});
+
+test("fail-closed: inactive rule (same / empty domains / missing internal_html for compact) → EXTERNAL", () => {
+  const { applies, pick } = loadHelpers();
+  assert.equal(applies({ html: EXTERNAL_HTML, internal_mode: "same", internal_domains: ["contoso.example"] }, [
+    { emailAddress: "a@contoso.example", recipientType: "user" },
+  ]), false);
+  assert.equal(applies({ html: EXTERNAL_HTML, internal_mode: "compact", internal_domains: [] }, [
+    { emailAddress: "a@contoso.example", recipientType: "user" },
+  ]), false);
+  const missingCompact = {
+    html: EXTERNAL_HTML,
+    internal_mode: "compact",
+    internal_domains: ["contoso.example"],
+    internal_html: "",
+  };
+  assert.equal(
+    pick(missingCompact, [{ emailAddress: "a@contoso.example", recipientType: "user" }]),
+    EXTERNAL_HTML
+  );
+});
+
+test("integration: empty recipients on new compose uses EXTERNAL html", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    recipients: [],
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.equal(r.setCalls.length, 1);
+  assert.equal(r.setCalls[0].html, EXTERNAL_HTML);
+});
+
+test("integration: all-internal recipients use compact internal_html", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+    cc: [{ emailAddress: "cara@contoso.example", recipientType: "externalUser" }],
+    bcc: [],
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.equal(r.setCalls[0].html, INTERNAL_HTML);
+});
+
+test("integration: distributionList forces EXTERNAL", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    to: [{ emailAddress: "team@contoso.example", recipientType: "distributionList" }],
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.equal(r.setCalls[0].html, EXTERNAL_HTML);
+});
+
+test("integration: recipients API error / hang → EXTERNAL", async () => {
+  const failed = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    toOpts: { fail: true },
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.equal(failed.setCalls[0].html, EXTERNAL_HTML);
+
+  const hung = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    toOpts: { hang: true },
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.equal(hung.setCalls[0].html, EXTERNAL_HTML);
+});
+
+test("integration: mode none clears signature for all-internal recipients", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+    responseExtra: {
+      internal_mode: "none",
+      internal_domains: ["contoso.example"],
+      internal_html: "",
+    },
+  });
+  assert.equal(r.setCalls[0].html, "");
+});
+
+test("integration: race re-read prevents stale internal overwrite with external", async () => {
+  // First read: all internal. Second read (re-read before set): includes external → EXTERNAL wins.
+  const internalOnly = [{ emailAddress: "bob@contoso.example", recipientType: "user" }];
+  const mixed = [
+    { emailAddress: "bob@contoso.example", recipientType: "user" },
+    { emailAddress: "eve@evil.example", recipientType: "user" },
+  ];
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    toOpts: { sequence: [internalOnly, mixed] },
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.equal(r.setCalls[0].html, EXTERNAL_HTML, "re-read must win: external over stale internal");
+});
+
+test("integration: OnMessageRecipientsChanged handler inserts for authorized From", async () => {
+  const r = await runEvent({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    html: EXTERNAL_HTML,
+    eventName: "onMessageRecipientsChangedHandler",
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+    responseExtra: INTERNAL_SIG,
+  });
+  assert.deepEqual(r.logs, ["SignOps add-in: inserted"]);
+  assert.equal(r.setCalls[0].html, INTERNAL_HTML);
+  assert.equal(r.completed, 1);
+});
+
+// ---- RecipientsChanged fetch-failure restore / clear ---------------------------------
+
+/**
+ * Load one VM and fire multiple handlers so the in-memory external HTML cache persists.
+ * `state` is mutable: change `from`, recipients, fetchImpl between fires.
+ */
+function createPersistentRuntime(initial) {
+  const state = Object.assign(
+    {
+      from: "ada@contoso.example",
+      addresses: ["ada@contoso.example"],
+      html: EXTERNAL_HTML,
+      responseExtra: INTERNAL_SIG,
+      to: [],
+      cc: [],
+      bcc: [],
+      conversationId: null,
+      fetchImpl: null,
+      status: null,
+    },
+    initial || {}
+  );
+  const logs = [];
+  const fetches = [];
+  const setCalls = [];
+  const handlers = {};
+
+  const item = {
+    get conversationId() {
+      return state.conversationId;
+    },
+    from: {
+      getAsync(cb) {
+        if (state.from === null) cb({ status: "failed", value: null });
+        else cb({ status: "succeeded", value: { emailAddress: state.from } });
+      },
+    },
+    to: {
+      getAsync(cb) {
+        cb({ status: "succeeded", value: Array.isArray(state.to) ? state.to : [] });
+      },
+    },
+    cc: {
+      getAsync(cb) {
+        cb({ status: "succeeded", value: Array.isArray(state.cc) ? state.cc : [] });
+      },
+    },
+    bcc: {
+      getAsync(cb) {
+        cb({ status: "succeeded", value: Array.isArray(state.bcc) ? state.bcc : [] });
+      },
+    },
+    body: {
+      setSignatureAsync(htmlArg, options, cb) {
+        setCalls.push({ html: htmlArg, options });
+        cb({ status: "succeeded" });
+      },
+    },
+  };
+  const Office = {
+    AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
+    CoercionType: { Html: "html" },
+    actions: { associate: (name, fn) => { handlers[name] = fn; } },
+    context: {
+      requirements: { isSetSupported: (name, ver) => name === "NestedAppAuth" && ver === "1.1" },
+      mailbox: { item },
+    },
+  };
+  const sandbox = {
+    Office,
+    SIGNOPS_ADDIN_CONFIG: CONFIG,
+    console: { log: (msg) => logs.push(String(msg)) },
+    setTimeout,
+    clearTimeout,
+    fetch: async (url, init) => {
+      fetches.push({ url, init });
+      if (state.fetchImpl) return state.fetchImpl(url, init);
+      const code = state.status || 200;
+      if (code !== 200) return { status: code, json: async () => ({ error: "x" }) };
+      return {
+        status: 200,
+        json: async () => ({
+          html: state.html || EXTERNAL_HTML,
+          email: (state.addresses && state.addresses[0]) || state.from,
+          addresses: state.addresses || [state.from],
+          ...(state.responseExtra || {}),
+        }),
+      };
+    },
+    createNestablePublicClientApplication: async () => ({
+      acquireTokenSilent: async () => ({ accessToken: "test-access-token" }),
+    }),
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(loadSource(), sandbox, { filename: SRC_PATH });
+
+  function fire(eventName) {
+    const before = setCalls.length;
+    return new Promise((resolve) => {
+      handlers[eventName]({ completed: () => resolve() });
+    }).then(() => new Promise((r) => setImmediate(r))).then(() => ({
+      setCalls: setCalls.slice(before),
+      allSetCalls: setCalls.slice(),
+      logs: logs.slice(),
+      fetches: fetches.slice(),
+      sandbox,
+    }));
+  }
+
+  return { state, fire, handlers, sandbox, setCalls, logs, fetches };
+}
+
+test("recipients-changed fetch fail with cached external HTML restores external", async () => {
+  const rt = createPersistentRuntime({
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+  });
+  // Seed cache: successful compose stores EXTERNAL_HTML even when internal compact is applied.
+  const first = await rt.fire("onNewMessageComposeHandler");
+  assert.equal(first.setCalls[0].html, INTERNAL_HTML);
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"),
+    EXTERNAL_HTML
+  );
+
+  // User adds an external recipient; fetch fails → restore cached EXTERNAL.
+  rt.state.to = [
+    { emailAddress: "bob@contoso.example", recipientType: "user" },
+    { emailAddress: "eve@evil.example", recipientType: "user" },
+  ];
+  rt.state.status = 503;
+  const second = await rt.fire("onMessageRecipientsChangedHandler");
+  assert.ok(second.setCalls.length >= 1, "must call setSignatureAsync on restore");
+  assert.equal(second.setCalls[second.setCalls.length - 1].html, EXTERNAL_HTML);
+  assert.ok(second.logs.some((l) => l.includes("restored_external")));
+});
+
+test("recipients-changed fetch fail with cold cache clears stale internal signature", async () => {
+  const rt = createPersistentRuntime({
+    to: [
+      { emailAddress: "bob@contoso.example", recipientType: "user" },
+      { emailAddress: "eve@evil.example", recipientType: "user" },
+    ],
+    status: 503,
+  });
+  // Cold runtime: no prior successful fetch for this sender.
+  assert.equal(rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"), null);
+  const r = await rt.fire("onMessageRecipientsChangedHandler");
+  assert.ok(r.setCalls.length >= 1);
+  assert.equal(r.setCalls[r.setCalls.length - 1].html, "");
+  assert.ok(r.logs.some((l) => l.includes("cleared_stale_internal")));
+});
+
+test("recipients-changed fetch fail does not reuse another sender's cached external HTML", async () => {
+  const rt = createPersistentRuntime({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+  });
+  await rt.fire("onNewMessageComposeHandler");
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"),
+    EXTERNAL_HTML
+  );
+
+  // Switch From to a different authorized mailbox; recipients-changed fetch fails.
+  // Must NOT reuse Ada's cached HTML — cold for support@ → clear.
+  rt.state.from = "support@contoso.example";
+  rt.state.addresses = ["support@contoso.example"];
+  rt.state.to = [
+    { emailAddress: "bob@contoso.example", recipientType: "user" },
+    { emailAddress: "eve@evil.example", recipientType: "user" },
+  ];
+  rt.state.status = 503;
+  const r = await rt.fire("onMessageRecipientsChangedHandler");
+  assert.equal(r.setCalls[r.setCalls.length - 1].html, "");
+  assert.ok(r.logs.some((l) => l.includes("cleared_stale_internal")));
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("support@contoso.example", "new"),
+    null,
+    "failed fetch must not populate another sender's cache"
+  );
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"),
+    EXTERNAL_HTML,
+    "previous sender cache remains but must not be applied"
+  );
 });
