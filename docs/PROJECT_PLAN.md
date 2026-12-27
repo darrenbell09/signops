@@ -345,6 +345,24 @@ Follows the 2026-10-24 open-core decision and the 2026-10-27 decisions (Apache 2
 - Done (2026-12-26): v0.3.0 released on `main` (`3d06365`): slice 3b Google Workspace server-side legal-notice enforcement (PR #14) and opt-in compact reply/forward signatures (PR #15, live-verified in Outlook on the web).
 - Done (2026-12-24): public launch of v0.1.0 on `darrenbell09/signops` (Apache 2.0 + CLA, CLA Assistant active, branch protection and security scanning, full docs, Logo A + UI overhaul, centralized Rollout tab, README screenshots, setup wizard).
 
+## Prioritized post-v0.3.1 backlog
+
+Prioritized after v0.3.1, aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items below are single-organization open-core work: everything one organization needs to self-host stays in this public repository. Tier 2 (paid Pro and hosted SaaS launch work) is commercial and is tracked outside this repository. Campaign banners, click analytics, hosted SaaS, and MSP multi-tenant management stay on the paid commercial side.
+
+### Tier 1 — Highest product value (build next)
+
+1. **Internal vs. external signature rules** — Full branded signature + banner + legal notice for external recipients; compact or omitted signature for internal colleague-to-colleague emails (Outlook add-in + Exchange rules).
+2. **Multi-brand kits per tenant** — First-class brand kits per subsidiary/domain inside a single M365 or Google Workspace tenant without manual HTML workarounds. This is single-organization brand control, not MSP multi-tenant management.
+3. **Live client verification pass** — End-to-end live verification on Outlook for Mac, Outlook for iOS, New Outlook for Windows desktop, and Google Workspace Admin console Phase 3b Append footer paste.
+
+### Tier 3 — Demand-driven (build when users ask)
+
+4. **IT-approved signature picker in Outlook** — Switch between 2–3 IT-approved signatures in compose (e.g., multilingual or dual-role teams).
+5. **Restricted employee self-service** — Opt-in editing of strictly IT-allowed fields (pronouns, mobile phone, LinkedIn) when directory data is incomplete, while brand/title/legal stay locked.
+6. **Additional directory connectors** — Okta Universal Directory, JumpCloud, SCIM, and LDAP adapters beyond M365 and Google Workspace.
+
+**Deliberate non-goal:** Cloud SMTP mail-flow relay — SignOps intentionally avoids intercepting outbound mail traffic, keeping zero mail-flow interception as a core privacy and security differentiator.
+
 ## Changelog (plan tracking)
 
 | Date | Event |
