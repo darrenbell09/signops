@@ -313,8 +313,9 @@ class CachedSignature:
     internal_html: str | None = None
 
 
-# Cache key: (employee_id, external_variant, internal_mode_or_empty, domains_fingerprint)
-CacheKey = tuple[int, str, str, str]
+# Cache key: (employee_id, external_variant, internal_mode, domains_fp, sender_email)
+# sender_email is included so preferred_username / From: domain brand kits cache separately.
+CacheKey = tuple[int, str, str, str, str]
 
 
 class _SignatureCache:
@@ -382,6 +383,7 @@ def render_for(
     emp: models.Employee,
     *,
     variant: str = "full",
+    sender_email: str | None = None,
 ) -> str | None:
     from app.render import render_signature
     from app.signature_html import sanitize_signature
@@ -389,7 +391,10 @@ def render_for(
     kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
     s = get_settings()
     try:
-        ctx = services.build_render_context(db, org, emp, include_legal=True)
+        # Effective sender drives brand-kit domain matching (preferred_username / From:).
+        ctx = services.build_render_context(
+            db, org, emp, include_legal=True, sender_email=sender_email,
+        )
     except ValueError:
         # Missing default template (or other render misconfig): 404 render_failed, not HTTP 500.
         return None
@@ -423,6 +428,7 @@ def _signature_for(
     emp: models.Employee,
     *,
     compose_type: str = "new",
+    sender_email: str | None = None,
 ) -> CachedSignature | None:
     org = db.get(models.Organization, emp.organization_id)
     if org is None:
@@ -442,12 +448,14 @@ def _signature_for(
         mode_key = active_mode
         domains_fp = ",".join(domain_list)
         active_domains = tuple(domain_list)
+    # Authorized from_email when provided (preferred_username / shared From:); else mailbox email.
+    effective_sender = (sender_email or emp.email or "").strip().lower()
     ttl = cache_seconds()
-    cache_key: CacheKey = (emp.id, variant, mode_key, domains_fp)
+    cache_key: CacheKey = (emp.id, variant, mode_key, domains_fp, effective_sender)
     hit = signature_cache.get(cache_key) if ttl else None
     if hit is not None and hit.email == emp.email.lower() and hit.variant == variant:
         return hit
-    html = render_for(db, org, emp, variant=variant)
+    html = render_for(db, org, emp, variant=variant, sender_email=effective_sender)
     if html is None:
         return None
     internal_html: str | None = None
@@ -455,8 +463,10 @@ def _signature_for(
         internal_html = ""
     elif active_mode == "compact":
         # Compact render for this employee (reuse compact_include_legal / hidden marker).
-        # A reply that is already compact never grows back to full.
-        compact = render_for(db, org, emp, variant="compact")
+        # A reply that is already compact never grows back to full. Same brand context.
+        compact = render_for(
+            db, org, emp, variant="compact", sender_email=effective_sender,
+        )
         if compact is None:
             return None
         internal_html = compact
@@ -580,7 +590,9 @@ def signature(request: Request, db: Session = Depends(get_db)) -> Response:
         return _error(403, str(exc) or "shared_mailbox_forbidden")
     if emp is None:
         return _error(404, "no_signature")
-    sig = _signature_for(db, emp, compose_type=compose_type)
+    # Brand-kit domain match uses authorized from_email when provided (preferred_username on
+    # another domain, or shared/delegated mailbox From:), else the resolved employee's email.
+    sig = _signature_for(db, emp, compose_type=compose_type, sender_email=from_email)
     if sig is None:
         log.info("outlook add-in signature not served: render_failed")
         return _error(404, "render_failed")

@@ -12,6 +12,7 @@ from fastapi import Body, Depends, FastAPI, File, HTTPException, Query, Request,
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -295,12 +296,155 @@ def _check_legal_notice(db: Session, org_id: int, legal_notice_id: int | None) -
                                   "message": "Template references an unknown legal notice"})
 
 
+def _check_brand_kit(db: Session, org_id: int, brand_kit_id: int | None) -> None:
+    """An employee/template may only point at a brand kit of its own organization."""
+    if brand_kit_id is None:
+        return
+    kit = db.get(models.BrandKit, brand_kit_id)
+    if not kit or kit.organization_id != org_id:
+        raise HTTPException(400, {"code": "unknown_brand_kit",
+                                  "message": "References an unknown brand kit"})
+
+
+def _brand_kit_or_404(db: Session, org: models.Organization, kit_id: int) -> models.BrandKit:
+    kit = db.get(models.BrandKit, kit_id)
+    if not kit or kit.organization_id != org.id:
+        raise HTTPException(404, "Brand kit not found")
+    return kit
+
+
+@app.get("/api/brand-kits", response_model=list[schemas.BrandKitOut])
+def list_brand_kits(db: Session = Depends(get_db)) -> list[models.BrandKit]:
+    org = _org(db)
+    return (
+        db.query(models.BrandKit)
+        .filter(models.BrandKit.organization_id == org.id)
+        .order_by(models.BrandKit.id)
+        .all()
+    )
+
+
+@app.post("/api/brand-kits", response_model=schemas.BrandKitOut)
+def create_brand_kit(
+    payload: schemas.BrandKitCreate, db: Session = Depends(get_db)
+) -> models.BrandKit:
+    org = _org(db)
+    count = (
+        db.query(func.count(models.BrandKit.id))
+        .filter(models.BrandKit.organization_id == org.id)
+        .scalar()
+        or 0
+    )
+    if count >= schemas.MAX_BRAND_KITS:
+        raise HTTPException(
+            400,
+            {"code": "brand_kit_limit",
+             "message": f"An organization may have at most {schemas.MAX_BRAND_KITS} brand kits"},
+        )
+    if services.find_brand_kit_by_name(db, org.id, payload.name) is not None:
+        raise HTTPException(
+            409,
+            {"code": "name_in_use", "message": "A brand kit with this name already exists"},
+        )
+    clash = services.find_domain_owner_kit(db, org.id, payload.email_domains)
+    if clash is not None:
+        owner, domain = clash
+        raise HTTPException(
+            409,
+            {"code": "domain_in_use",
+             "message": f"Email domain already used by brand kit {owner.name!r}",
+             "domain": domain,
+             "brand_kit_id": owner.id},
+        )
+    _check_asset(db, org.id, payload.logo_asset_id)
+    data = payload.model_dump()
+    data["email_domains"] = json.dumps(data["email_domains"])
+    kit = models.BrandKit(organization_id=org.id, **data)
+    db.add(kit)
+    db.flush()
+    after = services.brand_kit_audit_snapshot(kit)
+    services.audit(db, org.id, "brand_kit_create", json.dumps({"after": after}))
+    db.commit()
+    db.refresh(kit)
+    return kit
+
+
+@app.get("/api/brand-kits/{kit_id}", response_model=schemas.BrandKitOut)
+def get_brand_kit(kit_id: int, db: Session = Depends(get_db)) -> models.BrandKit:
+    return _brand_kit_or_404(db, _org(db), kit_id)
+
+
+@app.patch("/api/brand-kits/{kit_id}", response_model=schemas.BrandKitOut)
+def patch_brand_kit(
+    kit_id: int, payload: schemas.BrandKitUpdate, db: Session = Depends(get_db)
+) -> models.BrandKit:
+    org = _org(db)
+    kit = _brand_kit_or_404(db, org, kit_id)
+    data = payload.model_dump(exclude_unset=True)
+    if "name" in data and services.find_brand_kit_by_name(
+        db, org.id, data["name"], exclude_id=kit.id
+    ) is not None:
+        raise HTTPException(
+            409,
+            {"code": "name_in_use", "message": "A brand kit with this name already exists"},
+        )
+    if "email_domains" in data:
+        clash = services.find_domain_owner_kit(
+            db, org.id, data["email_domains"], exclude_id=kit.id
+        )
+        if clash is not None:
+            owner, domain = clash
+            raise HTTPException(
+                409,
+                {"code": "domain_in_use",
+                 "message": f"Email domain already used by brand kit {owner.name!r}",
+                 "domain": domain,
+                 "brand_kit_id": owner.id},
+            )
+        data["email_domains"] = json.dumps(data["email_domains"])
+    if "logo_asset_id" in data:
+        _check_asset(db, org.id, data["logo_asset_id"])
+    before = services.brand_kit_audit_snapshot(kit)
+    for key, value in data.items():
+        setattr(kit, key, value)
+    kit.updated_at = models.utcnow()
+    after = services.brand_kit_audit_snapshot(kit)
+    services.audit(
+        db, org.id, "brand_kit_update",
+        json.dumps({"before": before, "after": after, "fields": sorted(data.keys())}),
+    )
+    db.commit()
+    db.refresh(kit)
+    return kit
+
+
+@app.delete("/api/brand-kits/{kit_id}", status_code=204)
+def delete_brand_kit(kit_id: int, db: Session = Depends(get_db)) -> Response:
+    org = _org(db)
+    kit = _brand_kit_or_404(db, org, kit_id)
+    try:
+        services.delete_brand_kit(db, org, kit)
+    except services.BrandKitInUse as exc:
+        raise HTTPException(
+            409,
+            {
+                "code": "brand_kit_in_use",
+                "message": "Brand kit is still assigned to employees or templates",
+                "employees": exc.employees,
+                "templates": exc.templates,
+            },
+        ) from exc
+    db.commit()
+    return Response(status_code=204)
+
+
 @app.post("/api/templates", response_model=schemas.TemplateOut)
 def create_template(
     payload: schemas.TemplateCreate, db: Session = Depends(get_db)
 ) -> models.SignatureTemplate:
     org = _org(db)
     _check_legal_notice(db, org.id, payload.legal_notice_id)
+    _check_brand_kit(db, org.id, payload.brand_kit_id)
     if payload.is_default:
         # S-a: pin NULL rows to the default they render today BEFORE it changes.
         rules.fill_null_templates(db, org.id)
@@ -346,6 +490,8 @@ def patch_template(
     data = payload.model_dump(exclude_unset=True)
     if "legal_notice_id" in data:
         _check_legal_notice(db, org.id, data["legal_notice_id"])
+    if "brand_kit_id" in data:
+        _check_brand_kit(db, org.id, data["brand_kit_id"])
     if "is_default" in data and bool(data["is_default"]) != bool(tpl.is_default):
         # S-a: setting OR clearing the default changes what NULL rows render; pin them to
         # the default they render today first.
@@ -406,6 +552,31 @@ def patch_employee(
                 )
         setattr(emp, key, value)
     services.audit(db, org.id, "employee_update", f"{emp.email} fields={','.join(sorted(changes)) or 'none'}")
+    db.commit()
+    db.refresh(emp)
+    return emp
+
+
+@app.put("/api/employees/{employee_id}/brand-kit", response_model=schemas.EmployeeOut)
+def put_employee_brand_kit(
+    employee_id: int, payload: schemas.EmployeeBrandKitBody, db: Session = Depends(get_db)
+) -> models.Employee:
+    """Assign or clear an employee's brand kit (not via EmployeeUpdate)."""
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    _check_brand_kit(db, org.id, payload.brand_kit_id)
+    before = emp.brand_kit_id
+    emp.brand_kit_id = payload.brand_kit_id
+    services.audit(
+        db,
+        org.id,
+        "employee_brand_kit",
+        json.dumps(
+            {"email": emp.email, "before": before, "after": payload.brand_kit_id}
+        ),
+    )
     db.commit()
     db.refresh(emp)
     return emp
@@ -779,7 +950,8 @@ AUDIT_CATEGORIES = {
     "directory": {"directory_sync"},
     "server_rule": {"server_rule_marker", "server_rule_scripts", "server_rule_google"},
     "templates": {"template_create", "template_update", "legal_create", "org_update", "logo_set",
-                  "asset_upload", "asset_url_register"},
+                  "asset_upload", "asset_url_register",
+                  "brand_kit_create", "brand_kit_update", "brand_kit_delete", "employee_brand_kit"},
 }
 
 
@@ -797,8 +969,6 @@ def _audit_query(db: Session, org_id: int, category: str, plan_id: int | None, q
         query = query.filter(models.AuditEvent.plan_id == plan_id)
     if q:
         like = f"%{q.lower()}%"
-        from sqlalchemy import func
-
         query = query.filter(func.lower(models.AuditEvent.detail).like(like))
     return query.order_by(models.AuditEvent.id.desc())
 
@@ -1352,6 +1522,7 @@ def template_draft_preview(
         social_website=payload.social_website,
         locked=payload.locked,
         legal_notice_id=legal_id,
+        brand_kit_id=payload.brand_kit_id,
         is_default=False,
         compact_reply_enabled=False,
         compact_include_legal=payload.compact_include_legal,

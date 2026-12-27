@@ -11,6 +11,7 @@ PROTECTED = [
     ("get", "/api/audit"),
     ("get", "/api/org"),
     ("get", "/api/templates"),
+    ("get", "/api/brand-kits"),
     ("get", "/api/legal"),
     ("get", "/api/assets"),
     ("get", "/api/providers"),
@@ -21,6 +22,7 @@ PROTECTED = [
     ("post", "/api/assets/url"),
     ("post", "/api/legal"),
     ("post", "/api/templates"),
+    ("post", "/api/brand-kits"),
     ("get", "/api/employees/1/signature"),
 ]
 

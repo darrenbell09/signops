@@ -13,6 +13,7 @@ let state = {
   employees: [],
   legal: [],
   assets: [],
+  brandKits: [],
   lastHtml: "",
   lastPlain: "",
   rulesEnabled: false, // 2c routes need SIGNOPS_ADMIN_TOKEN configured on the server
@@ -197,6 +198,8 @@ function wireColorField(swatchSel, hexSel) {
 
 wireColorField("#primaryColorSwatch", "#primaryColorHex");
 wireColorField("#accentColorSwatch", "#accentColorHex");
+wireColorField("#brandKitPrimarySwatch", "#brandKitPrimaryHex");
+wireColorField("#brandKitAccentSwatch", "#brandKitAccentHex");
 
 $$("#fontPresets .chip").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -227,6 +230,125 @@ function fillOrgForm(org) {
   form.internal_signature_mode.value = ["same", "compact", "none"].includes(mode) ? mode : "same";
   const domains = Array.isArray(org.internal_domains) ? org.internal_domains : [];
   form.internal_domains.value = domains.join(", ");
+}
+
+function brandKitLabel(kit) {
+  return kit ? (kit.name || kit.brand_name || `Kit ${kit.id}`) : "Organization default";
+}
+
+function fillBrandKitLogoSelect(selectedId) {
+  const sel = $("#brandKitLogo");
+  const cur = selectedId == null || selectedId === "" ? "" : String(selectedId);
+  sel.replaceChildren(option("", "Inherit organization logo"));
+  for (const asset of state.assets) {
+    sel.append(option(asset.id, `${asset.filename} (#${asset.id})`, String(asset.id) === cur));
+  }
+}
+
+function fillTemplateBrandKitSelect(selectedId) {
+  const sel = $("#templateBrandKit");
+  if (!sel) return;
+  const cur = selectedId == null || selectedId === "" ? "" : String(selectedId);
+  sel.replaceChildren(option("", "Organization default (or domain / person)"));
+  for (const kit of state.brandKits) {
+    sel.append(option(kit.id, brandKitLabel(kit), String(kit.id) === cur));
+  }
+}
+
+function resetBrandKitForm() {
+  const form = $("#brandKitForm");
+  form.id.value = "";
+  form.name.value = "";
+  form.brand_name.value = "";
+  form.website_url.value = "";
+  form.font_stack.value = "";
+  form.email_domains.value = "";
+  form.primary_color.value = "#0B3D2E";
+  form.accent_color.value = "#C45C26";
+  $("#brandKitPrimaryHex").value = "#0B3D2E";
+  $("#brandKitAccentHex").value = "#C45C26";
+  fillBrandKitLogoSelect("");
+  $("#brandKitSaveBtn").textContent = "Add brand kit";
+  $("#brandKitCancelBtn").hidden = true;
+}
+
+function fillBrandKitForm(kit) {
+  const form = $("#brandKitForm");
+  form.id.value = kit.id;
+  form.name.value = kit.name || "";
+  form.brand_name.value = kit.brand_name || "";
+  form.website_url.value = kit.website_url || "";
+  form.font_stack.value = kit.font_stack || "";
+  const domains = Array.isArray(kit.email_domains) ? kit.email_domains : [];
+  form.email_domains.value = domains.join(", ");
+  form.primary_color.value = kit.primary_color || "#0B3D2E";
+  form.accent_color.value = kit.accent_color || "#C45C26";
+  $("#brandKitPrimaryHex").value = String(form.primary_color.value).toUpperCase();
+  $("#brandKitAccentHex").value = String(form.accent_color.value).toUpperCase();
+  fillBrandKitLogoSelect(kit.logo_asset_id);
+  $("#brandKitSaveBtn").textContent = "Save brand kit";
+  $("#brandKitCancelBtn").hidden = false;
+}
+
+function renderBrandKits() {
+  const list = $("#brandKitList");
+  list.replaceChildren();
+  if (!state.brandKits.length) {
+    list.append(el("p", "No brand kits yet. Organization brand is used for everyone.", "meta"));
+    fillTemplateBrandKitSelect($("#templateBrandKit")?.value || "");
+    return;
+  }
+  for (const kit of state.brandKits) {
+    const card = el("article", "", "brand-kit-card");
+    const head = el("div", "", "brand-kit-card-head");
+    head.append(el("strong", brandKitLabel(kit)));
+    const swatches = el("span", "", "brand-kit-swatches");
+    const primary = el("span", "", "brand-kit-swatch");
+    primary.style.background = kit.primary_color || "#0B3D2E";
+    primary.title = kit.primary_color || "";
+    const accent = el("span", "", "brand-kit-swatch");
+    accent.style.background = kit.accent_color || "#C45C26";
+    accent.title = kit.accent_color || "";
+    swatches.append(primary, accent);
+    head.append(swatches);
+    card.append(head);
+    card.append(el("p", kit.brand_name || "", "meta"));
+    const domains = Array.isArray(kit.email_domains) ? kit.email_domains : [];
+    if (domains.length) {
+      const domainRow = el("div", "", "brand-kit-domains");
+      for (const domain of domains) {
+        domainRow.append(el("span", domain, "badge"));
+      }
+      card.append(domainRow);
+    } else {
+      card.append(el("p", "No email domains — assigned via person or template only.", "meta"));
+    }
+    const actions = el("div", "", "brand-kit-card-actions");
+    actions.append(button("Edit", "btn ghost small", () => {
+      fillBrandKitForm(kit);
+      $("#brandKitName").focus();
+    }));
+    actions.append(button("Delete", "btn ghost small", async () => {
+      try {
+        await api(`/api/brand-kits/${kit.id}`, { method: "DELETE" });
+        state.brandKits = await api("/api/brand-kits");
+        state.templates = await api("/api/templates");
+        state.employees = await api("/api/employees");
+        clearPreviewCache();
+        renderBrandKits();
+        fillTemplateBrandKitSelect($("#templateForm")?.brand_kit_id?.value || "");
+        renderEmployees();
+        if ($("#brandKitId").value === String(kit.id)) resetBrandKitForm();
+        setStatus(`Deleted brand kit ${brandKitLabel(kit)}.`, "ok");
+        refreshTemplatePreview();
+      } catch (err) {
+        setStatus(err.message, "err");
+      }
+    }));
+    card.append(actions);
+    list.append(card);
+  }
+  fillTemplateBrandKitSelect($("#templateForm")?.brand_kit_id?.value || "");
 }
 
 // ---- custom file pickers ----------------------------------------------------------------
@@ -296,6 +418,7 @@ function fillTemplateForm(tpl) {
   form.compact_reply_enabled.checked = isNew ? false : !!tpl.compact_reply_enabled;
   form.compact_include_legal.checked = isNew ? false : !!tpl.compact_include_legal;
   form.locked.checked = isNew ? true : tpl.locked !== false;
+  fillTemplateBrandKitSelect(isNew ? "" : tpl.brand_kit_id);
   syncCompactLegalToggle();
   setDefaultControls(tpl);
   if (!isNew) renderTemplatePicker(tpl.id);
@@ -328,6 +451,7 @@ function templateDraftBody() {
   const form = $("#templateForm");
   const editing = state.templates.find((t) => t.id === Number(form.id.value)) || null;
   const variant = state.templatePreviewVariant === "compact" ? "compact" : "full";
+  const kitRaw = form.brand_kit_id.value;
   return {
     name: form.name.value || "Draft",
     show_photo: form.show_photo.checked,
@@ -339,6 +463,7 @@ function templateDraftBody() {
     social_x: form.social_x.checked,
     locked: form.locked.checked,
     legal_notice_id: editing?.legal_notice_id ?? null,
+    brand_kit_id: kitRaw ? Number(kitRaw) : null,
     include_legal: true,
     compact_include_legal: form.compact_reply_enabled.checked && form.compact_include_legal.checked,
     variant,
@@ -391,6 +516,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
   const id = form.id.value;
+  const kitRaw = form.brand_kit_id.value;
   const body = {
     name: form.name.value,
     cta_label: form.cta_label.value,
@@ -403,6 +529,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
     locked: form.locked.checked,
     compact_reply_enabled: form.compact_reply_enabled.checked,
     compact_include_legal: form.compact_reply_enabled.checked && form.compact_include_legal.checked,
+    brand_kit_id: kitRaw ? Number(kitRaw) : null,
   };
   const makeDefault = form.is_default.checked && !form.is_default.disabled;
   if (makeDefault) body.is_default = true; // only when IT ticked it; never implied by saving
@@ -561,6 +688,29 @@ function renderEmployees() {
     }
     tr.append(nameCell, el("td", emp.email), el("td", emp.job_title || ""), el("td", emp.department || ""));
     tr.append(el("td", templateLabel(emp)));
+    const kitCell = el("td", "", "brand-kit-cell");
+    const kitSelect = el("select", "", "brand-kit-select");
+    kitSelect.setAttribute("aria-label", `Brand kit for ${emp.email}`);
+    kitSelect.append(option("", "Organization default", !emp.brand_kit_id));
+    for (const kit of state.brandKits) {
+      kitSelect.append(option(kit.id, brandKitLabel(kit), emp.brand_kit_id === kit.id));
+    }
+    kitSelect.addEventListener("change", async () => {
+      const raw = kitSelect.value;
+      const brand_kit_id = raw ? Number(raw) : null;
+      try {
+        const updated = await api(`/api/employees/${emp.id}/brand-kit`, jsonBody("PUT", { brand_kit_id }));
+        const idx = state.employees.findIndex((e) => e.id === emp.id);
+        if (idx >= 0) state.employees[idx] = updated;
+        clearPreviewCache();
+        setStatus(`Brand kit updated for ${emp.email}.`, "ok");
+      } catch (err) {
+        kitSelect.value = emp.brand_kit_id ? String(emp.brand_kit_id) : "";
+        setStatus(err.message, "err");
+      }
+    });
+    kitCell.append(kitSelect);
+    tr.append(kitCell);
     tr.append(el("td", `${assignedByLabel(emp)}${emp.active === false ? " · Inactive" : ""}`));
     const actions = el("td", "", "actions");
     if (state.rulesEnabled && rulesAvailable()) {
@@ -887,15 +1037,18 @@ function showPreviewEmpty() {
 }
 
 async function loadAll() {
-  const [org, templates, employees, legal, assets] = await Promise.all([
+  const [org, templates, employees, legal, assets, brandKits] = await Promise.all([
     api("/api/org"),
     api("/api/templates"),
     api("/api/employees"),
     api("/api/legal"),
     api("/api/assets"),
+    api("/api/brand-kits"),
   ]);
-  state = { ...state, org, templates, employees, legal, assets };
+  state = { ...state, org, templates, employees, legal, assets, brandKits };
   fillOrgForm(org);
+  resetBrandKitForm();
+  renderBrandKits();
   fillTemplateForm(templates.find((t) => t.is_default) || templates[0] || null);
   renderLegal();
   renderPeopleFilters();
@@ -937,7 +1090,53 @@ $("#orgForm").addEventListener("submit", async (e) => {
     }, "PATCH");
     fillOrgForm(state.org);
     clearPreviewCache();
-    setStatus("Brand kit saved.", "ok");
+    setStatus("Organization brand saved.", "ok");
+    refreshTemplatePreview();
+  } catch (err) {
+    setStatus(err.message, "err");
+  }
+});
+
+$("#brandKitCancelBtn").addEventListener("click", () => {
+  resetBrandKitForm();
+});
+
+$("#brandKitForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const primary = normalizeHex($("#brandKitPrimaryHex").value) || form.primary_color.value;
+  const accent = normalizeHex($("#brandKitAccentHex").value) || form.accent_color.value;
+  if (!HEX.test(primary) || !HEX.test(accent)) {
+    setStatus("Brand kit colors must be hex values like #1E3A2F.", "err");
+    return;
+  }
+  form.primary_color.value = primary;
+  form.accent_color.value = accent;
+  const logoRaw = form.logo_asset_id.value;
+  const font = form.font_stack.value.trim();
+  const body = {
+    name: form.name.value.trim(),
+    brand_name: form.brand_name.value.trim(),
+    website_url: form.website_url.value,
+    primary_color: primary,
+    accent_color: accent,
+    font_stack: font || null,
+    logo_asset_id: logoRaw ? Number(logoRaw) : null,
+    email_domains: parseInternalDomainsInput(form.email_domains.value),
+  };
+  const id = form.id.value;
+  try {
+    if (id) {
+      await api(`/api/brand-kits/${id}`, jsonBody("PATCH", body));
+    } else {
+      await api("/api/brand-kits", jsonBody("POST", body));
+    }
+    state.brandKits = await api("/api/brand-kits");
+    clearPreviewCache();
+    renderBrandKits();
+    resetBrandKitForm();
+    renderEmployees();
+    setStatus(id ? "Brand kit updated." : "Brand kit created.", "ok");
     refreshTemplatePreview();
   } catch (err) {
     setStatus(err.message, "err");
@@ -1016,6 +1215,7 @@ $("#assetForm").addEventListener("submit", async (e) => {
     state.org = await api("/api/org");
     clearPreviewCache();
     renderAssets();
+    fillBrandKitLogoSelect($("#brandKitLogo").value);
     setStatus("Asset stored through AssetProvider (local). Email-safe URL ready.", "ok");
     form.reset();
     wireFilePicker(form.querySelector(".file-picker"));
@@ -1068,6 +1268,7 @@ $("#assetUrlForm").addEventListener("submit", async (e) => {
     state.org = await api("/api/org");
     clearPreviewCache();
     renderAssets();
+    fillBrandKitLogoSelect($("#brandKitLogo").value);
     setStatus("URL asset registered (provider=url). Use guest/public HTTPS only.", "ok");
     refreshTemplatePreview();
   } catch (err) {

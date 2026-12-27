@@ -44,6 +44,40 @@ class Organization(Base):
         back_populates="organization",
         foreign_keys="Asset.organization_id",
     )
+    brand_kits: Mapped[list["BrandKit"]] = relationship(back_populates="organization")
+
+
+class BrandKit(Base):
+    """Per-subsidiary / per-domain brand kit inside a single organization (tenant).
+
+    Organization fields remain the implicit fallback when an org has zero kits, or when a
+    kit leaves font_stack / logo_asset_id NULL (inherit). No is_default flag and no
+    auto-created kit: existing installs stay byte-identical until IT adds a kit.
+    """
+
+    __tablename__ = "brand_kits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)  # internal label
+    brand_name: Mapped[str] = mapped_column(String(200), nullable=False)  # logo alt text
+    website_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    primary_color: Mapped[str] = mapped_column(String(20), nullable=False, default="#0B3D2E")
+    accent_color: Mapped[str] = mapped_column(String(20), nullable=False, default="#C45C26")
+    # NULL = inherit Organization.font_stack. Validated with valid_font_stack when set.
+    font_stack: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Plain int (no FK): same-org asset required in API/render. NULL = inherit org logo.
+    logo_asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # JSON text array of exact lowercase punycode email domains (max 50); unique across kits/org.
+    email_domains: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default="[]"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    organization: Mapped["Organization"] = relationship(back_populates="brand_kits")
 
 
 class Asset(Base):
@@ -108,6 +142,9 @@ class SignatureTemplate(Base):
     compact_include_legal: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False
     )
+    # Brand kit override for this template (precedence after employee + sender domain).
+    # Plain int, no FK (S10); same-org check in API/render. NULL = unset.
+    brand_kit_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     organization: Mapped["Organization"] = relationship(back_populates="templates")
@@ -151,6 +188,8 @@ class Employee(Base):
     is_shared_mailbox: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False
     )
+    # Highest-precedence brand kit assignment. Plain int, no FK (S10); same-org in API/render.
+    brand_kit_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     organization: Mapped["Organization"] = relationship(back_populates="employees")
 
