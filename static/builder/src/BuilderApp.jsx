@@ -25,6 +25,8 @@ export function BuilderApp({ opts }) {
   const [modal, setModal] = useState(null);
   const [showGallery, setShowGallery] = useState(false);
   const [deliverabilityWarnings, setDeliverabilityWarnings] = useState([]);
+  // Set when the Visual → Raw HTML confirm modal succeeds; required by the API.
+  const [confirmDetach, setConfirmDetach] = useState(false);
 
   const selectedBlock = selectedBlockId ? doc.blocks[selectedBlockId] : null;
 
@@ -50,6 +52,7 @@ export function BuilderApp({ opts }) {
           compose: ctx.messageKind === "reply" ? "reply" : "new",
           variant: ctx.messageKind === "reply" ? "compact" : "full",
           include_legal: true,
+          compact_reply_enabled: Boolean(tpl.compact_reply_enabled),
         });
         setDeliverabilityWarnings(data?.deliverability_warnings || []);
       } catch {
@@ -96,7 +99,9 @@ export function BuilderApp({ opts }) {
         visual_json: editorMode === "visual" ? JSON.stringify(doc) : tpl.visual_json,
         html_body: editorMode === "raw_html" ? rawHtml : compiledHtml,
         compact_html: tpl.compact_html ?? null,
-        confirm_detach: editorMode === "raw_html" && (tpl.editor_mode || "classic") === "visual",
+        confirm_detach:
+          confirmDetach ||
+          (editorMode === "raw_html" && (tpl.editor_mode || "classic") === "visual"),
       };
       await opts.onSave?.(payload);
     } finally {
@@ -198,6 +203,7 @@ export function BuilderApp({ opts }) {
           onCancel={() => setModal(null)}
           onConfirm={() => {
             setRawHtml(modal.html);
+            setConfirmDetach(true);
             setModal(null);
             applyMode("raw_html", { from: "visual", visual_snapshot_json: doc });
           }}

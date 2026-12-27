@@ -65,28 +65,47 @@ def _scheme(url: str) -> str:
 
 
 def validate_visual_url(value: str, *, allow_empty: bool = True) -> str:
-    """Allow https (via links.https_link_or_empty), mailto:, tel: only. Reject http/data/js/…"""
+    """Allow https / mailto / tel only. Pure ``{{token}}`` or scheme-prefixed strings with tokens.
+
+    Rejects ``javascript:{{…}}``, ``data:``, attribute breakouts (``<>\"'`` / whitespace), and
+    any string that merely contains ``{{`` without an allowed scheme prefix.
+    """
     raw = (value or "").strip()
     if not raw:
         if allow_empty:
             return ""
         raise VisualValidationError("bad_url", "URL is required")
-    # Merge tokens are placeholders, not live URLs.
-    if _TOKEN_RE.fullmatch(raw) or ("{{" in raw and "}}" in raw):
-        for m in _TOKEN_RE.finditer(raw):
-            if m.group(1) not in MERGE_TOKENS:
-                raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{m.group(1)}}}}}")
+
+    # (a) Pure single merge token — e.g. {{website_url}}
+    pure = _TOKEN_RE.fullmatch(raw)
+    if pure:
+        if pure.group(1) not in MERGE_TOKENS:
+            raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{pure.group(1)}}}}}")
         return raw
-    scheme = _scheme(raw)
-    if scheme == "https":
+
+    # Embedded tokens (if any) must be allowlisted.
+    for m in _TOKEN_RE.finditer(raw):
+        if m.group(1) not in MERGE_TOKENS:
+            raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{m.group(1)}}}}}")
+
+    # Attribute / tag breakouts never allowed in URL fields.
+    if any(ch in raw for ch in "<>\"'") or any(ch.isspace() for ch in raw):
+        raise VisualValidationError("bad_url", "URL contains forbidden characters")
+    if any(ord(ch) < 32 for ch in raw):
+        raise VisualValidationError("bad_url", "URL contains forbidden characters")
+
+    # (b) Must start with an allowed scheme — never accept javascript:/data:/vbscript: even with tokens.
+    lower = raw.lower()
+    if lower.startswith("https://"):
         try:
             return https_link_or_empty(raw)
         except ValueError as exc:
             raise VisualValidationError("bad_url", str(exc)) from exc
-    if scheme in ("mailto", "tel"):
-        if any(ch in raw for ch in "\"'<>`\\") or any(ord(ch) < 32 for ch in raw):
+    if lower.startswith("mailto:") or lower.startswith("tel:"):
+        if any(ch in raw for ch in "`\\"):
             raise VisualValidationError("bad_url", "URL contains forbidden characters")
         return raw
+
     raise VisualValidationError(
         "bad_url",
         "URLs must use https:, mailto:, or tel: (http:, data:, javascript: refused)",
@@ -360,8 +379,9 @@ def _compile_block(
         url = str(props.get("url") or "{{website_url}}")
         _check_tokens_in_string(label)
         _check_tokens_in_string(url)
-        href = url if "{{" in url else _e(url)
-        text = label if "{{" in label else _e(label)
+        # Always escape: html.escape leaves {{tokens}} intact ({/} are not special).
+        href = _e(url)
+        text = _e(label)
         return (
             f'<a href="{href}" '
             f'style="background:{accent};color:#ffffff;font-family:{font};font-size:12px;'

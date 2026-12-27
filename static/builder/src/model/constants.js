@@ -18,22 +18,30 @@ export const PALETTE = [
   { type: "divider_legal", label: "Divider & legal", hint: "Line + disclaimer" },
 ];
 
+/** Exact server MERGE_TOKENS allowlist (app/visual.py) — chips must match or save 422s. */
 export const MERGE_EMPLOYEE = [
   { key: "display_name", label: "Name" },
-  { key: "title", label: "Title" },
+  { key: "first_name", label: "First name" },
+  { key: "last_name", label: "Last name" },
+  { key: "job_title", label: "Title" },
   { key: "email", label: "Email" },
   { key: "phone", label: "Phone" },
   { key: "mobile", label: "Mobile" },
   { key: "department", label: "Department" },
+  { key: "office", label: "Office" },
+  { key: "company", label: "Company" },
   { key: "photo_url", label: "Headshot URL" },
+  { key: "linkedin_url", label: "LinkedIn URL" },
+  { key: "x_url", label: "X URL" },
 ];
 
 export const MERGE_BRAND = [
-  { key: "brand.name", label: "Brand name" },
-  { key: "brand.primary_color", label: "Primary color" },
-  { key: "brand.accent_color", label: "Accent color" },
-  { key: "brand.website_url", label: "Website" },
-  { key: "brand.logo_url", label: "Logo URL" },
+  { key: "brand_name", label: "Brand name" },
+  { key: "primary_color", label: "Primary color" },
+  { key: "accent_color", label: "Accent color" },
+  { key: "font_stack", label: "Font stack" },
+  { key: "website_url", label: "Website" },
+  { key: "logo_url", label: "Logo URL" },
   { key: "cta_label", label: "CTA label" },
   { key: "cta_url", label: "CTA URL" },
 ];
@@ -42,10 +50,16 @@ export const SAMPLE_EMPLOYEE = {
   id: null,
   email: "alex.sample@example.com",
   display_name: "Alex Sample",
-  title: "Solutions Consultant",
+  first_name: "Alex",
+  last_name: "Sample",
+  job_title: "Solutions Consultant",
   phone: "+1 555 0100",
   mobile: "+1 555 0101",
   department: "Customer Success",
+  office: "",
+  company: "Acme Corp",
   photo_url: "",
+  linkedin_url: "",
+  x_url: "",
   missing_fields: [],
 };

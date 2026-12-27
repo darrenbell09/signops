@@ -1631,7 +1631,7 @@ def template_draft_preview(
         legal_notice_id=legal_id,
         brand_kit_id=payload.brand_kit_id,
         is_default=False,
-        compact_reply_enabled=False,
+        compact_reply_enabled=bool(payload.compact_reply_enabled),
         compact_include_legal=payload.compact_include_legal,
         editor_mode=mode,
         visual_json=payload.visual_json,

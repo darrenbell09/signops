@@ -910,7 +910,13 @@ def _render_visual_or_raw(
     legal_html = ctx.legal_html if ctx.include_legal else ""
     values = visual_mod.merge_values_from_context(ctx)
 
-    if kind == "compact" and template.compact_html:
+    # Reuse stored compact_html only when it matches the requested audience.
+    # Visual + audience=internal must recompile so external_only blocks are stripped (S9).
+    if (
+        kind == "compact"
+        and template.compact_html
+        and not (mode == "visual" and audience == "internal")
+    ):
         merged, missing = visual_mod.merge_tokens(template.compact_html, values, unknown="empty")
         return merged, missing
 
@@ -989,12 +995,14 @@ def apply_template_visual_fields(
         return audit_action
 
     if current == "visual" and target == "raw_html":
-        # One-way detach: retain snapshot of visual_json.
+        # One-way detach: retain snapshot of visual_json. Require explicit confirm (UI + API).
+        if not confirm_detach and not creating:
+            raise visual_mod.VisualValidationError(
+                "confirm_detach_required",
+                "confirm_detach=true is required to switch from Visual to Raw HTML",
+            )
         if tpl.visual_json:
             tpl.visual_snapshot_json = tpl.visual_json
-        if not confirm_detach and not creating:
-            # Allow API to set mode with confirm_detach; without it still allow if html_body set.
-            pass
         # Ensure html_body exists: compile from visual if client did not send it.
         if not data.get("html_body") and tpl.visual_json:
             doc = visual_mod.parse_visual_json(tpl.visual_json)
@@ -1075,7 +1083,9 @@ def apply_template_visual_fields(
                 f"compiled HTML failed sanitization ({', '.join(clean.errors)})",
             )
         data["html_body"] = clean.html
-        if "compact_html" not in data:
+        # Auto-compile compact when the client omitted it or sent null (create model_dump
+        # always includes compact_html=None).
+        if not data.get("compact_html"):
             compact = visual_mod.compile_visual_html(
                 doc, audience="external", include_legal_html=legal if tpl.compact_include_legal else "",
                 legal_marker=marker, compact=True,

@@ -24,7 +24,7 @@ export function CenterPreview({
   const [showDeliverability, setShowDeliverability] = useState(false);
   const employee =
     employees?.find((e) => String(e.id) === String(employeeId)) || employees?.[0] || SAMPLE_EMPLOYEE;
-  const missing = employeeMissingFields(employee, ["email", "display_name", "title"]);
+  const missing = employeeMissingFields(employee, ["email", "display_name", "job_title"]);
 
   const srcdoc =
     editorMode === "raw_html" && rawHtml

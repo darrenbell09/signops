@@ -433,6 +433,7 @@ class TemplateDraftPreview(BaseModel):
     legal_notice_id: StrictInt | None = None
     brand_kit_id: StrictInt | None = None
     include_legal: bool = True
+    compact_reply_enabled: bool = False
     compact_include_legal: bool = False
     variant: Literal["full", "compact"] = "full"
     # Phase 5 preview context

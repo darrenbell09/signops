@@ -15,11 +15,11 @@ function renderBlock(block, doc, ctx, opts) {
   const p = block.props || {};
   switch (block.type) {
     case "identity":
-      return `<table cellpadding="0" cellspacing="0" role="presentation"><tr><td style="font-family:Arial,sans-serif;font-size:14px;line-height:1.4;color:#11181C;"><strong>${esc(applyMerge("{{display_name}}", ctx))}</strong><br/><span style="color:#4B5B60;">${esc(applyMerge("{{title}}", ctx))}</span></td></tr></table>`;
+      return `<table cellpadding="0" cellspacing="0" role="presentation"><tr><td style="font-family:Arial,sans-serif;font-size:14px;line-height:1.4;color:#11181C;"><strong>${esc(applyMerge("{{display_name}}", ctx))}</strong><br/><span style="color:#4B5B60;">${esc(applyMerge("{{job_title}}", ctx))}</span></td></tr></table>`;
     case "logo": {
-      const url = applyMerge("{{brand.logo_url}}", ctx);
-      const site = applyMerge("{{brand.website_url}}", ctx);
-      const img = `<img src="${esc(url)}" alt="${esc(applyMerge("{{brand.name}}", ctx))}" width="180" height="60" style="display:block;border:0;max-width:180px;max-height:60px;height:auto;" />`;
+      const url = applyMerge("{{logo_url}}", ctx);
+      const site = applyMerge("{{website_url}}", ctx);
+      const img = `<img src="${esc(url)}" alt="${esc(applyMerge("{{brand_name}}", ctx))}" width="180" height="60" style="display:block;border:0;max-width:180px;max-height:60px;height:auto;" />`;
       const inner = site.startsWith("https://") ? `<a href="${esc(site)}" style="text-decoration:none;">${img}</a>` : img;
       return `<table cellpadding="0" cellspacing="0" role="presentation"><tr><td>${inner}</td></tr></table>`;
     }

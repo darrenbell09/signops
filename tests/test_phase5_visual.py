@@ -273,6 +273,221 @@ def test_s9_external_only_stripped_internally(api):
     assert "Learn more" not in inn.json()["html"]
 
 
+def test_s9_compact_internal_recompiles_not_reuse_compact_html(api):
+    """Stored compact_html is external-compiled; compact+internal must recompile (S9)."""
+    from app import models, services
+    from app.visual import dumps_visual_json
+
+    seed_world()
+    doc = {
+        "version": 1,
+        "root": ["identity", "contact", "cta"],
+        "blocks": {
+            "identity": {"type": "identity", "external_only": False, "props": {}},
+            # external_only contact is included in stored compact_html (audience=external)
+            # but must vanish for audience=internal even when kind=compact.
+            "contact": {
+                "type": "contact",
+                "external_only": True,
+                "props": {"fields": ["email", "phone"]},
+            },
+            "cta": {
+                "type": "cta",
+                "external_only": True,
+                "props": {"label": "EXTERNAL_ONLY_CTA", "url": "https://example.com/promo"},
+            },
+        },
+    }
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "Compact Internal Strip",
+        "editor_mode": "visual",
+        "visual_json": dumps_visual_json(doc),
+        "compact_reply_enabled": True,
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    tid = body["id"]
+    assert body["compact_html"]
+    assert "{{email}}" in body["compact_html"]  # external compact kept contact tokens
+
+    db = session()
+    org = db.query(models.Organization).first()
+    emp = db.query(models.Employee).filter_by(email="g0@acme.example").one()
+    emp.template_id = tid
+    emp.template_source = "override"
+    db.commit()
+
+    compact_ext = services.render_employee(
+        db, org, emp, variant="compact", audience="external", deploy=False,
+    )
+    compact_int = services.render_employee(
+        db, org, emp, variant="compact", audience="internal", deploy=False,
+    )
+    db.close()
+
+    assert "g0@acme.example" in compact_ext["html"]
+    assert "g0@acme.example" not in compact_int["html"]
+
+
+def test_s9_outlook_internal_html_compact_strips_external_only(api):
+    """Outlook internal_html path (compact + audience=internal) strips external_only blocks."""
+    from app import models, outlook_addin
+    from app.visual import dumps_visual_json
+
+    seed_world()
+    doc = {
+        "version": 1,
+        "root": ["identity", "contact"],
+        "blocks": {
+            "identity": {"type": "identity", "external_only": False, "props": {}},
+            "contact": {
+                "type": "contact",
+                "external_only": True,
+                "props": {"fields": ["email"]},
+            },
+        },
+    }
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "Outlook Compact Internal",
+        "editor_mode": "visual",
+        "visual_json": dumps_visual_json(doc),
+        "compact_reply_enabled": True,
+    })
+    assert r.status_code == 200, r.text
+    tid = r.json()["id"]
+
+    assert api.patch(
+        "/api/org",
+        headers=AUTH,
+        json={"internal_signature_mode": "compact", "internal_domains": ["acme.example"]},
+    ).status_code == 200
+
+    db = session()
+    org = db.query(models.Organization).first()
+    emp = db.query(models.Employee).filter_by(email="g0@acme.example").one()
+    emp.template_id = tid
+    emp.template_source = "override"
+    db.commit()
+
+    # Same calls outlook_addin.signature() uses when internal_signature_mode == "compact".
+    external_html = outlook_addin.render_for(
+        db, org, emp, variant="full", audience="external",
+    )
+    internal_html = outlook_addin.render_for(
+        db, org, emp, variant="compact", audience="internal",
+    )
+    emp_email = emp.email
+    db.close()
+
+    assert external_html and emp_email in external_html
+    assert internal_html is not None
+    assert emp_email not in internal_html
+
+
+def test_cta_label_breakout_escaped_on_compile():
+    """Literal text around {{tokens}} must always be html-escaped (no skip-on-token)."""
+    from app.visual import compile_visual_html, parse_visual_json
+
+    evil = 'Hi {{first_name}}</a><a href=https://evil.example>phish'
+    doc = parse_visual_json({
+        "version": 1,
+        "root": ["cta"],
+        "blocks": {
+            "cta": {
+                "type": "cta",
+                "external_only": False,
+                "props": {"label": evil, "url": "https://example.com/ok"},
+            },
+        },
+    })
+    html = compile_visual_html(doc)
+    assert "</a><a href=https://evil.example>" not in html
+    assert "&lt;/a&gt;" in html
+    assert "{{first_name}}" in html  # token preserved through escape
+
+
+def test_javascript_merge_token_url_rejected_422(api):
+    seed_world()
+    doc = {
+        "version": 1,
+        "root": ["cta"],
+        "blocks": {
+            "cta": {
+                "type": "cta",
+                "external_only": False,
+                "props": {"label": "Click", "url": "javascript:{{first_name}}"},
+            },
+        },
+    }
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "JS Token URL",
+        "editor_mode": "visual",
+        "visual_json": json.dumps(doc),
+    })
+    assert r.status_code == 422, r.text
+
+
+def test_confirm_detach_required_for_visual_to_raw(api):
+    seed_world()
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "Detach Gate",
+        "editor_mode": "visual",
+        "starter_layout": "minimal_text",
+    })
+    assert r.status_code == 200, r.text
+    tid = r.json()["id"]
+    html_body = r.json()["html_body"]
+
+    denied = api.patch(f"/api/templates/{tid}", headers=AUTH, json={
+        "editor_mode": "raw_html",
+        "html_body": html_body,
+    })
+    assert denied.status_code == 422, denied.text
+
+    ok = api.patch(f"/api/templates/{tid}", headers=AUTH, json={
+        "editor_mode": "raw_html",
+        "confirm_detach": True,
+        "html_body": html_body,
+    })
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["editor_mode"] == "raw_html"
+
+
+def test_visual_json_size_depth_and_block_limits(api):
+    seed_world()
+
+    huge = {"version": 1, "root": ["a"], "blocks": {"a": {"type": "identity", "props": {}}}}
+    # Inflate encoded size past 200 KB with a large props string (still valid JSON structure).
+    huge["blocks"]["a"]["props"]["pad"] = "x" * 210_000
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "Too Big",
+        "editor_mode": "visual",
+        "visual_json": json.dumps(huge),
+    })
+    assert r.status_code == 422, r.text
+
+    deep = {"version": 1, "root": ["r"], "blocks": {"r": {"type": "identity", "props": {}}}}
+    node = deep["blocks"]["r"]["props"]
+    for i in range(10):
+        node["n"] = {}
+        node = node["n"]
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "Too Deep",
+        "editor_mode": "visual",
+        "visual_json": json.dumps(deep),
+    })
+    assert r.status_code == 422, r.text
+
+    blocks = {f"b{i}": {"type": "identity", "props": {}} for i in range(81)}
+    many = {"version": 1, "root": list(blocks.keys())[:1], "blocks": blocks}
+    r = api.post("/api/templates", headers=AUTH, json={
+        "name": "Too Many Blocks",
+        "editor_mode": "visual",
+        "visual_json": json.dumps(many),
+    })
+    assert r.status_code == 422, r.text
+
+
 # ---- S10: compact_html used for reply when set ------------------------------------------------
 
 def test_s10_compact_html_for_reply(api):
