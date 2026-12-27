@@ -820,6 +820,78 @@ td.handle { white-space: nowrap; }
 fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
 legend { font-size: 0.86rem; font-weight: 600; color: var(--label); padding: 0; margin-bottom: 4px; }
 
+/* Multi-brand kits on the Organization panel. Squared badges; Graphite & Deep Teal. */
+.brand-kits-section {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+.brand-kits-section h2 {
+  margin: 0 0 6px;
+  font-family: var(--font);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+.brand-kit-list {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 22px;
+}
+.brand-kit-card {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 14px 16px;
+  background: var(--surface);
+}
+.brand-kit-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.brand-kit-card-head strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.brand-kit-swatches {
+  display: inline-flex;
+  gap: 6px;
+}
+.brand-kit-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  display: inline-block;
+}
+.brand-kit-domains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.brand-kit-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.brand-kit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.brand-kit-form {
+  margin-top: 8px;
+}
+.brand-kit-cell select.brand-kit-select {
+  min-width: 11rem;
+  max-width: 16rem;
+}
+
 /* The one new primitive (Studio): a right-anchored native <dialog>. */
 dialog.drawer {
   margin: 0 0 0 auto;

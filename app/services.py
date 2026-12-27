@@ -1,3 +1,4 @@
+import json
 import os
 
 from sqlalchemy import func
@@ -15,6 +16,13 @@ from app.providers import (
     get_url_asset_provider,
 )
 from app.render import RenderContext, plain_text_fallback, render_signature
+from app.schemas import (
+    DEFAULT_ACCENT_COLOR,
+    DEFAULT_PRIMARY_COLOR,
+    HEX_COLOR_RE,
+    normalize_internal_domain,
+    parse_stored_internal_domains,
+)
 
 
 def audit(db: Session, org_id: int, action: str, detail: str = "", *, plan_id: int | None = None) -> None:
@@ -334,6 +342,107 @@ def signature_variant_for_compose(
     return "full"
 
 
+def _same_org_brand_kit(
+    db: Session, org: models.Organization, kit_id: int | None
+) -> models.BrandKit | None:
+    """Load a brand kit only when it belongs to this org; dangling / cross-org → unset."""
+    if kit_id is None:
+        return None
+    kit = db.get(models.BrandKit, kit_id)
+    if kit is None or kit.organization_id != org.id:
+        return None
+    return kit
+
+
+def _kit_email_domains(kit: models.BrandKit) -> list[str]:
+    """Re-normalize stored domains at render time; drop anything that no longer validates."""
+    raw = parse_stored_internal_domains(kit.email_domains)
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        try:
+            domain = normalize_internal_domain(item)
+        except (ValueError, TypeError):
+            continue
+        if domain in seen:
+            continue
+        seen.add(domain)
+        out.append(domain)
+    return out
+
+
+def _sender_domain(sender_email: str | None) -> str | None:
+    """Exact lowercase punycode domain from an email, or None when it cannot be normalized."""
+    email = (sender_email or "").strip().lower()
+    if "@" not in email:
+        return None
+    raw_domain = email.rsplit("@", 1)[1]
+    try:
+        return normalize_internal_domain(raw_domain)
+    except (ValueError, TypeError):
+        return None
+
+
+def resolve_brand_kit(
+    db: Session,
+    org: models.Organization,
+    employee: models.Employee,
+    template: models.SignatureTemplate,
+    *,
+    sender_email: str | None = None,
+) -> models.BrandKit | None:
+    """Deterministic brand-kit precedence (fail closed to Organization fields).
+
+    1. Effective employee's ``brand_kit_id`` (same-org only).
+    2. Exact sender email-domain match against a same-org kit's ``email_domains``.
+    3. Resolved template's ``brand_kit_id`` (same-org only).
+    4. Organization fields (implicit fallback; no auto-created default kit).
+    """
+    kit = _same_org_brand_kit(db, org, getattr(employee, "brand_kit_id", None))
+    if kit is not None:
+        return kit
+
+    domain = _sender_domain(sender_email if sender_email is not None else employee.email)
+    if domain is not None:
+        kits = (
+            db.query(models.BrandKit)
+            .filter(models.BrandKit.organization_id == org.id)
+            .order_by(models.BrandKit.id)
+            .all()
+        )
+        for candidate in kits:
+            if domain in _kit_email_domains(candidate):
+                return candidate
+
+    return _same_org_brand_kit(db, org, getattr(template, "brand_kit_id", None))
+
+
+def _safe_hex_color(value: object, fallback: object, default: str) -> str:
+    """Render-time color defense: kit → org → hard default."""
+    if isinstance(value, str) and HEX_COLOR_RE.fullmatch(value):
+        return value
+    if isinstance(fallback, str) and HEX_COLOR_RE.fullmatch(fallback):
+        return fallback
+    return default
+
+
+def _resolve_logo(
+    db: Session, org: models.Organization, logo_asset_id: int | None
+) -> tuple[str, int | None, int | None]:
+    """Same-org logo URL + optional intrinsic size; cross-org / bad URL → empty."""
+    if not logo_asset_id:
+        return "", None, None
+    logo = db.get(models.Asset, logo_asset_id)
+    if not logo or logo.organization_id != org.id:
+        return "", None, None
+    if logo.provider != "url":
+        w, h = _local_logo_pixel_size(logo)
+        return logo.public_url, w, h
+    if url_logo_ok(logo):
+        return https_link_or_empty(logo.public_url), None, None
+    return "", None, None
+
+
 def build_render_context(
     db: Session,
     org: models.Organization,
@@ -341,6 +450,7 @@ def build_render_context(
     *,
     include_legal: bool = True,
     template_override: models.SignatureTemplate | None = None,
+    sender_email: str | None = None,
 ) -> RenderContext:
     template = resolve_employee_template(
         db, org, employee, template_override=template_override
@@ -360,25 +470,35 @@ def build_render_context(
             if server_rule.valid_marker(org.legal_marker):
                 legal_marker = org.legal_marker
 
-    logo_url = ""
-    logo_src_width = logo_src_height = None
-    if org.logo_asset_id:
-        logo = db.get(models.Asset, org.logo_asset_id)
-        # Same rule as templates and legal notices: never another org's asset (a row stored
-        # before the API check, or written directly, could still point at one).
-        if logo and logo.organization_id == org.id:
-            if logo.provider != "url":
-                logo_url = logo.public_url
-                logo_src_width, logo_src_height = _local_logo_pixel_size(logo)
-            elif url_logo_ok(logo):
-                logo_url = https_link_or_empty(logo.public_url)  # the trimmed value that was checked
+    kit = resolve_brand_kit(db, org, employee, template, sender_email=sender_email)
+
+    if kit is None:
+        # Zero kits / no match: Organization fields only (byte-identical to pre-kit installs).
+        org_name = org.name
+        primary = org.primary_color
+        accent = org.accent_color
+        font = server_rule.safe_font_stack(org.font_stack)  # stored rows may predate the check
+        website = org.website_url
+        logo_url, logo_src_width, logo_src_height = _resolve_logo(db, org, org.logo_asset_id)
+    else:
+        # Kit overrides only fields it sets; NULL font/logo inherit from Organization.
+        # Render-time re-check colors/fonts/domains/logo against direct DB writes.
+        org_name = kit.brand_name
+        primary = _safe_hex_color(kit.primary_color, org.primary_color, DEFAULT_PRIMARY_COLOR)
+        accent = _safe_hex_color(kit.accent_color, org.accent_color, DEFAULT_ACCENT_COLOR)
+        font = server_rule.safe_font_stack(
+            kit.font_stack if kit.font_stack is not None else org.font_stack
+        )
+        website = kit.website_url or ""  # empty kit website = no website (does not inherit)
+        logo_id = kit.logo_asset_id if kit.logo_asset_id is not None else org.logo_asset_id
+        logo_url, logo_src_width, logo_src_height = _resolve_logo(db, org, logo_id)
 
     return RenderContext(
-        org_name=org.name,
-        primary_color=org.primary_color,
-        accent_color=org.accent_color,
-        font_stack=server_rule.safe_font_stack(org.font_stack),  # stored rows may predate the check
-        website_url=org.website_url,
+        org_name=org_name,
+        primary_color=primary,
+        accent_color=accent,
+        font_stack=font,
+        website_url=website,
         logo_url=logo_url,
         show_logo=template.show_logo,
         show_photo=template.show_photo,
@@ -405,6 +525,110 @@ def build_render_context(
         logo_src_width=logo_src_width,
         logo_src_height=logo_src_height,
     )
+
+
+def brand_kit_audit_snapshot(kit: models.BrandKit) -> dict:
+    """Compact before/after payload for brand-kit audit events (no HTML)."""
+    return {
+        "id": kit.id,
+        "name": kit.name,
+        "brand_name": kit.brand_name,
+        "website_url": kit.website_url,
+        "primary_color": kit.primary_color,
+        "accent_color": kit.accent_color,
+        "font_stack": kit.font_stack,
+        "logo_asset_id": kit.logo_asset_id,
+        "email_domains": parse_stored_internal_domains(kit.email_domains),
+    }
+
+
+def find_brand_kit_by_name(
+    db: Session, org_id: int, name: str, *, exclude_id: int | None = None
+) -> models.BrandKit | None:
+    """Case-insensitive name lookup within an org (uniqueness enforced in API code)."""
+    q = db.query(models.BrandKit).filter(
+        models.BrandKit.organization_id == org_id,
+        func.lower(models.BrandKit.name) == name.strip().lower(),
+    )
+    if exclude_id is not None:
+        q = q.filter(models.BrandKit.id != exclude_id)
+    return q.first()
+
+
+def find_domain_owner_kit(
+    db: Session, org_id: int, domains: list[str], *, exclude_id: int | None = None
+) -> tuple[models.BrandKit, str] | None:
+    """If any domain is already claimed by another same-org kit, return (kit, domain)."""
+    if not domains:
+        return None
+    wanted = {d.lower() for d in domains}
+    kits = (
+        db.query(models.BrandKit)
+        .filter(models.BrandKit.organization_id == org_id)
+        .order_by(models.BrandKit.id)
+        .all()
+    )
+    for kit in kits:
+        if exclude_id is not None and kit.id == exclude_id:
+            continue
+        for domain in _kit_email_domains(kit):
+            if domain in wanted:
+                return kit, domain
+    return None
+
+
+def brand_kit_reference_counts(
+    db: Session, org_id: int, kit_id: int
+) -> tuple[int, int]:
+    """Employees and templates in this org that still reference the kit."""
+    employees = (
+        db.query(func.count(models.Employee.id))
+        .filter(
+            models.Employee.organization_id == org_id,
+            models.Employee.brand_kit_id == kit_id,
+        )
+        .scalar()
+        or 0
+    )
+    templates = (
+        db.query(func.count(models.SignatureTemplate.id))
+        .filter(
+            models.SignatureTemplate.organization_id == org_id,
+            models.SignatureTemplate.brand_kit_id == kit_id,
+        )
+        .scalar()
+        or 0
+    )
+    return int(employees), int(templates)
+
+
+class BrandKitInUse(Exception):
+    """Raised when DELETE cannot remove a kit that employees or templates still reference."""
+
+    def __init__(self, employees: int, templates: int) -> None:
+        self.employees = employees
+        self.templates = templates
+        super().__init__("brand_kit_in_use")
+
+
+def delete_brand_kit(db: Session, org: models.Organization, kit: models.BrandKit) -> dict:
+    """Delete a kit under a write lock; raise BrandKitInUse while still referenced.
+
+    On SQLite takes ``BEGIN IMMEDIATE`` when the connection is not already in a write
+    transaction (same pattern as SSO pending-login cap checks).
+    """
+    from app.db import begin_immediate
+
+    conn = db.connection()
+    if conn.dialect.name == "sqlite" and not conn.connection.driver_connection.in_transaction:
+        begin_immediate(conn)
+    employees, templates = brand_kit_reference_counts(db, org.id, kit.id)
+    if employees or templates:
+        raise BrandKitInUse(employees, templates)
+    snapshot = brand_kit_audit_snapshot(kit)
+    db.delete(kit)
+    audit(db, org.id, "brand_kit_delete", json.dumps({"before": snapshot}))
+    return snapshot
 
 
 def _local_logo_pixel_size(asset: models.Asset) -> tuple[int | None, int | None]:

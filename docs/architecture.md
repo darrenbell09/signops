@@ -62,7 +62,8 @@ docs/                 Setup, architecture, troubleshooting and design documents
 ```
 
 1. **IT sets up the organization.** In the console (`/`), IT fills in **Organization** (name,
-   colours, website, logo), publishes a **Legal notice**, designs a locked **Template**, and
+   colours, website, logo), optionally adds **brand kits** for subsidiaries or email domains
+   inside the same tenant, publishes a **Legal notice**, designs a locked **Template**, and
    uploads logos and images under **Assets**. Employees never edit signatures.
 2. **IT builds the roster.** People come from a CSV import (**People** tab, see
    [`static/sample-employees.csv`](../static/sample-employees.csv)) or from read-only directory
@@ -74,13 +75,24 @@ docs/                 Setup, architecture, troubleshooting and design documents
    never silently moves existing people to another template. See
    [phase2c-design.md](phase2c-design.md).
 4. **SignOps renders each signature.** The renderer combines the person's resolved template,
-   their directory fields, the brand kit, the logo and the active legal notice into email-safe
-   HTML and plain text. Only https links and images are rendered; scripts and styles are
-   stripped.
+   their directory fields, the resolved brand kit, the logo and the active legal notice into
+   email-safe HTML and plain text. Only https links and images are rendered; scripts and styles
+   are stripped.
+   - **Brand kit precedence (fail closed):** (1) the employee's assigned kit when it belongs to
+     this organization; (2) exact lowercase punycode match of the effective sender's email
+     domain against a same-org kit's domain list (never suffix matching); (3) the resolved
+     template's kit when it belongs to this organization; (4) Organization fields as the
+     implicit fallback. Organizations with zero kits render byte-identically to the single
+     organization brand. A kit only overrides fields it sets (`NULL` font stack or logo inherits
+     from Organization; empty website means no website). Dangling or cross-org kit ids count as
+     unset. Outlook uses the authorized `from_email` when present (preferred username on another
+     domain, or shared/delegated mailbox From:), otherwise the mailbox employee's email; Gmail
+     push, export, and previews use the employee's email. Full, compact reply/forward, and
+     internal `compact`/`none` signatures share the same resolved brand context.
    - **Logo:** fitted inside 180×60 px without stretching or upscaling. For uploaded logos the
      pixel size is read from the file and written as explicit `width`/`height` attributes, which
      classic Outlook (Word rendering) needs. When the size is unknown (for example a registered
-     URL logo), the image gets `height="60"`. If the organization has a website, the logo links
+     URL logo), the image gets `height="60"`. If the resolved brand has a website, the logo links
      to it.
    - **Dedup marker:** the legal notice carries a hidden marker as extractable body text, in a
      zero-size table (`mso-hide:all`, `font-size:0`), so recipients don't see it but the

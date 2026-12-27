@@ -137,16 +137,22 @@ Refusals return 401 with a short reason code; the token itself is never logged o
 
 An inactive linked row that shares an email with an active CSV row: the linked person's own token (same `oid`) stops at step 1 and gets 404, with no fallback to the CSV row. A token with a different `oid` and that UPN reaches step 2, which only sees active rows, so it gets the active CSV row's signature (the inactive linked row doesn't make it ambiguous). Remove or deactivate the leftover CSV row if that person should get nothing.
 
-The rendered, sanitized HTML is cached in process per employee for
-`OUTLOOK_ADDIN_CACHE_SECONDS` (default 300, clamped 0..3600, bounded at 2,000 entries). Responses
-carry `Cache-Control: private, max-age=<ttl>`, an `ETag`, and answer `If-None-Match` with 304.
-A template change reaches users within the cache time. The token check runs on every request,
-cached or not.
+The rendered, sanitized HTML is cached in process per employee + variant + internal settings +
+effective sender email for `OUTLOOK_ADDIN_CACHE_SECONDS` (default 300, clamped 0..3600, bounded
+at 2,000 entries). Responses carry `Cache-Control: private, max-age=<ttl>`, an `ETag`, and answer
+`If-None-Match` with 304. A template or brand-kit change reaches users within the cache time.
+The token check runs on every request, cached or not.
 
 Rendering uses the same `build_render_context` + `render_signature` + `sanitize_signature` chain
 as the Gmail push (https images and links only, http links refused, scripts and styles
-stripped), with the Outlook limit of 30,000 characters. A signature that fails sanitizing is not
-served (404 `render_failed`); the user keeps their own Outlook signature.
+stripped), with the Outlook limit of 30,000 characters. Brand kit resolution runs inside
+`build_render_context`: employee assignment → exact sender-domain match → template → organization
+fallback. The effective sender is the authorized `from_email` when provided (so a
+`preferred_username` on another domain, or a shared/delegated mailbox From:, selects that
+mailbox's brand — never the delegate's), otherwise the resolved employee's email. Full,
+compact reply/forward, and internal `compact`/`none` signatures share that brand context. A
+signature that fails sanitizing is not served (404 `render_failed`); the user keeps their own
+Outlook signature.
 
 ### 3.4 Fail safe (client)
 

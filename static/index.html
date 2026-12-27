@@ -109,8 +109,46 @@
             </label>
             <p class="meta" id="internalRulesHelp">Applies only in the Outlook add-in when every To, Cc and Bcc recipient is on one of these exact domains (no suffix match). Leave empty or choose “Same as external” to keep today’s behavior. Gmail signatures are per-mailbox and cannot vary by recipient.</p>
           </fieldset>
-          <button type="submit" class="btn primary">Save brand kit</button>
+          <button type="submit" class="btn primary">Save organization brand</button>
         </form>
+
+        <section class="brand-kits-section" aria-labelledby="brandKitsTitle">
+          <h2 id="brandKitsTitle">Brand kits</h2>
+          <p class="lede">Optional kits for subsidiaries or email domains inside this tenant. With no kits, signatures use the organization brand above.</p>
+          <div id="brandKitList" class="brand-kit-list"></div>
+          <form id="brandKitForm" class="grid-form brand-kit-form">
+            <input type="hidden" name="id" id="brandKitId" />
+            <label>Internal label <input name="name" id="brandKitName" required maxlength="100" placeholder="Subsidiary A" /></label>
+            <label>Brand name (logo alt) <input name="brand_name" id="brandKitBrandName" required maxlength="200" placeholder="Acme Subsidiary" /></label>
+            <label>Website URL <input name="website_url" id="brandKitWebsite" type="url" placeholder="https://" pattern="https://.+" maxlength="500" title="An https:// link, or leave empty" /></label>
+            <label>Logo asset
+              <select name="logo_asset_id" id="brandKitLogo"></select>
+            </label>
+            <label>Primary color
+              <span class="color-field">
+                <input name="primary_color" type="color" id="brandKitPrimarySwatch" aria-label="Brand kit primary color swatch" />
+                <input type="text" id="brandKitPrimaryHex" class="hex-input" spellcheck="false" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#0B3D2E" aria-label="Brand kit primary color hex" />
+              </span>
+            </label>
+            <label>Accent color
+              <span class="color-field">
+                <input name="accent_color" type="color" id="brandKitAccentSwatch" aria-label="Brand kit accent color swatch" />
+                <input type="text" id="brandKitAccentHex" class="hex-input" spellcheck="false" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#C45C26" aria-label="Brand kit accent color hex" />
+              </span>
+            </label>
+            <label class="full">Font stack (optional — leave blank to inherit organization)
+              <input name="font_stack" id="brandKitFont" placeholder="Arial, Helvetica, sans-serif" maxlength="200" />
+            </label>
+            <label class="full">Email domains
+              <textarea name="email_domains" id="brandKitDomains" rows="2" spellcheck="false" placeholder="subsidiary.example, brands.example" maxlength="13000"></textarea>
+            </label>
+            <p class="meta full" id="brandKitHelp">Exact domains only (no wildcards). A domain may belong to only one kit. Overlap with internal-rule domains is allowed.</p>
+            <div class="full brand-kit-actions">
+              <button type="submit" class="btn primary" id="brandKitSaveBtn">Add brand kit</button>
+              <button type="button" class="btn ghost" id="brandKitCancelBtn" hidden>Cancel edit</button>
+            </div>
+          </form>
+        </section>
       </section>
 
       <section class="panel" id="panel-assets">
@@ -206,6 +244,9 @@
                 <label class="check" id="compactIncludeLegalLabel"><input type="checkbox" name="compact_include_legal" /> Include legal notice in compact replies</label>
                 <p class="meta" id="compactReplyHelp">Off by default: new mail keeps the full signature. When on, Outlook replies and forwards use a shorter signature (name, title, contact) unless you include the legal notice below.</p>
               </fieldset>
+              <label class="full">Brand kit
+                <select name="brand_kit_id" id="templateBrandKit"></select>
+              </label>
               <fieldset class="checks full governance-row">
                 <legend>Governance</legend>
                 <label class="check"><input type="checkbox" name="locked" checked /> Locked (IT only)</label>
@@ -281,6 +322,7 @@
                   <th>Title</th>
                   <th>Dept</th>
                   <th>Template</th>
+                  <th>Brand kit</th>
                   <th>Assigned by</th>
                   <th></th>
                 </tr>

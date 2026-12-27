@@ -14,6 +14,7 @@ UPDATE_SCHEMAS = {
     schemas.OrgUpdate: models.Organization,
     schemas.TemplateUpdate: models.SignatureTemplate,
     schemas.EmployeeUpdate: models.Employee,
+    schemas.BrandKitUpdate: models.BrandKit,
 }
 
 

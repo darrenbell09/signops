@@ -17,6 +17,10 @@ DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 INTERNAL_SIGNATURE_MODES = frozenset({"same", "compact", "none"})
 MAX_INTERNAL_DOMAINS = 50
 MAX_DOMAIN_CHARS = 253
+MAX_BRAND_KITS = 50
+MAX_BRAND_KIT_DOMAINS = 50
+DEFAULT_PRIMARY_COLOR = "#0B3D2E"
+DEFAULT_ACCENT_COLOR = "#C45C26"
 
 
 def _not_null(value):
@@ -278,6 +282,7 @@ class TemplateCreate(BaseModel):
     is_default: bool = False
     compact_reply_enabled: bool = False
     compact_include_legal: bool = False
+    brand_kit_id: StrictInt | None = None  # same-org kit; null = unset
 
     @field_validator("cta_url")
     @classmethod
@@ -300,10 +305,11 @@ class TemplateUpdate(BaseModel):
     is_default: bool | None = None
     compact_reply_enabled: bool | None = None
     compact_include_legal: bool | None = None
+    brand_kit_id: StrictInt | None = None  # null clears the kit assignment
 
     # Omit a field to leave it unchanged. An explicit null for a NOT NULL column used to reach
     # the database and 500 on IntegrityError; reject it as a validation error (422) instead.
-    # legal_notice_id may be null (no legal notice).
+    # legal_notice_id / brand_kit_id may be null.
     @field_validator(
         "name", "layout", "show_photo", "show_logo", "cta_label", "cta_url", "social_linkedin",
         "social_x", "social_website", "locked", "is_default",
@@ -338,6 +344,7 @@ class TemplateOut(BaseModel):
     is_default: bool
     compact_reply_enabled: bool = False
     compact_include_legal: bool = False
+    brand_kit_id: int | None = None
     created_at: datetime
 
 
@@ -355,6 +362,7 @@ class TemplateDraftPreview(BaseModel):
     social_website: bool = True
     locked: bool = True
     legal_notice_id: StrictInt | None = None
+    brand_kit_id: StrictInt | None = None
     include_legal: bool = True
     compact_include_legal: bool = False
     variant: Literal["full", "compact"] = "full"
@@ -390,11 +398,13 @@ class EmployeeOut(BaseModel):
     template_rule_id: int | None = None
     template_assigned_at: datetime | None = None
     is_shared_mailbox: bool = False
+    brand_kit_id: int | None = None
 
 
 class EmployeeUpdate(BaseModel):
     # B3: template_id is not editable here. A template change goes through a one-user
     # override preview and confirm (POST /api/employees/{id}/template-override/preview).
+    # brand_kit_id is assigned via PUT /api/employees/{id}/brand-kit (not this schema).
     model_config = ConfigDict(extra="forbid")
 
     first_name: str | None = None
@@ -422,6 +432,148 @@ class EmployeeUpdate(BaseModel):
     @classmethod
     def _https_links(cls, value):
         return _link(value)
+
+
+class EmployeeBrandKitBody(BaseModel):
+    """PUT body for assigning an employee's brand kit (not a row PATCH schema)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand_kit_id: StrictInt | None  # null clears the assignment
+
+
+class BrandKitCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    brand_name: str = Field(min_length=1, max_length=200)
+    website_url: str = ""
+    primary_color: str = DEFAULT_PRIMARY_COLOR
+    accent_color: str = DEFAULT_ACCENT_COLOR
+    font_stack: str | None = None  # null / omit = inherit org font stack
+    logo_asset_id: StrictInt | None = None  # null = inherit org logo
+    email_domains: list[str] = []
+
+    @field_validator("name", "brand_name", "website_url", "primary_color", "accent_color", "email_domains")
+    @classmethod
+    def _no_null(cls, value):
+        return _not_null(value)
+
+    @field_validator("name", "brand_name")
+    @classmethod
+    def _strip_names(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("must not be blank")
+        return cleaned
+
+    @field_validator("primary_color", "accent_color")
+    @classmethod
+    def _hex_colors(cls, value):
+        return _hex_color(value)
+
+    @field_validator("website_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+    @field_validator("font_stack")
+    @classmethod
+    def _font_stack(cls, value):
+        if value is None:
+            return None
+        return _font(value)
+
+    @field_validator("email_domains")
+    @classmethod
+    def _email_domains(cls, value):
+        # Reuse exact punycode domain rules (no wildcards / @ / ports / IPs); cap at 50.
+        if value is None:
+            raise ValueError("may be omitted but not null")
+        if not isinstance(value, list):
+            raise ValueError("email_domains must be a list of strings")
+        if len(value) > MAX_BRAND_KIT_DOMAINS:
+            raise ValueError(f"email_domains accepts at most {MAX_BRAND_KIT_DOMAINS} entries")
+        return normalize_internal_domains(value)
+
+
+class BrandKitUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    brand_name: str | None = None
+    website_url: str | None = None
+    primary_color: str | None = None
+    accent_color: str | None = None
+    font_stack: str | None = None  # null clears to inherit org font stack
+    logo_asset_id: StrictInt | None = None  # null clears to inherit org logo
+    email_domains: list[str] | None = None
+
+    @field_validator("name", "brand_name", "website_url", "primary_color", "accent_color", "email_domains")
+    @classmethod
+    def _no_null(cls, value):
+        return _not_null(value)
+
+    @field_validator("name", "brand_name")
+    @classmethod
+    def _strip_names(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("must not be blank")
+        return cleaned
+
+    @field_validator("primary_color", "accent_color")
+    @classmethod
+    def _hex_colors(cls, value):
+        return _hex_color(value)
+
+    @field_validator("website_url")
+    @classmethod
+    def _https_links(cls, value):
+        return _link(value)
+
+    @field_validator("font_stack")
+    @classmethod
+    def _font_stack(cls, value):
+        # Nullable column: explicit null inherits the org font stack.
+        if value is None:
+            return None
+        return _font(value)
+
+    @field_validator("email_domains")
+    @classmethod
+    def _email_domains(cls, value):
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            raise ValueError("email_domains must be a list of strings")
+        if len(value) > MAX_BRAND_KIT_DOMAINS:
+            raise ValueError(f"email_domains accepts at most {MAX_BRAND_KIT_DOMAINS} entries")
+        return normalize_internal_domains(value)
+
+
+class BrandKitOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    name: str
+    brand_name: str
+    website_url: str
+    primary_color: str
+    accent_color: str
+    font_stack: str | None
+    logo_asset_id: int | None
+    email_domains: list[str] = []
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("email_domains", mode="before")
+    @classmethod
+    def _parse_domains(cls, value):
+        return parse_stored_internal_domains(value)
 
 
 class SharedMailboxDelegateOut(BaseModel):
