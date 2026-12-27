@@ -4,16 +4,19 @@
 #   ./scripts/setup.sh --defaults
 #   docker compose up -d
 #
+# Upgrade (pull the latest published image, no local rebuild):
+#   docker compose pull && docker compose up -d
+#
 # Optional PostgreSQL (also set DATABASE_URL in .env to the postgres service):
 #   docker compose --profile postgres up -d
 #
-# Published image (when you prefer not to build locally):
-#   image: ghcr.io/darrenbell09/signops:latest
+# Default: pulls the published GHCR image. Contributors can uncomment `build: .`
+# (or run `docker compose build`) to build from local source instead.
 
 services:
   signops:
-    build: .
-    # image: ghcr.io/darrenbell09/signops:latest
+    image: ghcr.io/darrenbell09/signops:latest
+    # build: .  # uncomment (or run `docker compose build`) to build from local source
     container_name: signops
     env_file: .env
     ports:

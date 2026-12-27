@@ -26,7 +26,7 @@ git clone https://github.com/darrenbell09/signops.git
 cd signops
 ./scripts/setup.sh --defaults    # writes a private .env and prints the admin token
 mkdir -p data/assets && sudo chown -R 10001:10001 data
-docker compose up -d
+docker compose up -d             # pulls ghcr.io/darrenbell09/signops:latest by default
 ```
 
 SignOps listens on [http://127.0.0.1:8742](http://127.0.0.1:8742) (loopback only). The compose
@@ -34,6 +34,12 @@ file mounts `./data` for SQLite and uploaded assets, runs as non-root UID/GID `1
 (`signops`) inside the image, and sets `no-new-privileges`. Make the data directory writable
 by that user once (`mkdir -p data/assets && sudo chown -R 10001:10001 data`). Save the printed
 `SIGNOPS_ADMIN_TOKEN`.
+
+**Upgrade** (pull the latest published image, no local rebuild):
+`docker compose pull && docker compose up -d`.
+
+To build from local source instead, uncomment `build: .` in `docker-compose.yml`
+(or run `docker compose build`).
 
 Optional PostgreSQL (same stack):
 
@@ -43,8 +49,7 @@ Optional PostgreSQL (same stack):
 docker compose --profile postgres up -d
 ```
 
-Published images (when available): `ghcr.io/darrenbell09/signops:<tag>` — uncomment `image:` in
-`docker-compose.yml` instead of building locally.
+Default image: `ghcr.io/darrenbell09/signops:latest` (also tagged as `ghcr.io/darrenbell09/signops:<tag>`).
 
 ### 2.0b Local Python
 
