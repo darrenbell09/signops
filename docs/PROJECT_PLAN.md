@@ -19,6 +19,7 @@ Employees do not design signatures. IT owns brand, layout, legal notices, assets
 | 2 | Directory sync + mailbox push | In progress (2a, 2a-h, 2b Gmail signature push, 2c Group/OU assignment rules, 2d Outlook add-in, 2e IT sign-in, 2f Google setup, 2g keyless credentials and scheduled sync complete on main; live keyless Google test and live 2c rules check passed; Outlook add-in live-verified in Outlook on the web, classic Outlook on Windows and Outlook for Android; Mac / new Outlook / iOS still unverified; shared/delegated mailbox and delegated user mailbox `From:` switching + `scripts/sync-m365-delegates.ps1` (v0.2.0 / v0.2.1); opt-in compact reply/forward signatures, live-verified in Outlook on the web 2026-12-26 (v0.3.0)) |
 | 3 | Server-side enforcement | In progress (design merged as merged, `738ad6f`; slice 3a merged as merged, `8e0b76f`; live Exchange Online enforcement verified 2026-12-24 with hidden dedup marker; slice 3b Google Workspace server-side legal-notice enforcement merged in PR #14, `ab56291` (v0.3.0): sanitized Append footer HTML/plain text, per-org hidden dedup marker, downloadable Content compliance Markdown runbook, zero new Google Workspace permissions; Google Admin console paste not yet live-verified) ([design](phase3-server-side.md)) |
 | 4 | Marketing / analytics (optional) | Deferred; scheduled campaign banners/CTAs and click analytics stay on the paid commercial side (decided 2026-12-25) |
+| 5 | Visual Signature Designer | Planned (IT visual template editor via `@usewaypoint/email-builder`; Raw HTML tab kept) |
 
 **Verdict:** Phases 1 and 1b are complete and on main (1b squash-merged as GitHub #2, `5301736`, on 2026-10-20). Phase 2 is in progress: slice 2a (read-only directory sync for Microsoft 365 and Google Workspace) is complete on main (GitHub #4, squash `b80e366`, 2026-10-21), as is its hardening follow-up (GitHub #5, squash `f165141`). Slice 2b (Gmail signature push with preview and confirm) is complete on main (GitHub #6, squash `6747806`, 2026-10-21), as is its crash-count follow-up (GitHub #7, squash `2c1b905`). Slice 2c (Group/OU → template assignment rules) is complete on main: backend (merged, squash `dd2a92d`), follow-ups (merged, squash `9162f67`), console UI (merged, squash `31af224`) and review nits (merged, squash `8913df4`). The live keyless Google test passed on 2026-10-22 through GitHub Actions and Workload Identity Federation, with no billing account (merged, squash `ac3f6a2`). `signops-sync` has no key now. Scheduled sync with the multi-worker lock (merged, squash `c2f7297`), slice 2e IT sign-in (merged, squash `8691c88`), hardening follow-ups (merged, squash `5487a24`) and slice 2d Outlook add-in (merged, squash `0c05ecb`) merged on 2026-10-22. The add-in passed its live test in Outlook on the web in the Microsoft 365 test tenant on 2026-10-22, after a fix for a missing `Office.onReady()` call (merged, squash `03733df`). Outlook on the web, classic Outlook on Windows, and Outlook for Android are live-verified; Mac / new Outlook / iOS are still unverified. Since then, shared/delegated mailbox `From:` switching (v0.2.0, PR #11, `eda754f`), delegated user mailboxes with `scripts/sync-m365-delegates.ps1` (v0.2.1, PR #13, `42f9123`) and opt-in compact reply/forward signatures (v0.3.0, PR #15, `3d06365`, live-verified in Outlook on the web 2026-12-26) were added to 2d, and slice 3b added Google Workspace server-side legal-notice enforcement (v0.3.0, PR #14, `ab56291`). Native Windows (PowerShell 5.1 / 7.5.4 setup scripts and 205 pytest tests) and native macOS (`setup.sh` and 134 pytest tests) checks passed on 2026-12-26. Phases 2–3 are the path to true IT lock for licensed users across the organization.
 
@@ -35,7 +36,7 @@ Employees do not design signatures. IT owns brand, layout, legal notices, assets
 
 ### Non-goals (for now)
 
-- End-user signature designer
+- End-user signature designer (IT visual designer is Phase 5; employees still do not design signatures)
 - Tracking pixels / campaign A/B (unless Legal asks later)
 - Competing with full-relay enterprise signature vendors on day one for complex transport rules
 
@@ -252,6 +253,27 @@ This is when SignOps matches "IT in control" vs client-side-only gaps.
 - Multi-brand / agency workspaces
 - SOC 2 / audit packages for enterprise procurement
 
+## Phase 5 — Visual Signature Designer (planned)
+
+Goal: IT designs locked signatures visually without hand-writing HTML, while keeping Outlook-safe table output and the Raw HTML escape hatch for power users. Employees still do not design signatures.
+
+**Architecture:** Use `@usewaypoint/email-builder` (EmailBuilder.js, MIT license, commercial-friendly for both Apache 2.0 open core and proprietary `signops-pro`) compiled into a self-hosted static bundle served by FastAPI. Runtime stays pure Python (Node is build-time only). Keep the existing Raw HTML editor tab for power users.
+
+**Features:**
+
+- 6–8 curated starter signature layouts
+- Constrained signature block palette (columns, logo/headshot, name/title, contact details, social icons, legal disclaimer, banner) with raw CSS controls hidden so admins cannot break Outlook table rendering
+- Clickable `{{variable}}` merge chips for employee and `{{brand.*}}` kit fields
+- Structured JSON template storage alongside compiled Outlook-safe table HTML (enabling clean Brand Kit swaps and readable governance diffs)
+- Live preview with a real synced employee (supporting internal/external and reply/forward views)
+
+**Phase gates:**
+
+- UX design spec (starter layouts, block palette, merge-chip and mode-switching flows) finalized before coding
+- Pre-build security & architecture review before coding (strict `'self'` CSP with zero external CDNs, JSON-to-HTML sanitization/XSS prevention, safe Visual ↔ Raw HTML switching, npm dependency/license audit)
+- Post-build independent security & architecture code review before merging
+- Repo docs (`README.md`, `docs/PROJECT_PLAN.md`, `.env.example` if applicable) updated in the implementation PR
+
 ## Rollout playbook (product + ops)
 
 1. IT sets brand kit + locked template + legal notice
@@ -353,13 +375,14 @@ Prioritized after v0.3.1, aligned with [`docs/open-core-boundary.md`](open-core-
 
 1. ~~**Internal vs. external signature rules**~~ — **Done (PR #18, `3c7326f`):** Outlook add-in fail-closed exact-domain rules (`same` / `compact` / `none`), org settings + manifest `1.0.3.0` with `OnMessageRecipientsChanged`. Exchange transport-rule pairing and live client verification still open.
 2. ~~**Multi-brand kits per tenant**~~ — **In review:** First-class brand kits per subsidiary/domain inside a single M365 or Google Workspace tenant without manual HTML workarounds. Precedence: employee assignment → exact sender email domain → template → organization fields (implicit fallback; no auto-created default kit). Gmail push requires a re-push after brand changes; Outlook add-in cache TTL applies. This is single-organization brand control, not MSP multi-tenant management.
-3. **Live client verification pass** — End-to-end live verification on Outlook for Mac, Outlook for iOS, New Outlook for Windows desktop, and Google Workspace Admin console Phase 3b Append footer paste.
+3. **Visual Signature Designer (Phase 5)** — IT visual template editor via `@usewaypoint/email-builder` (MIT): self-hosted static bundle served by FastAPI, Node build-time only, constrained block palette, merge chips, JSON + compiled Outlook-safe HTML storage, live employee preview; Raw HTML tab kept. See Phase 5 for architecture, features, and gates.
+4. **Live client verification pass** — End-to-end live verification on Outlook for Mac, Outlook for iOS, New Outlook for Windows desktop, and Google Workspace Admin console Phase 3b Append footer paste.
 
 ### Tier 3 — Demand-driven (build when users ask)
 
-4. **IT-approved signature picker in Outlook** — Switch between 2–3 IT-approved signatures in compose (e.g., multilingual or dual-role teams).
-5. **Restricted employee self-service** — Opt-in editing of strictly IT-allowed fields (pronouns, mobile phone, LinkedIn) when directory data is incomplete, while brand/title/legal stay locked.
-6. **Additional directory connectors** — Okta Universal Directory, JumpCloud, SCIM, and LDAP adapters beyond M365 and Google Workspace.
+5. **IT-approved signature picker in Outlook** — Switch between 2–3 IT-approved signatures in compose (e.g., multilingual or dual-role teams).
+6. **Restricted employee self-service** — Opt-in editing of strictly IT-allowed fields (pronouns, mobile phone, LinkedIn) when directory data is incomplete, while brand/title/legal stay locked.
+7. **Additional directory connectors** — Okta Universal Directory, JumpCloud, SCIM, and LDAP adapters beyond M365 and Google Workspace.
 
 **Deliberate non-goal:** Cloud SMTP mail-flow relay — SignOps intentionally avoids intercepting outbound mail traffic, keeping zero mail-flow interception as a core privacy and security differentiator.
 
@@ -367,6 +390,7 @@ Prioritized after v0.3.1, aligned with [`docs/open-core-boundary.md`](open-core-
 
 | Date | Event |
 |---|---|
+| 2026-12-27 | Phase 5 scoped: Visual Signature Designer (EmailBuilder.js / `@usewaypoint/email-builder`, MIT) — self-hosted static bundle via FastAPI, Node build-time only, constrained block palette, merge chips, JSON + Outlook-safe HTML storage, live employee preview; Raw HTML tab kept. UX spec + pre-build and post-build security/architecture reviews gated before merge. Added to Tier 1 backlog. |
 | 2026-12-27 | Multi-brand kits per tenant (Tier 1 #2): `brand_kits` table, employee/template assignment, exact sender-domain matching, fail-closed same-org checks, admin CRUD + console UI. Zero-kit orgs stay byte-identical to organization brand. Gmail push needs re-push after brand changes; Outlook add-in cache TTL applies. |
 | 2026-12-27 | Internal vs. external signature rules (Outlook add-in) **Done (PR #18, `3c7326f`)**: org `internal_domains` + `internal_signature_mode`, optional signature payload fields, fail-closed client evaluation on compose / From / recipients-changed, manifest `1.0.3.0` (`OnMessageRecipientsChanged`, `DefaultMinVersion` 1.5 kept). Gmail unchanged (per-mailbox). Exchange pairing still open. |
 | 2026-12-26 | **v0.3.0** released on `main` (`3d06365`): slice 3b Google Workspace server-side legal-notice enforcement (PR #14, `ab56291`) and opt-in compact reply/forward signatures (PR #15, `3d06365`; live-verified in Outlook on the web). Native Windows (PowerShell 5.1 / 7.5.4, 205 pytest) and native macOS (`setup.sh`, 134 pytest) checks passed; Mac / new Outlook / iOS still unverified. Decision (2026-12-25): scheduled campaign banners/CTAs stay on the paid commercial side. |
