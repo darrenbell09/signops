@@ -3,7 +3,7 @@
 IT-controlled, vendor-agnostic email signatures for organizations of any size.
 Employees do not design signatures. IT owns brand, layout, legal notices, assets, and rollout.
 
-- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — public **v0.3.1** (Apache 2.0 + CLA)
+- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — public **v0.4.0** (Apache 2.0 + CLA)
 - CLA Assistant: active on pull requests
 - Branch protection and security scanning: enabled
 - Local app: http://127.0.0.1:8742
@@ -19,7 +19,7 @@ Employees do not design signatures. IT owns brand, layout, legal notices, assets
 | 2 | Directory sync + mailbox push | In progress (2a, 2a-h, 2b Gmail signature push, 2c Group/OU assignment rules, 2d Outlook add-in, 2e IT sign-in, 2f Google setup, 2g keyless credentials and scheduled sync complete on main; live keyless Google test and live 2c rules check passed; Outlook add-in live-verified in Outlook on the web, classic Outlook on Windows and Outlook for Android; Mac / new Outlook / iOS still unverified; shared/delegated mailbox and delegated user mailbox `From:` switching + `scripts/sync-m365-delegates.ps1` (v0.2.0 / v0.2.1); opt-in compact reply/forward signatures, live-verified in Outlook on the web 2026-12-26 (v0.3.0)) |
 | 3 | Server-side enforcement | In progress (design merged as merged, `738ad6f`; slice 3a merged as merged, `8e0b76f`; live Exchange Online enforcement verified 2026-12-24 with hidden dedup marker; slice 3b Google Workspace server-side legal-notice enforcement merged in PR #14, `ab56291` (v0.3.0): sanitized Append footer HTML/plain text, per-org hidden dedup marker, downloadable Content compliance Markdown runbook, zero new Google Workspace permissions; Google Admin console paste not yet live-verified) ([design](phase3-server-side.md)) |
 | 4 | Marketing / analytics (optional) | Deferred; scheduled campaign banners/CTAs and click analytics stay on the paid commercial side (decided 2026-12-25) |
-| 5 | Visual Signature Designer | In review (IT visual template editor via `@usewaypoint/email-builder`; Raw HTML tab kept; fail-closed S1–S12) |
+| 5 | Visual Signature Designer | Complete (on main, v0.4.0 — IT visual template editor via `@usewaypoint/email-builder` + advisory Deliverability Check; Raw HTML tab kept; fail-closed S1–S12) |
 
 **Verdict:** Phases 1 and 1b are complete and on main (1b squash-merged as GitHub #2, `5301736`, on 2026-10-20). Phase 2 is in progress: slice 2a (read-only directory sync for Microsoft 365 and Google Workspace) is complete on main (GitHub #4, squash `b80e366`, 2026-10-21), as is its hardening follow-up (GitHub #5, squash `f165141`). Slice 2b (Gmail signature push with preview and confirm) is complete on main (GitHub #6, squash `6747806`, 2026-10-21), as is its crash-count follow-up (GitHub #7, squash `2c1b905`). Slice 2c (Group/OU → template assignment rules) is complete on main: backend (merged, squash `dd2a92d`), follow-ups (merged, squash `9162f67`), console UI (merged, squash `31af224`) and review nits (merged, squash `8913df4`). The live keyless Google test passed on 2026-10-22 through GitHub Actions and Workload Identity Federation, with no billing account (merged, squash `ac3f6a2`). `signops-sync` has no key now. Scheduled sync with the multi-worker lock (merged, squash `c2f7297`), slice 2e IT sign-in (merged, squash `8691c88`), hardening follow-ups (merged, squash `5487a24`) and slice 2d Outlook add-in (merged, squash `0c05ecb`) merged on 2026-10-22. The add-in passed its live test in Outlook on the web in the Microsoft 365 test tenant on 2026-10-22, after a fix for a missing `Office.onReady()` call (merged, squash `03733df`). Outlook on the web, classic Outlook on Windows, and Outlook for Android are live-verified; Mac / new Outlook / iOS are still unverified. Since then, shared/delegated mailbox `From:` switching (v0.2.0, PR #11, `eda754f`), delegated user mailboxes with `scripts/sync-m365-delegates.ps1` (v0.2.1, PR #13, `42f9123`) and opt-in compact reply/forward signatures (v0.3.0, PR #15, `3d06365`, live-verified in Outlook on the web 2026-12-26) were added to 2d, and slice 3b added Google Workspace server-side legal-notice enforcement (v0.3.0, PR #14, `ab56291`). Native Windows (PowerShell 5.1 / 7.5.4 setup scripts and 205 pytest tests) and native macOS (`setup.sh` and 134 pytest tests) checks passed on 2026-12-26. Phases 2–3 are the path to true IT lock for licensed users across the organization.
 
@@ -253,7 +253,7 @@ This is when SignOps matches "IT in control" vs client-side-only gaps.
 - Multi-brand / agency workspaces
 - SOC 2 / audit packages for enterprise procurement
 
-## Phase 5 — Visual Signature Designer (in review)
+## Phase 5 — Visual Signature Designer (complete on main, v0.4.0)
 
 Goal: IT designs locked signatures visually without hand-writing HTML, while keeping Outlook-safe table output and the Raw HTML escape hatch for power users. Employees still do not design signatures.
 
@@ -376,8 +376,12 @@ Prioritized after v0.3.1, aligned with [`docs/open-core-boundary.md`](open-core-
 
 1. ~~**Internal vs. external signature rules**~~ — **Done (PR #18, `3c7326f`):** Outlook add-in fail-closed exact-domain rules (`same` / `compact` / `none`), org settings + manifest `1.0.3.0` with `OnMessageRecipientsChanged`. Exchange transport-rule pairing and live client verification still open.
 2. ~~**Multi-brand kits per tenant**~~ — **In review:** First-class brand kits per subsidiary/domain inside a single M365 or Google Workspace tenant without manual HTML workarounds. Precedence: employee assignment → exact sender email domain → template → organization fields (implicit fallback; no auto-created default kit). Gmail push requires a re-push after brand changes; Outlook add-in cache TTL applies. This is single-organization brand control, not MSP multi-tenant management.
-3. ~~**Visual Signature Designer (Phase 5)**~~ — **In review:** IT visual template editor via `@usewaypoint/email-builder` (MIT): self-hosted `static/builder/` bundle, Node build-time only, constrained palette, merge chips, JSON + compiled HTML, live employee preview; Raw HTML tab kept. Security tests S1–S12. See Phase 5.
+3. ~~**Visual Signature Designer (Phase 5)**~~ — **Done (on main, v0.4.0):** IT visual template editor via `@usewaypoint/email-builder` (MIT) + advisory Deliverability Check; self-hosted `static/builder/` bundle, Node build-time only, constrained palette, merge chips, JSON + compiled HTML, live employee preview; Raw HTML tab kept. Security tests S1–S12. See Phase 5.
 4. **Live client verification pass** — End-to-end live verification on Outlook for Mac, Outlook for iOS, New Outlook for Windows desktop, and Google Workspace Admin console Phase 3b Append footer paste.
+
+### Post-launch v0.4.1 backlog
+
+- **Admin "Update available" notice (opt-in / disableable):** when a newer GHCR release exists, show a non-blocking notice in the admin console with links to release notes and a copyable `docker compose pull && docker compose up -d` command. Disable with `SIGNOPS_UPDATE_CHECK=false`. Explicitly **no** `docker.sock` self-update button and **no** silent auto-updates — IT always runs the upgrade command themselves.
 
 ### Tier 3 — Demand-driven (build when users ask)
 

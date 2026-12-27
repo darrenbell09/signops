@@ -58,8 +58,10 @@ def test_docker_compose_is_valid_loopback_and_hardened():
     assert isinstance(data, dict) and "services" in data
 
     signops = data["services"]["signops"]
-    assert signops.get("build") == "."
-    assert "ghcr.io/darrenbell09/signops:latest" in raw  # commented published image
+    assert signops.get("image") == "ghcr.io/darrenbell09/signops:latest"
+    assert "build" not in signops  # build is commented; contributors can uncomment locally
+    assert "# build: ." in raw
+    assert "docker compose pull" in raw  # upgrade path in header comments
     assert signops.get("env_file") == ".env" or signops.get("env_file") == [".env"]
     ports = signops["ports"]
     assert "127.0.0.1:8742:8742" in ports

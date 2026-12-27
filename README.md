@@ -51,13 +51,19 @@ Requires Python 3.11 or newer, or Docker. **Recommended:** run the setup wizard 
 
 ### Option A — Docker Compose (self-hosted)
 
+Fresh installs pull the prebuilt image `ghcr.io/darrenbell09/signops:latest` by default (no local build required).
+
 ```bash
 git clone https://github.com/darrenbell09/signops.git
 cd signops
 ./scripts/setup.sh --defaults    # writes .env + admin token (Python, Docker, or native fallback)
 mkdir -p data/assets && sudo chown -R 10001:10001 data   # container user UID/GID 10001
-docker compose up -d             # binds http://127.0.0.1:8742 (loopback only)
+docker compose up -d             # pulls GHCR image; binds http://127.0.0.1:8742 (loopback only)
 ```
+
+**Upgrade** (zero rebuild): `docker compose pull && docker compose up -d`.
+
+To build from local source instead, uncomment `build: .` in `docker-compose.yml` (or run `docker compose build`).
 
 Optional PostgreSQL: set `DATABASE_URL` and `POSTGRES_PASSWORD` in `.env`, then
 `docker compose --profile postgres up -d`. Details: [docs/setup.md](docs/setup.md).
