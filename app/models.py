@@ -25,6 +25,16 @@ class Organization(Base):
     # Slice 3a: per-org legal marker (SIGNOPSLEGAL + 16 of A-Z/2-9), generated and rotated in the
     # server-side panel. Null on older installs: rendering then keeps the notice's legacy marker.
     legal_marker: Mapped[str | None] = mapped_column(String(28), nullable=True)
+    # Internal vs. external signature rules (Outlook add-in): JSON array of exact lowercase
+    # punycode domains, and how to sign when every To/Cc/Bcc recipient is on those domains.
+    # "same" (default) keeps today's external signature for everyone; "compact" / "none" only
+    # apply when the list is non-empty. Additive: server_default upgrades existing DBs.
+    internal_domains: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default="[]"
+    )
+    internal_signature_mode: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="same", server_default="same"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     templates: Mapped[list["SignatureTemplate"]] = relationship(back_populates="organization")

@@ -1,10 +1,11 @@
 """Slice 2d: Outlook add-in (event-based signature insertion). Off by default.
 
-The add-in (addin/outlook/src/launchevent.js) runs on OnNewMessageCompose and
-OnMessageFromChanged, gets an access token for SignOps' own API through nested app
-authentication, and fetches a rendered signature from ``GET /api/addin/outlook/signature``.
-This module serves that endpoint, the add-in files and the XML manifest. It holds no Microsoft
-Graph permission and never reads mail. Design and sources: docs/phase2d-outlook-addin.md.
+The add-in (addin/outlook/src/launchevent.js) runs on OnNewMessageCompose,
+OnMessageFromChanged and OnMessageRecipientsChanged, gets an access token for SignOps' own API
+through nested app authentication, and fetches a rendered signature from
+``GET /api/addin/outlook/signature``. This module serves that endpoint, the add-in files and the
+XML manifest. It holds no Microsoft Graph permission and never reads mail or recipient PII.
+Design and sources: docs/phase2d-outlook-addin.md.
 
 Security:
 - The access token is verified locally (RS256 against the configured tenant's JWKS, reusing the
@@ -67,7 +68,7 @@ SCOPE = "access_as_user"
 OUTLOOK_SIGNATURE_MAX_CHARS = 30000  # Office.Body.setSignatureAsync limit
 MAX_TOKEN_CHARS = 16384
 CACHE_MAX_ENTRIES = 2000
-MANIFEST_VERSION = "1.0.2.0"  # bump on every add-in release admins must pick up (they accept it again); keep stable otherwise
+MANIFEST_VERSION = "1.0.3.0"  # bump on every add-in release admins must pick up (they accept it again); keep stable otherwise
 OFFICE_JS = "https://appsforoffice.microsoft.com/lib/1/hosted/office.js"
 GUID_RE = sso.GUID_RE
 ENTRA_BASE = sso.ENTRA_BASE
@@ -305,19 +306,28 @@ class CachedSignature:
     etag: str
     email: str
     variant: str = "full"
+    # When set, the signature JSON includes these optional internal/external rule fields.
+    # None means omit them entirely so the response stays byte-identical to pre-rule installs.
+    internal_mode: str | None = None
+    internal_domains: tuple[str, ...] | None = None
+    internal_html: str | None = None
+
+
+# Cache key: (employee_id, external_variant, internal_mode_or_empty, domains_fingerprint)
+CacheKey = tuple[int, str, str, str]
 
 
 class _SignatureCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        # Keyed by (employee_id, variant) so full and compact can coexist in cache.
-        self._items: OrderedDict[tuple[int, str], CachedSignature] = OrderedDict()
+        # Keyed by employee + external variant + active internal settings fingerprint.
+        self._items: OrderedDict[CacheKey, CachedSignature] = OrderedDict()
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
 
-    def get(self, key: tuple[int, str]) -> CachedSignature | None:
+    def get(self, key: CacheKey) -> CachedSignature | None:
         with self._lock:
             item = self._items.get(key)
             if item is None:
@@ -328,7 +338,7 @@ class _SignatureCache:
             self._items.move_to_end(key)
             return item
 
-    def put(self, key: tuple[int, str], item: CachedSignature) -> None:
+    def put(self, key: CacheKey, item: CachedSignature) -> None:
         with self._lock:
             self._items[key] = item
             self._items.move_to_end(key)
@@ -349,6 +359,21 @@ def parse_compose_type(raw: str | None) -> str:
     if value in ("new", "reply", "forward"):
         return value
     return "new"
+
+
+def org_internal_rule(org: models.Organization) -> tuple[str, list[str]] | None:
+    """Active internal rule for the Outlook add-in, or None when fields must be omitted.
+
+    Active only when mode is ``compact`` or ``none`` AND the domain list is non-empty.
+    ``same`` or an empty list keeps today's response shape (no optional fields).
+    """
+    from app.schemas import parse_stored_internal_domains
+
+    mode = (getattr(org, "internal_signature_mode", None) or "same").strip().lower()
+    domains = parse_stored_internal_domains(getattr(org, "internal_domains", None))
+    if mode not in ("compact", "none") or not domains:
+        return None
+    return mode, domains
 
 
 def render_for(
@@ -377,8 +402,20 @@ def render_for(
     return result.html if result.ok else None
 
 
-def _etag(html: str, email: str, variant: str = "full") -> str:
-    return '"' + hashlib.sha256(f"{email}\n{variant}\n{html}".encode()).hexdigest()[:32] + '"'
+def _etag(
+    html: str,
+    email: str,
+    variant: str = "full",
+    *,
+    internal_mode: str | None = None,
+    internal_domains: tuple[str, ...] | None = None,
+    internal_html: str | None = None,
+) -> str:
+    # Default (no internal fields): same digest as before so 304 behaviour stays stable.
+    base = f"{email}\n{variant}\n{html}"
+    if internal_mode is not None and internal_domains is not None and internal_html is not None:
+        base += f"\n{internal_mode}\n{','.join(internal_domains)}\n{internal_html}"
+    return '"' + hashlib.sha256(base.encode()).hexdigest()[:32] + '"'
 
 
 def _signature_for(
@@ -395,21 +432,51 @@ def _signature_for(
     except ValueError:
         return None
     variant = services.signature_variant_for_compose(template, compose_type)
+    rule = org_internal_rule(org)
+    if rule is None:
+        mode_key, domains_fp = "", ""
+        active_mode: str | None = None
+        active_domains: tuple[str, ...] | None = None
+    else:
+        active_mode, domain_list = rule
+        mode_key = active_mode
+        domains_fp = ",".join(domain_list)
+        active_domains = tuple(domain_list)
     ttl = cache_seconds()
-    cache_key = (emp.id, variant)
+    cache_key: CacheKey = (emp.id, variant, mode_key, domains_fp)
     hit = signature_cache.get(cache_key) if ttl else None
     if hit is not None and hit.email == emp.email.lower() and hit.variant == variant:
         return hit
     html = render_for(db, org, emp, variant=variant)
     if html is None:
         return None
+    internal_html: str | None = None
+    if active_mode == "none":
+        internal_html = ""
+    elif active_mode == "compact":
+        # Compact render for this employee (reuse compact_include_legal / hidden marker).
+        # A reply that is already compact never grows back to full.
+        compact = render_for(db, org, emp, variant="compact")
+        if compact is None:
+            return None
+        internal_html = compact
     email = emp.email.lower()
     item = CachedSignature(
         expires=time.monotonic() + ttl,
         html=html,
-        etag=_etag(html, email, variant),
+        etag=_etag(
+            html,
+            email,
+            variant,
+            internal_mode=active_mode,
+            internal_domains=active_domains,
+            internal_html=internal_html,
+        ),
         email=email,
         variant=variant,
+        internal_mode=active_mode,
+        internal_domains=active_domains,
+        internal_html=internal_html,
     )
     if ttl:
         signature_cache.put(cache_key, item)
@@ -535,7 +602,18 @@ def signature(request: Request, db: Session = Depends(get_db)) -> Response:
     inm = request.headers.get("if-none-match") or ""
     if sig.etag in [t.strip() for t in inm.split(",")]:
         return Response(status_code=304, headers=headers)
-    return JSONResponse({"email": sig.email, "addresses": addresses, "html": sig.html}, headers=headers)
+    # Keep {email, addresses, html} unchanged. Optional internal_* fields only when the org
+    # has an active compact/none rule with a non-empty domain list (byte-identical otherwise).
+    body: dict = {"email": sig.email, "addresses": addresses, "html": sig.html}
+    if (
+        sig.internal_mode is not None
+        and sig.internal_domains is not None
+        and sig.internal_html is not None
+    ):
+        body["internal_mode"] = sig.internal_mode
+        body["internal_domains"] = list(sig.internal_domains)
+        body["internal_html"] = sig.internal_html
+    return JSONResponse(body, headers=headers)
 
 
 _bundle_lock = threading.Lock()
@@ -769,6 +847,7 @@ def manifest_xml(cfg: AddinConfig, provider: str) -> str:
               <LaunchEvents>
                 <LaunchEvent Type="OnNewMessageCompose" FunctionName="onNewMessageComposeHandler"/>
                 <LaunchEvent Type="OnMessageFromChanged" FunctionName="onMessageFromChangedHandler"/>
+                <LaunchEvent Type="OnMessageRecipientsChanged" FunctionName="onMessageRecipientsChangedHandler"/>
               </LaunchEvents>
               <SourceLocation resid="SignOps.Runtime.Url"/>
             </ExtensionPoint>
@@ -779,6 +858,7 @@ def manifest_xml(cfg: AddinConfig, provider: str) -> str:
               <LaunchEvents>
                 <LaunchEvent Type="OnNewMessageCompose" FunctionName="onNewMessageComposeHandler"/>
                 <LaunchEvent Type="OnMessageFromChanged" FunctionName="onMessageFromChangedHandler"/>
+                <LaunchEvent Type="OnMessageRecipientsChanged" FunctionName="onMessageRecipientsChangedHandler"/>
               </LaunchEvents>
               <SourceLocation resid="SignOps.Runtime.Url"/>
             </ExtensionPoint>

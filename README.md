@@ -19,6 +19,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 ## Features
 
 - Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional compact signature on Outlook replies/forwards
+- Optional **internal vs. external signature rules** for the Outlook add-in (exact domain match on To/Cc/Bcc; compact or no signature for internal-only mail; Gmail stays per-mailbox)
 - Versioned **legal notice** with a hidden dedup marker, so threads don't stack notices
 - People from a CSV import, or read-only directory sync from Microsoft 365 or Google Workspace
 - Group / OU **assignment rules** that decide which template each person gets

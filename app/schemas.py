@@ -1,4 +1,7 @@
+import ipaddress
+import json
 import re
+import unicodedata
 from datetime import datetime
 from typing import Literal
 
@@ -10,6 +13,10 @@ from app.signature_html import sanitize_signature
 
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 HEX_COLOR_ERROR = "must be a 6-digit hex color (for example #0B3D2E)"
+DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+INTERNAL_SIGNATURE_MODES = frozenset({"same", "compact", "none"})
+MAX_INTERNAL_DOMAINS = 50
+MAX_DOMAIN_CHARS = 253
 
 
 def _not_null(value):
@@ -42,6 +49,87 @@ def _font(value: str | None) -> str | None:
     return value
 
 
+def normalize_internal_domain(raw: object) -> str:
+    """Validate one domain to exact lowercase ASCII punycode, or raise ValueError.
+
+    Exact-match only (never suffix): ``evil-acme.com`` must not match ``acme.com``. Rejects
+    wildcards, ``@``, schemes, ports, paths, whitespace, Unicode format (Cf) chars, trailing
+    dots, and IP literals.
+    """
+    if not isinstance(raw, str):
+        raise ValueError("each internal domain must be a string")
+    value = raw.strip()
+    if not value:
+        raise ValueError("internal domain must not be empty")
+    if any(ch.isspace() or unicodedata.category(ch) == "Cf" for ch in value):
+        raise ValueError("internal domain must not contain whitespace or format characters")
+    if value.endswith("."):
+        raise ValueError("internal domain must not end with a dot")
+    lowered = value.lower()
+    if any(ch in lowered for ch in ("@", "*", "/", "\\", "?", "#", "[", "]")):
+        raise ValueError("internal domain must not contain @, wildcards, paths, or brackets")
+    if "://" in lowered or lowered.startswith(("http:", "https:", "mailto:")):
+        raise ValueError("internal domain must not include a scheme")
+    # Ports look like host:port; also refuse any other colon (IPv6 without brackets is covered below).
+    if ":" in lowered:
+        raise ValueError("internal domain must not include a port or colon")
+    if "." not in lowered:
+        raise ValueError("internal domain must contain at least one dot")
+    if len(lowered) > MAX_DOMAIN_CHARS:
+        raise ValueError(f"internal domain must be at most {MAX_DOMAIN_CHARS} characters")
+    try:
+        ascii_domain = lowered.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("internal domain is not a valid IDN") from exc
+    if len(ascii_domain) > MAX_DOMAIN_CHARS:
+        raise ValueError(f"internal domain must be at most {MAX_DOMAIN_CHARS} characters")
+    try:
+        ipaddress.ip_address(ascii_domain)
+        raise ValueError("internal domain must not be an IP literal")
+    except ValueError as exc:
+        if "IP literal" in str(exc):
+            raise
+        # not an IP address — continue
+    labels = ascii_domain.split(".")
+    if len(labels) < 2 or any(not label or not DOMAIN_LABEL_RE.fullmatch(label) for label in labels):
+        raise ValueError("internal domain has an invalid DNS label")
+    return ascii_domain
+
+
+def normalize_internal_domains(value: object) -> list[str]:
+    """Validate a list of domains; dedupe preserving order; at most 50 entries."""
+    if not isinstance(value, list):
+        raise ValueError("internal_domains must be a list of strings")
+    if len(value) > MAX_INTERNAL_DOMAINS:
+        raise ValueError(f"internal_domains accepts at most {MAX_INTERNAL_DOMAINS} entries")
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in value:
+        domain = normalize_internal_domain(item)
+        if domain in seen:
+            continue  # dedupe cleanly after normalization
+        seen.add(domain)
+        out.append(domain)
+    return out
+
+
+def parse_stored_internal_domains(raw: object) -> list[str]:
+    """Parse the Text JSON column (or a list already) into a list of strings for OrgOut."""
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        return [str(x) for x in raw]
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+        if isinstance(parsed, list):
+            return [str(x) for x in parsed]
+        return []
+    return []
+
+
 class OrgCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     primary_color: str = "#0B3D2E"
@@ -72,8 +160,13 @@ class OrgUpdate(BaseModel):
     font_stack: str | None = None
     website_url: str | None = None
     logo_asset_id: StrictInt | None = None  # nullable column: null removes the logo; "1", true and 1.0 -> 422
+    internal_domains: list[str] | None = None
+    internal_signature_mode: Literal["same", "compact", "none"] | None = None
 
-    @field_validator("name", "primary_color", "accent_color", "font_stack", "website_url")
+    @field_validator(
+        "name", "primary_color", "accent_color", "font_stack", "website_url",
+        "internal_domains", "internal_signature_mode",
+    )
     @classmethod
     def _no_null(cls, value):
         return _not_null(value)
@@ -93,6 +186,22 @@ class OrgUpdate(BaseModel):
     def _https_links(cls, value):
         return _link(value)
 
+    @field_validator("internal_domains")
+    @classmethod
+    def _internal_domains(cls, value):
+        if value is None:
+            return None
+        return normalize_internal_domains(value)
+
+    @field_validator("internal_signature_mode")
+    @classmethod
+    def _internal_mode(cls, value):
+        if value is None:
+            return None
+        if value not in INTERNAL_SIGNATURE_MODES:
+            raise ValueError('internal_signature_mode must be "same", "compact", or "none"')
+        return value
+
 
 class OrgOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -104,7 +213,21 @@ class OrgOut(BaseModel):
     font_stack: str
     website_url: str
     logo_asset_id: int | None
+    internal_domains: list[str] = []
+    internal_signature_mode: str = "same"
     created_at: datetime
+
+    @field_validator("internal_domains", mode="before")
+    @classmethod
+    def _parse_domains(cls, value):
+        return parse_stored_internal_domains(value)
+
+    @field_validator("internal_signature_mode", mode="before")
+    @classmethod
+    def _mode_default(cls, value):
+        if value is None or value == "":
+            return "same"
+        return value
 
 
 class LegalCreate(BaseModel):

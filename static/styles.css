@@ -362,12 +362,33 @@ input[type="color"] {
   color: var(--ink);
 }
 .check input { width: auto; }
-.display-toggles, .governance-row, .compact-reply-toggles {
+.display-toggles, .governance-row, .compact-reply-toggles, .internal-rules-toggles {
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+}
+.internal-rules-toggles {
+  margin-top: 4px;
+  display: grid;
+  gap: 10px;
+}
+.internal-rules-toggles select,
+.internal-rules-toggles textarea {
+  width: 100%;
+  margin-top: 6px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px 10px;
+}
+.internal-rules-toggles textarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.4;
 }
 .governance-row {
   background: var(--accent-soft);
