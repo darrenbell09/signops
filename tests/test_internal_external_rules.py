@@ -318,3 +318,5 @@ def test_console_org_form_has_internal_rules_controls(env):
     assert 'name="internal_signature_mode"' in html
     assert 'name="internal_domains"' in html
     assert "exact domains" in html.lower() or "exact domain" in html.lower()
+    # Allow the backend's 50 × 253 domain budget (do not artificially cap at 4000).
+    assert 'maxlength="13000"' in html

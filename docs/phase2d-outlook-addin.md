@@ -226,7 +226,11 @@ domain **exact-equals** an entry. Empty recipients on a brand-new compose, distr
 Exchange DNs, API errors/timeouts, unresolved typed recipients, and suffix spoofs
 (`evil-acme.com` vs `acme.com`) all keep the **external** signature. A re-read of recipients
 runs immediately before `setSignatureAsync` so a slower older handler cannot overwrite an
-external signature with an internal one.
+external signature with an internal one. On `OnMessageRecipientsChanged`, if the token/fetch
+fails after the message may have gained an external recipient, the add-in restores the last
+cached **external** HTML for that `(From, compose_type)` (never another sender's), or clears
+the signature when cold — so a stale compact/empty signature cannot block the Phase 3a
+Exchange rule from appending the external legal notice.
 
 **Scope:** Outlook add-in only. Gmail signatures are pushed per mailbox and cannot vary by
 recipient. No recipient addresses are sent to the server (no new query params, headers, or

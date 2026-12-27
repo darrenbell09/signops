@@ -6,8 +6,11 @@
  * token for SignOps' own API through nested app authentication (silent only), read the compose
  * From address, fetch the rendered signature for that From (own mailbox, or an IT-authorized
  * shared mailbox), then choose external vs internal HTML with a strict fail-closed recipient
- * check and set it with body.setSignatureAsync. Any failure inserts nothing (and on From-changed,
- * clears a previous SignOps signature); email is never blocked. Every path calls event.completed().
+ * check and set it with body.setSignatureAsync. On From-changed, any failure clears the signature.
+ * On RecipientsChanged, a token/fetch failure restores the last cached external HTML for that
+ * (From, compose_type) when recipients are not confidently all-internal (or cannot be verified);
+ * with no cache it clears so a stale internal/empty signature cannot block Phase 3a legal append.
+ * Email is never blocked. Every path calls event.completed().
  *
  * Classic Outlook on Windows runs this file in a JavaScript-only runtime: one file, no imports
  * at runtime (MSAL is bundled in by build.sh), Office.onReady callbacks don't run there, absolute
@@ -39,6 +42,25 @@ const CONTROL_OR_SPACE_RE = /[\s\u0000-\u001f\u007f]/;
 
 let pcaPromise = null;
 let officeReadyPromise = null;
+// Last successfully fetched external signature HTML, keyed by "from\\ncomposeType".
+// Used only when OnMessageRecipientsChanged fails mid-fetch so we can restore EXTERNAL
+// instead of leaving a stale compact/empty signature on mail that may now be external.
+const externalHtmlByFromCompose = Object.create(null);
+
+function externalCacheKey(fromEmail, composeType) {
+  return String(fromEmail || "").toLowerCase() + "\n" + String(composeType || "new");
+}
+
+function rememberExternalHtml(fromEmail, composeType, html) {
+  if (!fromEmail || typeof html !== "string" || !html) return;
+  externalHtmlByFromCompose[externalCacheKey(fromEmail, composeType)] = html;
+}
+
+function cachedExternalHtml(fromEmail, composeType) {
+  if (!fromEmail) return null;
+  const hit = externalHtmlByFromCompose[externalCacheKey(fromEmail, composeType)];
+  return typeof hit === "string" && hit ? hit : null;
+}
 
 function log(code) {
   try {
@@ -92,6 +114,8 @@ function exposeComposeHandler() {
       globalThis.__signopsInternalApplies = internalApplies;
       globalThis.__signopsPickSignatureHtml = pickSignatureHtml;
       globalThis.__signopsSmtpDomain = smtpDomain;
+      globalThis.__signopsRememberExternalHtml = rememberExternalHtml;
+      globalThis.__signopsCachedExternalHtml = cachedExternalHtml;
     }
   } catch (e) {
     // ignore: some hosts have a read-only globalThis
@@ -470,8 +494,30 @@ async function clearSignature(item) {
   }
 }
 
+/**
+ * RecipientsChanged fetch/token failure: never leave a stale internal/empty signature on mail
+ * that may now include an external recipient. Without a fresh signature payload we cannot prove
+ * "all internal", so treat as non-internal and restore cached EXTERNAL html for this
+ * (From, compose_type), or clear when cold (so Phase 3a can still append the external notice).
+ */
+async function restoreExternalOrClearOnRecipientsFailure(item, fromEmail, composeType) {
+  const cached = cachedExternalHtml(fromEmail, composeType);
+  if (cached) {
+    try {
+      await setSignature(item, cached);
+      log("restored_external");
+      return;
+    } catch (e) {
+      // fall through to clear
+    }
+  }
+  await clearSignature(item);
+  log("cleared_stale_internal");
+}
+
 async function insertSignature(isDone, options) {
   const clearOnFailure = !!(options && options.clearOnFailure);
+  const restoreExternalOnFailure = !!(options && options.restoreExternalOnFailure);
   const cfg = readConfig();
   if (!cfg) throw new Error("not_configured");
   if (!naaSupported()) throw new Error("naa_unsupported");
@@ -480,20 +526,24 @@ async function insertSignature(isDone, options) {
     throw new Error("set_signature_unsupported");
   }
   let from = "";
+  let composeType = "new";
   try {
     // Token, From, and compose-type detection in parallel so reply detection never
     // adds latency beyond the slowest of the three (detection fails open to "new").
-    const [token, fromResult, composeType] = await Promise.all([
+    const [token, fromResult, composeResult] = await Promise.all([
       getToken(cfg),
       fromAddress(item),
       detectComposeType(item),
     ]);
     from = fromResult;
+    composeType = composeResult || "new";
     if (!from) throw new Error("from_unavailable");
-    const sig = await fetchSignature(cfg, token, from, composeType || "new");
+    const sig = await fetchSignature(cfg, token, from, composeType);
     const addresses = sig.addresses.map((a) => String(a).toLowerCase());
     // Defense in depth: server already authorized from_email; still require From in addresses.
     if (addresses.indexOf(from) === -1) throw new Error("from_not_user");
+    // Always remember the external html for this sender+composeType (never empty from the API).
+    rememberExternalHtml(from, composeType, sig.html);
     // First recipient read for the decision; race-protected re-read just before set.
     let recipients;
     try {
@@ -514,8 +564,24 @@ async function insertSignature(isDone, options) {
     if (isDone()) throw new Error("too_late");
     await setSignature(item, html);
   } catch (e) {
-    if (clearOnFailure && !isDone()) {
-      await clearSignature(item);
+    if (!isDone()) {
+      if (restoreExternalOnFailure) {
+        // Best-effort From/composeType for the restore key when Promise.all rejected early.
+        try {
+          if (!from) from = await fromAddress(item);
+        } catch (ignored) {
+          // keep from as-is
+        }
+        try {
+          const detected = await detectComposeType(item);
+          if (detected) composeType = detected;
+        } catch (ignored) {
+          // keep composeType as-is
+        }
+        await restoreExternalOrClearOnRecipientsFailure(item, from, composeType);
+      } else if (clearOnFailure) {
+        await clearSignature(item);
+      }
     }
     throw e;
   }
@@ -567,9 +633,10 @@ function onMessageFromChangedHandler(event) {
 }
 
 function onMessageRecipientsChangedHandler(event) {
-  // Recipients changed: re-evaluate internal vs external. Do not clear on failure — keep the
-  // last good signature rather than wiping it when a transient recipients read fails.
-  runSignatureEvent(event, { clearOnFailure: false });
+  // Recipients changed: re-evaluate internal vs external. On token/fetch failure, restore the
+  // cached EXTERNAL html for this (From, compose_type), or clear when cold — never leave a
+  // stale compact/empty signature on mail that may now be external (Phase 3a legal notice).
+  runSignatureEvent(event, { restoreExternalOnFailure: true });
 }
 
 // Register for every host: globalThis/window (mobile WebView lookups), top-level associate

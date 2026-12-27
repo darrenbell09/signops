@@ -876,3 +876,193 @@ test("integration: OnMessageRecipientsChanged handler inserts for authorized Fro
   assert.equal(r.setCalls[0].html, INTERNAL_HTML);
   assert.equal(r.completed, 1);
 });
+
+// ---- RecipientsChanged fetch-failure restore / clear ---------------------------------
+
+/**
+ * Load one VM and fire multiple handlers so the in-memory external HTML cache persists.
+ * `state` is mutable: change `from`, recipients, fetchImpl between fires.
+ */
+function createPersistentRuntime(initial) {
+  const state = Object.assign(
+    {
+      from: "ada@contoso.example",
+      addresses: ["ada@contoso.example"],
+      html: EXTERNAL_HTML,
+      responseExtra: INTERNAL_SIG,
+      to: [],
+      cc: [],
+      bcc: [],
+      conversationId: null,
+      fetchImpl: null,
+      status: null,
+    },
+    initial || {}
+  );
+  const logs = [];
+  const fetches = [];
+  const setCalls = [];
+  const handlers = {};
+
+  const item = {
+    get conversationId() {
+      return state.conversationId;
+    },
+    from: {
+      getAsync(cb) {
+        if (state.from === null) cb({ status: "failed", value: null });
+        else cb({ status: "succeeded", value: { emailAddress: state.from } });
+      },
+    },
+    to: {
+      getAsync(cb) {
+        cb({ status: "succeeded", value: Array.isArray(state.to) ? state.to : [] });
+      },
+    },
+    cc: {
+      getAsync(cb) {
+        cb({ status: "succeeded", value: Array.isArray(state.cc) ? state.cc : [] });
+      },
+    },
+    bcc: {
+      getAsync(cb) {
+        cb({ status: "succeeded", value: Array.isArray(state.bcc) ? state.bcc : [] });
+      },
+    },
+    body: {
+      setSignatureAsync(htmlArg, options, cb) {
+        setCalls.push({ html: htmlArg, options });
+        cb({ status: "succeeded" });
+      },
+    },
+  };
+  const Office = {
+    AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
+    CoercionType: { Html: "html" },
+    actions: { associate: (name, fn) => { handlers[name] = fn; } },
+    context: {
+      requirements: { isSetSupported: (name, ver) => name === "NestedAppAuth" && ver === "1.1" },
+      mailbox: { item },
+    },
+  };
+  const sandbox = {
+    Office,
+    SIGNOPS_ADDIN_CONFIG: CONFIG,
+    console: { log: (msg) => logs.push(String(msg)) },
+    setTimeout,
+    clearTimeout,
+    fetch: async (url, init) => {
+      fetches.push({ url, init });
+      if (state.fetchImpl) return state.fetchImpl(url, init);
+      const code = state.status || 200;
+      if (code !== 200) return { status: code, json: async () => ({ error: "x" }) };
+      return {
+        status: 200,
+        json: async () => ({
+          html: state.html || EXTERNAL_HTML,
+          email: (state.addresses && state.addresses[0]) || state.from,
+          addresses: state.addresses || [state.from],
+          ...(state.responseExtra || {}),
+        }),
+      };
+    },
+    createNestablePublicClientApplication: async () => ({
+      acquireTokenSilent: async () => ({ accessToken: "test-access-token" }),
+    }),
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(loadSource(), sandbox, { filename: SRC_PATH });
+
+  function fire(eventName) {
+    const before = setCalls.length;
+    return new Promise((resolve) => {
+      handlers[eventName]({ completed: () => resolve() });
+    }).then(() => new Promise((r) => setImmediate(r))).then(() => ({
+      setCalls: setCalls.slice(before),
+      allSetCalls: setCalls.slice(),
+      logs: logs.slice(),
+      fetches: fetches.slice(),
+      sandbox,
+    }));
+  }
+
+  return { state, fire, handlers, sandbox, setCalls, logs, fetches };
+}
+
+test("recipients-changed fetch fail with cached external HTML restores external", async () => {
+  const rt = createPersistentRuntime({
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+  });
+  // Seed cache: successful compose stores EXTERNAL_HTML even when internal compact is applied.
+  const first = await rt.fire("onNewMessageComposeHandler");
+  assert.equal(first.setCalls[0].html, INTERNAL_HTML);
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"),
+    EXTERNAL_HTML
+  );
+
+  // User adds an external recipient; fetch fails → restore cached EXTERNAL.
+  rt.state.to = [
+    { emailAddress: "bob@contoso.example", recipientType: "user" },
+    { emailAddress: "eve@evil.example", recipientType: "user" },
+  ];
+  rt.state.status = 503;
+  const second = await rt.fire("onMessageRecipientsChangedHandler");
+  assert.ok(second.setCalls.length >= 1, "must call setSignatureAsync on restore");
+  assert.equal(second.setCalls[second.setCalls.length - 1].html, EXTERNAL_HTML);
+  assert.ok(second.logs.some((l) => l.includes("restored_external")));
+});
+
+test("recipients-changed fetch fail with cold cache clears stale internal signature", async () => {
+  const rt = createPersistentRuntime({
+    to: [
+      { emailAddress: "bob@contoso.example", recipientType: "user" },
+      { emailAddress: "eve@evil.example", recipientType: "user" },
+    ],
+    status: 503,
+  });
+  // Cold runtime: no prior successful fetch for this sender.
+  assert.equal(rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"), null);
+  const r = await rt.fire("onMessageRecipientsChangedHandler");
+  assert.ok(r.setCalls.length >= 1);
+  assert.equal(r.setCalls[r.setCalls.length - 1].html, "");
+  assert.ok(r.logs.some((l) => l.includes("cleared_stale_internal")));
+});
+
+test("recipients-changed fetch fail does not reuse another sender's cached external HTML", async () => {
+  const rt = createPersistentRuntime({
+    from: "ada@contoso.example",
+    addresses: ["ada@contoso.example"],
+    to: [{ emailAddress: "bob@contoso.example", recipientType: "user" }],
+  });
+  await rt.fire("onNewMessageComposeHandler");
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"),
+    EXTERNAL_HTML
+  );
+
+  // Switch From to a different authorized mailbox; recipients-changed fetch fails.
+  // Must NOT reuse Ada's cached HTML — cold for support@ → clear.
+  rt.state.from = "support@contoso.example";
+  rt.state.addresses = ["support@contoso.example"];
+  rt.state.to = [
+    { emailAddress: "bob@contoso.example", recipientType: "user" },
+    { emailAddress: "eve@evil.example", recipientType: "user" },
+  ];
+  rt.state.status = 503;
+  const r = await rt.fire("onMessageRecipientsChangedHandler");
+  assert.equal(r.setCalls[r.setCalls.length - 1].html, "");
+  assert.ok(r.logs.some((l) => l.includes("cleared_stale_internal")));
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("support@contoso.example", "new"),
+    null,
+    "failed fetch must not populate another sender's cache"
+  );
+  assert.equal(
+    rt.sandbox.__signopsCachedExternalHtml("ada@contoso.example", "new"),
+    EXTERNAL_HTML,
+    "previous sender cache remains but must not be applied"
+  );
+});
