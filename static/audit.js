@@ -23,6 +23,9 @@ const LABELS = {
   gmail_signature_push: "Gmail signature push",
   template_create: "Template created",
   template_update: "Template updated",
+  template_visual_save: "Visual template saved",
+  template_detach_raw: "Detached to Raw HTML",
+  template_restore_visual: "Restored Visual template",
   legal_create: "Legal notice published",
   org_update: "Brand kit updated",
 };

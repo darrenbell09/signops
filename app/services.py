@@ -493,6 +493,9 @@ def build_render_context(
         logo_id = kit.logo_asset_id if kit.logo_asset_id is not None else org.logo_asset_id
         logo_url, logo_src_width, logo_src_height = _resolve_logo(db, org, logo_id)
 
+    first = employee.first_name or ("" if employee.last_name else (employee.display_name or ""))
+    last = employee.last_name
+    display = " ".join(p for p in [first, last] if p).strip() or (employee.display_name or employee.email or "")
     return RenderContext(
         org_name=org_name,
         primary_color=primary,
@@ -507,9 +510,8 @@ def build_render_context(
         social_linkedin=template.social_linkedin,
         social_x=template.social_x,
         social_website=template.social_website,
-        first_name=employee.first_name
-        or ("" if employee.last_name else (employee.display_name or "")),
-        last_name=employee.last_name,
+        first_name=first,
+        last_name=last,
         job_title=employee.job_title,
         department=employee.department,
         email=employee.email,
@@ -524,6 +526,9 @@ def build_render_context(
         compact_include_legal=bool(getattr(template, "compact_include_legal", False)),
         logo_src_width=logo_src_width,
         logo_src_height=logo_src_height,
+        office=getattr(employee, "office", "") or "",
+        company=getattr(employee, "company", "") or "",
+        display_name=display,
     )
 
 
@@ -831,16 +836,41 @@ def render_employee(
     include_legal: bool = True,
     variant: str = "full",
     deploy: bool = True,
+    audience: str = "external",
+    template_override: models.SignatureTemplate | None = None,
+    sender_email: str | None = None,
 ) -> dict:
+    """Unified signature render for classic, visual, and raw_html templates.
+
+    All deploy paths (GET signature, Outlook add-in, Gmail push, export) use this entrypoint.
+    """
     from app.signature_html import sanitize_signature
+    from app import visual as visual_mod
 
     kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
-    ctx = build_render_context(db, org, employee, include_legal=include_legal)
-    # Always sanitize before Copy HTML / bulk export so stored legal HTML and any other markup
-    # never emit scripts, handlers or unsafe schemes on those paths.
+    audience_norm = "internal" if (audience or "").strip().lower() == "internal" else "external"
+    ctx = build_render_context(
+        db, org, employee, include_legal=include_legal,
+        template_override=template_override, sender_email=sender_email,
+    )
+    template = resolve_employee_template(
+        db, org, employee, template_override=template_override
+    )
+    mode = (getattr(template, "editor_mode", None) or "classic").strip().lower()
     settings = get_settings()
+    missing: list[str] = []
+
+    if mode == "classic":
+        # Byte-identical classic path: Python table renderer only.
+        raw_html = render_signature(ctx, variant=kind)
+    else:
+        raw_html, missing = _render_visual_or_raw(
+            db, org, template, ctx, kind=kind, audience=audience_norm,
+        )
+
+    # Re-sanitize after merge at every render (S1 / S4 / S11).
     clean = sanitize_signature(
-        render_signature(ctx, variant=kind),
+        raw_html,
         block_http_links=settings.gmail_block_http_links,
     )
     html = clean.html
@@ -860,4 +890,234 @@ def render_employee(
         "plain_text": plain,
         "deploy": deploy_info,
         "variant": kind,
+        "missing_fields": missing,
     }
+
+
+def _render_visual_or_raw(
+    db: Session,
+    org: models.Organization,
+    template: models.SignatureTemplate,
+    ctx: RenderContext,
+    *,
+    kind: str,
+    audience: str,
+) -> tuple[str, list[str]]:
+    """Compile/merge visual or raw_html template bodies. Returns (html, missing_fields)."""
+    from app import visual as visual_mod
+
+    mode = (template.editor_mode or "classic").strip().lower()
+    legal_html = ctx.legal_html if ctx.include_legal else ""
+    values = visual_mod.merge_values_from_context(ctx)
+
+    if kind == "compact" and template.compact_html:
+        merged, missing = visual_mod.merge_tokens(template.compact_html, values, unknown="empty")
+        return merged, missing
+
+    if mode == "visual":
+        doc = visual_mod.parse_visual_json(template.visual_json)
+        if kind == "full" and audience == "external" and template.html_body:
+            compiled = template.html_body
+        else:
+            compiled = visual_mod.compile_visual_html(
+                doc,
+                audience=audience,
+                include_legal_html=legal_html,
+                legal_marker=ctx.legal_marker,
+                compact=(kind == "compact"),
+            )
+        merged, missing = visual_mod.merge_tokens(compiled, values, unknown="empty")
+        return merged, missing
+
+    # raw_html
+    body = template.html_body or ""
+    if kind == "compact":
+        body = template.compact_html or template.html_body or ""
+    if audience == "internal" and template.visual_snapshot_json:
+        try:
+            doc = visual_mod.parse_visual_json(template.visual_snapshot_json)
+            body = visual_mod.compile_visual_html(
+                doc,
+                audience="internal",
+                include_legal_html=legal_html,
+                legal_marker=ctx.legal_marker,
+                compact=(kind == "compact"),
+            )
+        except visual_mod.VisualValidationError:
+            pass
+    merged, missing = visual_mod.merge_tokens(body, values, unknown="empty")
+    return merged, missing
+
+
+def apply_template_visual_fields(
+    db: Session,
+    org: models.Organization,
+    tpl: models.SignatureTemplate,
+    data: dict,
+    *,
+    creating: bool = False,
+) -> str | None:
+    """Apply Phase 5 editor fields with detach/restore rules. Returns audit action or None.
+
+    Mutates ``tpl`` and may pop keys from ``data``. Raises VisualValidationError / ValueError.
+    """
+    from app import visual as visual_mod
+    from app.signature_html import sanitize_signature
+
+    audit_action: str | None = None
+    new_mode = data.pop("editor_mode", None)
+    restore = bool(data.pop("restore_visual", False) or False)
+    confirm_detach = bool(data.pop("confirm_detach", False) or False)
+    starter = data.pop("starter_layout", None)
+    data.pop("visual_snapshot_json", None)  # server-managed only
+
+    current = (tpl.editor_mode or "classic").strip().lower()
+    target = (new_mode or current).strip().lower()
+
+    visual_json = data.pop("visual_json", None) if "visual_json" in data or creating else None
+    html_body = data.get("html_body") if "html_body" in data else None
+    # html_body/compact_html already sanitized by schema when present.
+
+    if starter and target == "visual":
+        doc = visual_mod.starter_layout(str(starter))
+        visual_json = visual_mod.dumps_visual_json(doc)
+        data["visual_json"] = visual_json
+
+    if target == "classic":
+        tpl.editor_mode = "classic"
+        # Leave visual fields as-is (additive; classic ignores them).
+        return audit_action
+
+    if current == "visual" and target == "raw_html":
+        # One-way detach: retain snapshot of visual_json.
+        if tpl.visual_json:
+            tpl.visual_snapshot_json = tpl.visual_json
+        if not confirm_detach and not creating:
+            # Allow API to set mode with confirm_detach; without it still allow if html_body set.
+            pass
+        # Ensure html_body exists: compile from visual if client did not send it.
+        if not data.get("html_body") and tpl.visual_json:
+            doc = visual_mod.parse_visual_json(tpl.visual_json)
+            legal = ""
+            marker = "SIGNOPS-LEGAL"
+            if tpl.legal_notice_id:
+                notice = db.get(models.LegalNotice, tpl.legal_notice_id)
+                if notice and notice.organization_id == org.id and notice.is_active:
+                    legal = notice.body_html
+                    marker = notice.dedup_marker
+            compiled = visual_mod.compile_visual_html(
+                doc, audience="external", include_legal_html=legal, legal_marker=marker,
+            )
+            clean = sanitize_signature(compiled, block_http_links=True, allow_merge_tokens=True)
+            if not clean.ok:
+                raise visual_mod.VisualValidationError("html_sanitize", "compiled HTML failed sanitization")
+            data["html_body"] = clean.html
+        tpl.editor_mode = "raw_html"
+        tpl.visual_json = None
+        audit_action = "template_detach_raw"
+        return audit_action
+
+    if current == "raw_html" and target == "visual":
+        if restore and tpl.visual_snapshot_json:
+            doc = visual_mod.parse_visual_json(tpl.visual_snapshot_json)
+            tpl.visual_json = visual_mod.dumps_visual_json(doc)
+            tpl.editor_mode = "visual"
+            # Recompile html_body from restored snapshot.
+            legal = ""
+            marker = "SIGNOPS-LEGAL"
+            if tpl.legal_notice_id:
+                notice = db.get(models.LegalNotice, tpl.legal_notice_id)
+                if notice and notice.organization_id == org.id and notice.is_active:
+                    legal = notice.body_html
+                    marker = notice.dedup_marker
+            compiled = visual_mod.compile_visual_html(
+                doc, audience="external", include_legal_html=legal, legal_marker=marker,
+            )
+            clean = sanitize_signature(compiled, block_http_links=True, allow_merge_tokens=True)
+            if not clean.ok:
+                raise visual_mod.VisualValidationError("html_sanitize", "compiled HTML failed sanitization")
+            data["html_body"] = clean.html
+            audit_action = "template_restore_visual"
+            return audit_action
+        if starter or visual_json:
+            # Fresh visual from starter or provided JSON.
+            pass
+        else:
+            raise visual_mod.VisualValidationError(
+                "restore_required",
+                "Raw HTML → Visual requires restore_visual, starter_layout, or visual_json",
+            )
+
+    if target == "visual":
+        raw = visual_json if visual_json is not None else tpl.visual_json
+        if starter and not visual_json:
+            doc = visual_mod.starter_layout(str(starter))
+        else:
+            doc = visual_mod.parse_visual_json(raw)
+        # Reject cross-org brand_kit_id / logo_asset_id if present in props (S6).
+        _reject_cross_org_refs(db, org, doc)
+        tpl.visual_json = visual_mod.dumps_visual_json(doc)
+        tpl.editor_mode = "visual"
+        legal = ""
+        marker = "SIGNOPS-LEGAL"
+        if tpl.legal_notice_id:
+            notice = db.get(models.LegalNotice, tpl.legal_notice_id)
+            if notice and notice.organization_id == org.id and notice.is_active:
+                legal = notice.body_html
+                marker = notice.dedup_marker
+        compiled = visual_mod.compile_visual_html(
+            doc, audience="external", include_legal_html=legal, legal_marker=marker,
+        )
+        clean = sanitize_signature(compiled, block_http_links=True, allow_merge_tokens=True)
+        if not clean.ok:
+            raise visual_mod.VisualValidationError(
+                "html_sanitize",
+                f"compiled HTML failed sanitization ({', '.join(clean.errors)})",
+            )
+        data["html_body"] = clean.html
+        if "compact_html" not in data:
+            compact = visual_mod.compile_visual_html(
+                doc, audience="external", include_legal_html=legal if tpl.compact_include_legal else "",
+                legal_marker=marker, compact=True,
+            )
+            cclean = sanitize_signature(compact, block_http_links=True, allow_merge_tokens=True)
+            if cclean.ok:
+                data["compact_html"] = cclean.html
+        audit_action = audit_action or "template_visual_save"
+        return audit_action
+
+    if target == "raw_html":
+        tpl.editor_mode = "raw_html"
+        if "html_body" in data and data["html_body"] is not None:
+            # already sanitized by schema
+            pass
+        elif not tpl.html_body:
+            raise visual_mod.VisualValidationError("html_required", "raw_html mode requires html_body")
+        return audit_action or "template_visual_save"
+
+    return audit_action
+
+
+def _reject_cross_org_refs(db: Session, org: models.Organization, doc: dict) -> None:
+    """Ignore or refuse brand_kit_id / logo_asset_id that are not same-org (S6)."""
+    for block in (doc.get("blocks") or {}).values():
+        props = block.get("props") or {}
+        for key in ("brand_kit_id", "logo_asset_id"):
+            if key not in props:
+                continue
+            val = props[key]
+            if val is None:
+                continue
+            try:
+                iid = int(val)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"invalid {key}") from exc
+            if key == "brand_kit_id":
+                kit = db.get(models.BrandKit, iid)
+                if not kit or kit.organization_id != org.id:
+                    raise ValueError("unknown_brand_kit")
+            else:
+                asset = db.get(models.Asset, iid)
+                if not asset or asset.organization_id != org.id:
+                    raise ValueError("unknown_asset")
+

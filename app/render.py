@@ -46,6 +46,10 @@ class RenderContext:
     # Intrinsic pixel size of the logo asset when known (local upload header); used for classic Outlook.
     logo_src_width: int | None = None
     logo_src_height: int | None = None
+    # Phase 5 merge tokens (classic render ignores these; visual merge uses them).
+    office: str = ""
+    company: str = ""
+    display_name: str = ""
 
 
 def _e(value: str) -> str:

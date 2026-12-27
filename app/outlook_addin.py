@@ -384,22 +384,28 @@ def render_for(
     *,
     variant: str = "full",
     sender_email: str | None = None,
+    audience: str = "external",
 ) -> str | None:
-    from app.render import render_signature
+    """Unified Outlook render via services.render_employee (classic / visual / raw_html)."""
     from app.signature_html import sanitize_signature
 
     kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
     s = get_settings()
     try:
-        # Effective sender drives brand-kit domain matching (preferred_username / From:).
-        ctx = services.build_render_context(
-            db, org, emp, include_legal=True, sender_email=sender_email,
+        rendered = services.render_employee(
+            db, org, emp,
+            include_legal=True,
+            variant=kind,
+            deploy=False,
+            audience=audience,
+            sender_email=sender_email,
         )
     except ValueError:
         # Missing default template (or other render misconfig): 404 render_failed, not HTTP 500.
         return None
+    # Outlook hard limit (30k); render_employee already sanitized at Gmail default — re-check.
     result = sanitize_signature(
-        render_signature(ctx, variant=kind),
+        rendered["html"],
         OUTLOOK_SIGNATURE_MAX_CHARS,
         block_http_links=s.gmail_block_http_links,
         hard_limit=OUTLOOK_SIGNATURE_MAX_CHARS,
@@ -455,17 +461,18 @@ def _signature_for(
     hit = signature_cache.get(cache_key) if ttl else None
     if hit is not None and hit.email == emp.email.lower() and hit.variant == variant:
         return hit
-    html = render_for(db, org, emp, variant=variant, sender_email=effective_sender)
+    html = render_for(
+        db, org, emp, variant=variant, sender_email=effective_sender, audience="external",
+    )
     if html is None:
         return None
     internal_html: str | None = None
     if active_mode == "none":
         internal_html = ""
     elif active_mode == "compact":
-        # Compact render for this employee (reuse compact_include_legal / hidden marker).
-        # A reply that is already compact never grows back to full. Same brand context.
+        # Compact + audience=internal strips visual external_only blocks (S9).
         compact = render_for(
-            db, org, emp, variant="compact", sender_email=effective_sender,
+            db, org, emp, variant="compact", sender_email=effective_sender, audience="internal",
         )
         if compact is None:
             return None

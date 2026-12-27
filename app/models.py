@@ -145,6 +145,15 @@ class SignatureTemplate(Base):
     # Brand kit override for this template (precedence after employee + sender domain).
     # Plain int, no FK (S10); same-org check in API/render. NULL = unset.
     brand_kit_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Phase 5 Visual Signature Designer (additive; classic path unchanged).
+    # editor_mode: classic | visual | raw_html
+    editor_mode: Mapped[str] = mapped_column(
+        String(16), default="classic", server_default="classic", nullable=False
+    )
+    visual_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    visual_snapshot_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    html_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    compact_html: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     organization: Mapped["Organization"] = relationship(back_populates="templates")

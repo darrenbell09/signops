@@ -6,6 +6,7 @@
   <title>SignOps — IT signature control</title>
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/builder/dist/builder.css" />
 </head>
 <body>
   <div class="shell">
@@ -216,8 +217,13 @@
 
       <section class="panel" id="panel-template">
         <h1>Signature template</h1>
-        <p class="lede">IT owns layout, CTA, and which links appear. End users cannot edit this.</p>
-        <div class="template-layout">
+        <p class="lede">IT owns layout, CTA, and which links appear. End users cannot edit this. Use Visual Designer for drag-and-drop layouts, or keep Classic toggles.</p>
+        <div class="inline-form template-picker-row" style="margin-bottom:12px;">
+          <button type="button" class="btn" id="openVisualDesigner">Open Visual Designer</button>
+          <button type="button" class="btn ghost" id="closeVisualDesigner" hidden>Back to Classic form</button>
+        </div>
+        <div id="builderRoot" class="builder-root" hidden></div>
+        <div class="template-layout" id="classicTemplateLayout">
           <div class="template-editor">
             <div class="inline-form template-picker-row">
               <label>Edit template

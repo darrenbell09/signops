@@ -1,0 +1,55 @@
+# Phase 5: the committed Visual Signature Designer bundle must match a clean rebuild
+# from the pinned lockfile. Rebuilds static/builder/dist/ (npm ci, npm run build) and
+# fails on any difference. Runs on PRs and pushes to main that touch static/builder/
+# or this file. Read-only token, no secrets, no deployment.
+name: builder-bundle
+
+on:
+  pull_request:
+    paths:
+      - "static/builder/**"
+      - ".github/workflows/builder-bundle.yml"
+  push:
+    branches: [main]
+    paths:
+      - "static/builder/**"
+      - ".github/workflows/builder-bundle.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rebuild-and-diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+      - name: Rebuild the builder bundle from the lockfile
+        run: bash static/builder/build.sh
+      - name: Forbid block-html imports in source
+        working-directory: static/builder
+        run: |
+          if grep -R --fixed-strings "from \"@usewaypoint/block-html\"" src/ >/dev/null 2>&1 \
+            || grep -R --fixed-strings "from '@usewaypoint/block-html'" src/ >/dev/null 2>&1; then
+            echo "::error::Builder source must not import @usewaypoint/block-html"
+            exit 1
+          fi
+          test -f src/stubs/block-html.js \
+            || { echo "::error::Missing block-html stub"; exit 1; }
+      - name: Committed dist matches the rebuild
+        run: |
+          if ! git diff --exit-code --stat -- static/builder/dist/; then
+            echo "::error file=static/builder/dist::Bundle differs from a clean rebuild. Run bash static/builder/build.sh and commit the result."
+            exit 1
+          fi
+          test -z "$(git status --porcelain -- static/builder ':!static/builder/node_modules')" \
+            || { git status --porcelain -- static/builder; echo "::error::Build changed tracked files"; exit 1; }

@@ -33,7 +33,16 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 dist/
+!static/builder/dist/
+!static/builder/dist/**
 build/
+# Builder npm tree is build-time only; committed dist/ ships in the image.
+static/builder/node_modules/
+static/builder/src/
+static/builder/package.json
+static/builder/package-lock.json
+static/builder/build.mjs
+static/builder/build.sh
 .coverage
 htmlcov/
 .tox/
