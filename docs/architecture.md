@@ -12,16 +12,16 @@ is no SignOps-hosted service in this repository.
 | Layer | Technology | Where |
 |---|---|---|
 | Web framework | FastAPI (Python 3.11+), served by uvicorn | `app/main.py` and the routers it includes |
-| IT studio UI | Static HTML, CSS and vanilla JavaScript pages served by FastAPI (no build step) | `static/` (`index.html`, `directory.html`, `*.js`) |
+| IT studio UI | Static HTML, CSS and vanilla JavaScript pages served by FastAPI (no runtime build). The optional Visual Signature Designer is a committed self-hosted bundle under `static/builder/dist/` (Node is build-time / CI only) | `static/` (`index.html`, `directory.html`, `*.js`); `static/builder/` |
 | Data | SQLAlchemy 2. SQLite by default (`data/signops.db`); optional PostgreSQL through `DATABASE_URL` (psycopg 3) | `app/db.py`, `app/models.py` |
-| Rendering | Table-based, email-safe HTML plus plain text, built in Python | `app/render.py`, `app/signature_html.py` |
+| Rendering | Table-based, email-safe HTML plus plain text, built in Python (Classic, Visual, and Raw HTML modes); advisory deliverability checks on preview | `app/render.py`, `app/signature_html.py`, `app/visual.py`, `app/deliverability.py` |
 | Admin auth | Fail-closed admin token (`SIGNOPS_ADMIN_TOKEN`) and/or OpenID Connect IT sign-in with Microsoft Entra ID or Google | `app/auth.py`, `app/sso.py` |
 | Directory | CSV import; read-only Microsoft Graph sync; read-only Google Admin SDK sync | `app/providers/directory_*.py`, `app/directory_sync.py` |
 | Assets | Local image storage; registered https image URLs | `app/providers/assets_*.py`, `app/images.py` |
-| Delivery | HTML export; Gmail signature push (Gmail API `sendAs`); Outlook add-in; Exchange Online mail flow rule scripts | `app/providers/deploy_*.py`, `app/gmail_push.py`, `app/outlook_addin.py`, `app/server_rule.py` |
+| Delivery | HTML export; Gmail signature push (Gmail API `sendAs`); Outlook add-in; Exchange Online mail flow rule scripts; Google Workspace Content compliance / Append footer runbook | `app/providers/deploy_*.py`, `app/gmail_push.py`, `app/outlook_addin.py`, `app/server_rule.py`, `app/google_server_rule.py` |
 | Outlook add-in | Office.js event-based add-in with nested app authentication (MSAL.js), bundled with esbuild | `addin/outlook/` |
 | Tests | `pytest` for the Python app (some server-rule tests use PowerShell 7); Node's built-in test runner for the add-in | `tests/`, `addin/outlook/test/` |
-| CI | GitHub Actions: `tests` (Python 3.11, 3.12, 3.13) and `addin-bundle` (rebuild and diff the add-in bundle, run add-in tests) | `.github/workflows/` |
+| CI | GitHub Actions: `tests` (Python 3.11–3.13), `addin-bundle`, `builder-bundle` (Visual Designer dist drift check), `docker` (GHCR publish) | `.github/workflows/` |
 
 ### Ports and adapters
 
@@ -32,20 +32,21 @@ source into the same internal shape.
 | Port | Adapters |
 |---|---|
 | Directory | CSV; Microsoft 365 (Graph, `User.Read.All` + `GroupMember.Read.All`, application); Google Workspace (Admin SDK, read-only) |
-| Assets | Local filesystem |
-| Deploy | HTML export; Gmail signature push; Outlook add-in; Exchange Online legal-notice rule (scripts generated for IT to run) |
+| Assets | Local filesystem; registered https image URLs |
+| Deploy | HTML export; Gmail signature push; Outlook add-in; Exchange Online legal-notice rule (scripts generated for IT to run); Google Workspace Content compliance / Append footer runbook (IT pastes in Admin console) |
 
 ### Repo layout
 
 ```
-app/                  FastAPI app: models, auth, rendering, sync, push, add-in, server rule
+app/                  FastAPI app: models, auth, rendering, visual, deliverability, sync, push, add-in, server rule
 app/providers/        Directory / asset / deploy adapters
 addin/outlook/        Outlook add-in source, committed bundle, build script and tests
 static/               IT studio console (HTML/JS/CSS) and sample CSV
-scripts/              Google setup helper
+static/builder/       Visual Signature Designer (MIT; committed dist/)
+scripts/              Setup wizard, Google helpers, Exchange delegate sync
 tests/                pytest suite
 docs/                 Setup, architecture, troubleshooting and design documents
-.env.example          Every supported setting, with comments
+.env.example          Every SignOps setting (and Compose POSTGRES_* for the postgres profile), with comments
 ```
 
 ## 2. How it works, end to end
@@ -63,8 +64,10 @@ docs/                 Setup, architecture, troubleshooting and design documents
 
 1. **IT sets up the organization.** In the console (`/`), IT fills in **Organization** (name,
    colours, website, logo), optionally adds **brand kits** for subsidiaries or email domains
-   inside the same tenant, publishes a **Legal notice**, designs a locked **Template**, and
-   uploads logos and images under **Assets**. Employees never edit signatures.
+   inside the same tenant and configures Outlook **internal domains** / internal signature mode,
+   publishes a **Legal notice**, designs a locked **Template** (Classic toggles, Visual Designer,
+   or Raw HTML — with an advisory Deliverability Check on preview), and uploads logos and images
+   under **Assets**. Employees never edit signatures.
 2. **IT builds the roster.** People come from a CSV import (**People** tab, see
    [`static/sample-employees.csv`](../static/sample-employees.csv)) or from read-only directory
    sync with Microsoft 365 or Google Workspace (`/directory`). Sync also mirrors groups and OUs.
@@ -116,6 +119,11 @@ docs/                 Setup, architecture, troubleshooting and design documents
      sent from phones, CRMs or other clients. The rule skips mail that already contains the
      marker, so replies don't stack notices. IT runs the scripts; SignOps never connects to
      Exchange. See [self-hosted-setup.md](self-hosted-setup.md#7-server-side-legal-notice-for-microsoft-365-phase-3-slice-3a-optional).
+   - **Server-side legal notice (Google Workspace):** SignOps generates sanitized Append footer
+     HTML/plain text with the same per-org hidden dedup marker, plus a downloadable Content
+     compliance Markdown runbook. IT pastes them in Google Admin; SignOps needs no extra Google
+     permissions. See
+     [self-hosted-setup.md §7b](self-hosted-setup.md#7b-google-workspace-content-compliance--append-footer-phase-3-slice-3b-optional).
 6. **Audit.** Admin actions (imports, syncs, rule changes, pushes, marker rotation, console user
    changes) are recorded in the **Audit log**. With IT sign-in, each entry names the person.
 

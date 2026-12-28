@@ -18,7 +18,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Features
 
-- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional **Visual Signature Designer** (IT-only, `@usewaypoint/email-builder` self-hosted bundle) plus Classic and Raw HTML modes; optional compact signature on Outlook replies/forwards
+- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional **Visual Signature Designer** (IT-only, `@usewaypoint/email-builder` self-hosted bundle) plus Classic and Raw HTML modes; advisory **Deliverability Check** on template preview (local warnings only — never blocks save); optional compact signature on Outlook replies/forwards
 - Optional **multi-brand kits per tenant** for subsidiaries or email domains inside a single Microsoft 365 or Google Workspace tenant (employee → exact sender domain → template → organization fallback)
 - Optional **internal vs. external signature rules** for the Outlook add-in (exact domain match on To/Cc/Bcc; compact or no signature for internal-only mail; Gmail stays per-mailbox)
 - Versioned **legal notice** with a hidden dedup marker, so threads don't stack notices
@@ -33,7 +33,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Screenshots
 
-**Template Studio:** locked signature templates with a live Full / Compact reply preview. End users cannot edit the layout. Compact replies are off by default so existing orgs keep the full signature everywhere.
+**Template Studio:** locked signature templates with Classic toggles, optional Visual Designer, or Raw HTML, plus a live Full / Compact reply preview. End users cannot edit the layout. Compact replies are off by default so existing orgs keep the full signature everywhere.
 
 ![SignOps Template Studio with live preview](docs/images/template-studio.png)
 
@@ -51,7 +51,7 @@ Requires Python 3.11 or newer, or Docker. **Recommended:** run the setup wizard 
 
 ### Option A — Docker Compose (self-hosted)
 
-Fresh installs pull the prebuilt image `ghcr.io/darrenbell09/signops:latest` by default (no local build required).
+Fresh installs pull the prebuilt image `ghcr.io/darrenbell09/signops:latest` by default (no local build required). To pin a release, set `image: ghcr.io/darrenbell09/signops:v0.4.0` (or another published tag) in `docker-compose.yml` instead of `:latest`.
 
 ```bash
 git clone https://github.com/darrenbell09/signops.git
@@ -65,7 +65,7 @@ docker compose up -d             # pulls GHCR image; binds http://127.0.0.1:8742
 
 To build from local source instead, uncomment `build: .` in `docker-compose.yml` (or run `docker compose build`).
 
-Optional PostgreSQL: set `DATABASE_URL` and `POSTGRES_PASSWORD` in `.env`, then
+Optional PostgreSQL: set `DATABASE_URL` and the Compose `POSTGRES_*` vars in `.env` (see [`.env.example`](.env.example)), then
 `docker compose --profile postgres up -d`. Details: [docs/setup.md](docs/setup.md).
 
 ### Option B — local Python
@@ -114,7 +114,7 @@ cd addin/outlook && node --test test/launchevent.test.js test/bundle-naa.test.js
 |------|----------|
 | Directory | CSV import; Microsoft 365 and Google Workspace read-only sync |
 | Assets | Local filesystem (uploaded PNG, JPEG, GIF or WebP, or registered https image URLs) |
-| Deploy | HTML export; Gmail signature push; Outlook add-in (pull at compose time); Exchange Online legal-notice rule (generated scripts, run by IT) |
+| Deploy | HTML export; Gmail signature push; Outlook add-in (pull at compose time); Exchange Online legal-notice rule (generated scripts, run by IT); Google Workspace Content compliance / Append footer runbook |
 
 Core rules: render only consumes normalized people + email-safe absolute image URLs; legal HTML is IT-versioned; templates stay locked. Details: [docs/architecture.md](docs/architecture.md).
 

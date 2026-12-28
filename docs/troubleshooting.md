@@ -75,7 +75,17 @@ preflight requests.
 | Migration fails at startup | Schema change couldn't be applied. | Migrations run in one transaction; nothing is changed. Fix the cause and start again. For SQLite, restore the `.pre-2c-*.bak` copy if needed (see [self-hosted-setup.md](self-hosted-setup.md#upgrading-to-slice-2c-assignment-rules-automatic-database-backup)). |
 | Directory sync fails and nothing changes | The mass-deactivation guard stopped a run that would deactivate too many people, or the fetch failed. | Check the directory permissions and scope. If the removals are real, re-run with "Allow deactivations". See [self-hosted-setup.md section 4](self-hosted-setup.md#4-how-sync-behaves). |
 
-## 5. Logos and duplicate signatures
+## 5. Templates, brand kits and Visual Designer
+
+| What you see | Likely cause | Fix |
+|---|---|---|
+| **Open Visual Designer** does nothing, or the builder pane stays blank | The committed bundle under `static/builder/dist/` is missing or a reverse proxy blocks `/static/builder/`. | Confirm `static/builder/dist/builder.js` (and related assets) are present in the image or checkout. Rebuild with `npm ci && npm run build` in `static/builder/` only if you changed the designer sources. Check the browser network tab for 404s under `/static/builder/`. |
+| Deliverability warnings on preview | Advisory checks only (HTML size, link count, shorteners, visible-URL mismatch, off-domain images, images without compact reply). | Review the listed warnings. They never block save; fix what matters for your mail filters, then save again. |
+| Brand kit not applied to a signature | Wrong precedence or domain match. | Precedence is employee kit → exact sender email domain → template kit → Organization. Domains are exact lowercase punycode matches (never suffix). After a brand change, re-push Gmail signatures; Outlook picks up changes within `OUTLOOK_ADDIN_CACHE_SECONDS`. |
+| Internal recipients still get the full external signature | Outlook add-in only; domains or mode not set; unsupported client event. | Set **internal domains** and **internal signature mode** on Organization. Gmail is unchanged (per-mailbox). Live client support depends on `OnMessageRecipientsChanged` (manifest `1.0.3.0`). See [phase2d-outlook-addin.md](phase2d-outlook-addin.md). |
+| Compose Postgres profile uses a weak password | `POSTGRES_PASSWORD` still at the compose default `changeme`. | Set `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` in `.env` to match `DATABASE_URL` before `docker compose --profile postgres up -d`. See [`.env.example`](../.env.example). |
+
+## 6. Logos and duplicate signatures
 
 | What you see | Likely cause | Fix |
 |---|---|---|

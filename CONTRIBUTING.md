@@ -66,18 +66,18 @@ By contributing to SignOps, you agree that your contributions will be licensed u
 
 SignOps is open core software:
 
-- **Open source**: Everything needed for self-hosted deployment by a single organization (licensed under Apache 2.0)
-- **Commercial**: Hosted service, MSP multi-tenant features, advanced roles and audit, support tooling (separate private repository)
+- **Open source**: Everything needed for self-hosted deployment by a single organization (licensed under Apache 2.0), including the IT Visual Signature Designer, multi-brand kits, and server-side legal-notice tooling
+- **Commercial**: Hosted service, MSP multi-tenant management, advanced governance (domain allowlists, two-person approval, real-time change alerts, SAML SSO), scheduled campaign banners and click analytics, and commercial support tooling (separate private repository)
 
-Contributions to the open-source core are welcome. Commercial features are not accepting external contributions at this time.
+See [docs/open-core-boundary.md](docs/open-core-boundary.md). Contributions to the open-source core are welcome. Commercial features are not accepting external contributions at this time.
 
 ## Project Scope
 
 SignOps is designed for IT-controlled email signatures in organizations of any size:
 
 - Focus: IT control, vendor-agnostic architecture, compliance (legal notices)
-- In scope: Self-hosted deployment, directory sync, signature enforcement
-- Out of scope: End-user signature designers, marketing campaign tools (deferred)
+- In scope: Self-hosted deployment, directory sync, IT-owned templates (including the Visual Designer), signature delivery and enforcement
+- Out of scope: End-user signature designers (employees never design signatures); marketing campaign tools and MSP multi-tenant management (paid commercial side)
 
 When contributing, please keep the project scope in mind. Features outside this scope may be declined or deferred.
 
