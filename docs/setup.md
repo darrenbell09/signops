@@ -13,8 +13,9 @@ in production. It links to the detailed guides rather than repeating them:
 - Python 3.11 or newer (3.11, 3.12 and 3.13 are tested in CI), **or** Docker Engine with
   Compose v2
 - Git, to clone the repository
-- Node.js 20 or newer only if you run the Outlook add-in tests or change the add-in; running
-  SignOps doesn't need Node
+- Node.js 20 or newer only if you rebuild the Outlook add-in bundle, rebuild the Visual Signature
+  Designer (`static/builder/`), or run those Node tests; running SignOps from the committed
+  bundles does not need Node
 - PowerShell 7 only if you want to run the server-rule script tests
 
 ## 2. Local quickstart
@@ -38,6 +39,9 @@ by that user once (`mkdir -p data/assets && sudo chown -R 10001:10001 data`). Sa
 **Upgrade** (pull the latest published image, no local rebuild):
 `docker compose pull && docker compose up -d`.
 
+To **pin a version**, set `image: ghcr.io/darrenbell09/signops:v0.4.0` (or another published
+tag) in `docker-compose.yml` instead of `:latest`, then `docker compose up -d`.
+
 To build from local source instead, uncomment `build: .` in `docker-compose.yml`
 (or run `docker compose build`).
 
@@ -45,11 +49,14 @@ Optional PostgreSQL (same stack):
 
 ```bash
 # In .env: DATABASE_URL=postgresql://signops:<password>@postgres:5432/signops
-#          POSTGRES_PASSWORD=<password>   # must match the URL
+#          POSTGRES_USER=signops
+#          POSTGRES_PASSWORD=<password>   # must match the URL; never keep the compose default
+#          POSTGRES_DB=signops
 docker compose --profile postgres up -d
 ```
 
-Default image: `ghcr.io/darrenbell09/signops:latest` (also tagged as `ghcr.io/darrenbell09/signops:<tag>`).
+Default image: `ghcr.io/darrenbell09/signops:latest` (release tags such as
+`ghcr.io/darrenbell09/signops:v0.4.0` are also published).
 
 ### 2.0b Local Python
 
@@ -151,9 +158,13 @@ curl http://127.0.0.1:8742/api/health
 
 ### 2.4 First steps in the console
 
-1. **Organization:** name, colours, website and logo.
+1. **Organization:** name, colours, website and logo. Optionally add **brand kits** for
+   subsidiaries or email domains, and set **internal domains** / internal signature mode for
+   the Outlook add-in.
 2. **Legal notice:** write and publish the notice.
-3. **Template:** design the locked signature and preview it.
+3. **Template:** design the locked signature with Classic toggles, **Open Visual Designer**, or
+   Raw HTML; preview Full / Compact. The Visual Designer shows an advisory Deliverability Check
+   (warnings only — never blocks save).
 4. **Assets:** upload logos and images (PNG, JPEG, GIF or WebP, up to 2 MB).
 5. **People:** import [`static/sample-employees.csv`](../static/sample-employees.csv), or sync
    from Microsoft 365 / Google Workspace on the **Directory** page (`/directory`).
@@ -276,5 +287,6 @@ Full steps, client support and limits: [phase2d-outlook-addin.md](phase2d-outloo
 
 ## 6. Settings reference
 
-[`.env.example`](../.env.example) lists every supported variable with a comment. Settings are
-read at startup, so restart SignOps after changing any of them.
+[`.env.example`](../.env.example) lists every SignOps setting (from `app/config.py`) plus the
+optional Compose `POSTGRES_*` variables for the postgres profile, each with a comment. Settings
+are read at startup, so restart SignOps after changing any of them.

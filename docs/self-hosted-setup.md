@@ -1,9 +1,15 @@
-# SignOps self-hosted setup: directory sync (Phase 2a), Gmail signature push (Phase 2b) and IT sign-in (Phase 2e)
+# SignOps self-hosted setup: directory sync, Gmail push, IT sign-in, and server-side legal notice
 
 This guide is for the customer's IT team. SignOps runs on your infrastructure and reads your
 directory with credentials **you** own: an Entra app registration in your Microsoft 365 tenant
 and/or a service account in your own Google Cloud organization. SignOps vendors never hold
 these credentials.
+
+**Current release:** public **v0.4.0** (Visual Signature Designer + advisory Deliverability Check,
+multi-brand kits, Outlook internal vs. external rules). Those console features need no extra
+env vars; see [setup.md](setup.md) and [architecture.md](architecture.md). Docker installs pull
+`ghcr.io/darrenbell09/signops:latest` by default (`docker compose pull && docker compose up -d`
+to upgrade; pin a tag such as `:v0.4.0` if you prefer).
 
 Phase 2a is **read-only**. It reads licensed users (name, title, department, office, phones,
 email, company) plus group/OU membership so IT can assign locked templates later. It does not

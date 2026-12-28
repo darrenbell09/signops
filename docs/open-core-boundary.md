@@ -1,8 +1,8 @@
 # Open Core Boundary — SignOps Commercial Architecture
 
-**Version:** 1.0  
-**Date:** 2026-10-28  
-**Status:** Design specification  
+**Version:** 1.1  
+**Date:** 2026-12-28  
+**Status:** Design specification (aligned with public **v0.4.0**)  
 
 ## Purpose
 
@@ -22,23 +22,25 @@ This document defines the boundary between SignOps' **open core** (Apache 2.0, p
 Everything currently in the repository stays in the open core:
 
 #### Core Control Plane
-- **Signature templates:** Locked templates with IT control, brand kit, layout toggles
+- **Signature templates:** Locked templates with IT control — Classic toggles, **Visual Signature Designer** (`@usewaypoint/email-builder`, self-hosted), and Raw HTML; advisory **Deliverability Check** on preview (never blocks save)
+- **Multi-brand kits:** Optional brand kits per subsidiary or email domain inside one tenant (employee → exact sender domain → template → organization fallback)
 - **Legal notices:** Versioned legal text with dedup markers
-- **Rendering engine:** HTML and plain-text signature generation
+- **Rendering engine:** HTML and plain-text signature generation (full and optional compact reply/forward)
 - **Employee roster:** Import and management
-- **Asset management:** Logo and image handling with email-safe URLs
+- **Asset management:** Logo and image handling with email-safe URLs (local upload + registered https URLs)
 - **Assignment rules:** Group/OU-based template assignment (Phase 2c)
 
 #### Directory Integration (Phase 2a)
 - **Microsoft 365 sync:** Read-only directory sync via Microsoft Graph
-- **Google Workspace sync:** Read-only directory sync via service account
+- **Google Workspace sync:** Read-only directory sync via service account (keyless recommended)
 - **CSV import:** Manual employee import
 - Provider architecture for additional directory sources
 
 #### Deployment (Phase 2b, 2d)
 - **Gmail signature push:** Preview, confirm, and push signatures to Gmail
-- **Outlook add-in:** Event-based add-in for signature insertion
+- **Outlook add-in:** Event-based add-in for signature insertion (shared/delegated mailboxes; optional internal vs. external rules)
 - **Export:** Bulk HTML export for manual deployment
+- **Docker / GHCR:** Published image `ghcr.io/darrenbell09/signops` (`:latest` and version tags); Compose defaults to the image
 - Provider architecture for additional deployment targets
 
 #### Authentication & Access Control (Phase 2e)
@@ -47,20 +49,21 @@ Everything currently in the repository stays in the open core:
 - **Basic roles:** Admin and viewer roles
 - **Session management:** Server-side sessions with CSRF protection
 
-#### Server-Side Enforcement (Phase 3a)
+#### Server-Side Enforcement (Phase 3a / 3b)
 - **Microsoft 365 transport rules:** Generated PowerShell scripts for legal notice enforcement
+- **Google Workspace Content compliance / Append footer:** Generated HTML/plain text + Markdown runbook (IT pastes in Admin; zero extra Google permissions on SignOps)
 - **Per-org markers:** Deduplication in email threads
-- **Audit/Enforce modes:** Pilot group testing before full rollout
+- **Audit/Enforce modes:** Pilot group testing before full rollout (Exchange)
 
 #### Operations
-- **Basic audit log:** Who did what, when (stored in SQLite)
+- **Basic audit log:** Who did what, when (stored in SQLite / optional PostgreSQL)
 - **Directory sync scheduling:** Automated sync with cron or in-app scheduler
 - **Multi-worker locking:** Lease-based coordination for concurrent workers
 - **Health checks:** Basic monitoring endpoints
 
 #### Developer Tools
-- **Full test suite:** pytest with 1,370+ tests
-- **Documentation:** Setup guides, API docs, runbooks
+- **Full test suite:** pytest (Python 3.11–3.13) plus Node tests for the Outlook add-in and builder bundle drift checks
+- **Documentation:** Setup guides, architecture, troubleshooting, runbooks
 - **Development environment:** Local SQLite, no external dependencies required
 
 ### Architecture Highlights
@@ -188,9 +191,10 @@ These are possible future commercial or community-contributed integrations but a
 - Additional directory providers: Okta, LDAP, Azure AD B2C
 - Additional asset backends: SharePoint with auth, S3/R2 with CDN
 - Additional deploy targets: Exchange Online (relay/journaling), other mail systems
-- Campaign management: scheduled CTAs, A/B testing, click analytics
 
-These could be implemented as commercial features, community plugins, or added to the open core depending on demand and maintainability.
+**Decided commercial (not speculative):** scheduled campaign banners/CTAs and click analytics stay on the paid commercial side (2026-12-25). See Commercial Features above.
+
+These speculative items could be implemented as commercial features, community plugins, or added to the open core depending on demand and maintainability.
 
 ## What Stays Open
 
@@ -199,7 +203,10 @@ These features might seem "premium" but are essential for self-hosting and remai
 - ✅ **Admin SSO (OIDC):** Required for secure IT access in self-hosted deployments
 - ✅ **Directory sync (M365/Google):** Core requirement for any organization using SignOps
 - ✅ **Gmail signature push:** Automates the primary use case
-- ✅ **Server-side enforcement:** Phase 3 features for legal compliance
+- ✅ **Outlook add-in + compact / internal-external rules:** Client-side delivery for Microsoft 365
+- ✅ **Visual Signature Designer + Deliverability Check:** IT-only visual editing; employees never design
+- ✅ **Multi-brand kits (single tenant):** Subsidiaries/domains inside one organization
+- ✅ **Server-side enforcement:** Phase 3 features for legal compliance (Exchange scripts + Google runbook)
 - ✅ **Basic roles (admin/viewer):** Access control is a security requirement, not a premium feature
 - ✅ **Scheduled sync:** Automation is essential for production use
 - ✅ **Basic audit log:** Compliance and security best practice
