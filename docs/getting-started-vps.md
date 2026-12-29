@@ -56,7 +56,7 @@ Run the one documented installer command, then finish the wizard.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
-sudo bash install-vm.sh
+sudo bash install-vm.sh --release v0.5.0 --source-url https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
 ```
 
 ## Advanced setup
