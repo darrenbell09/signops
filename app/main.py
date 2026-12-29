@@ -39,6 +39,7 @@ from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pa
 from app.upload_limit import MAX_CSV_UPLOAD_BYTES, MAX_UPLOAD_BYTES, TOO_LARGE, TOO_LARGE_CSV, UploadLimitMiddleware
 from app import sso  # slice 2e: IT sign-in (OIDC), off unless SSO_PROVIDERS is set
 from app import outlook_addin  # slice 2d: Outlook add-in, off unless OUTLOOK_ADDIN_ENABLED
+from app import setup_wizard
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("signops.main")
@@ -46,9 +47,14 @@ STATIC = ROOT / "static"
 
 def on_startup() -> None:
     init_db()
+    from app.config import get_settings as cached_settings
+
+    cached_settings.cache_clear()
+    setup_wizard.apply_setup_overlay(cached_settings())
     install_key.startup_check()  # raises on a relative SIGNOPS_INSTALL_KEY_FILE
     sso.startup_check()
     outlook_addin.startup_check()
+    setup_wizard.reset_runtime_state()
     db = next(get_db())
     try:
         # S-a: pre-2c code (after a downgrade) can leave template_id NULL. Pin those rows to the
@@ -106,6 +112,7 @@ app.add_middleware(SecurityHeadersMiddleware)  # outermost: every response, incl
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(sso.router)  # /auth/* sign-in flow and /api/admins (console users)
 app.include_router(outlook_addin.router)  # slice 2d; every route 404s unless the add-in is on
+app.include_router(setup_wizard.router)
 
 
 @app.exception_handler(Exception)
@@ -127,6 +134,10 @@ def _org(db: Session) -> models.Organization:
 def index() -> FileResponse:
     # SupportUrl in the Outlook add-in manifest. Integrated apps probes it with HEAD and GET;
     # FileResponse answers HEAD with these same headers and an empty body.
+    if setup_wizard.wizard_active():
+        from fastapi.responses import RedirectResponse
+
+        return RedirectResponse("/setup", status_code=303)
     return FileResponse(STATIC / "index.html")
 
 
@@ -147,6 +158,7 @@ def health() -> dict:
         "admin_token_accepted": sso.token_accepted(),
         # Slice 2d: "off", "on" or "misconfigured". Never IDs.
         "outlook_addin": outlook_addin.status(),
+        "setup_required": setup_wizard.wizard_blocks_console(),
     }
 
 

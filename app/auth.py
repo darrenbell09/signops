@@ -27,8 +27,8 @@ MIN_TOKEN_LENGTH = 24
 # Exact paths and prefixes that never need the admin token.
 # /docs, /redoc and /openapi.json are not public: when ENABLE_API_DOCS=true they still need a
 # valid admin (see app/main.py); otherwise the gate fails closed like every other API route.
-PUBLIC_PATHS = {"/", "/directory", "/api/health", "/favicon.ico"}
-PUBLIC_PREFIXES = ("/static/", "/assets/")  # /assets/* are email images recipients must load
+PUBLIC_PATHS = {"/", "/directory", "/setup", "/login", "/api/health", "/api/local-login", "/favicon.ico"}
+PUBLIC_PREFIXES = ("/static/", "/assets/", "/api/setup/")  # /assets/* are email images recipients must load
 # Slice 2d: the Outlook add-in runtime files and its signature API (which checks its own Entra
 # access token). The add-in manifest is deliberately not public: it stays behind this gate.
 PUBLIC_PATHS |= outlook_addin.PUBLIC_PATHS
@@ -38,12 +38,21 @@ SSO_PREFIX = "/auth/"
 
 def _raw_token() -> str:
     token = get_settings().signops_admin_token
-    return token.get_secret_value() if token is not None else ""
+    if token is not None and token.get_secret_value():
+        return token.get_secret_value()
+    from app.setup_wizard import load_persisted_admin_token
+
+    return load_persisted_admin_token()
 
 
 def configured_admin_token() -> str:
     value = _raw_token()
-    return value if len(value) >= MIN_TOKEN_LENGTH else ""
+    if len(value) >= MIN_TOKEN_LENGTH:
+        return value
+    from app.setup_wizard import load_persisted_admin_token
+
+    persisted = load_persisted_admin_token()
+    return persisted if len(persisted) >= MIN_TOKEN_LENGTH else ""
 
 
 def protected_mode(request: Request | None = None) -> bool:
@@ -143,6 +152,17 @@ async def admin_gate(request: Request, authorization: str | None = Header(defaul
     path = request.url.path
     if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES) or path.startswith(SSO_PREFIX):
         return
+    from app import setup_wizard
+
+    if setup_wizard.wizard_blocks_console():
+        raise HTTPException(503, "Finish setup first.")
+    if not authorization:
+        local = await run_in_threadpool(setup_wizard.authenticate_local_session, request)
+        if local is not None:
+            request.state.console_auth = local
+            if local.actor:
+                sso.current_actor.set(local.actor)
+            return
     auth = await run_in_threadpool(_authenticate, request, authorization)
     request.state.console_auth = auth
     if auth.actor:

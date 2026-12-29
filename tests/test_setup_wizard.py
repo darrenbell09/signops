@@ -1,0 +1,121 @@
+"""First-run wizard invariants from the easy-setup security review."""
+
+import os
+from pathlib import Path
+
+SETUP = "setup-token-for-tests-0123456789abcdef"
+
+
+def _enable(monkeypatch, token=SETUP):
+    monkeypatch.setenv("SIGNOPS_SETUP_TOKEN", token)
+    from app.config import get_settings
+    from app.setup_wizard import reset_runtime_state
+
+    get_settings.cache_clear()
+    reset_runtime_state()
+
+
+def _unlock(client, token=SETUP):
+    return client.post("/api/setup/unlock", json={"token": token})
+
+
+def _finish_easy(client):
+    assert _unlock(client).status_code == 200
+    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
+    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    return client.post("/api/setup/finish", json={})
+
+
+def test_without_setup_token_existing_fail_closed_holds(client):
+    assert client.get("/api/employees").status_code == 503
+    assert client.get("/setup").status_code == 404
+
+
+def test_fresh_wizard_blocks_console_and_asks_for_token(client, monkeypatch):
+    _enable(monkeypatch)
+    health = client.get("/api/health").json()
+    assert health["setup_required"] is True
+    assert SETUP not in str(health)
+    assert client.get("/setup").status_code == 200
+    assert client.get("/api/employees").status_code == 503
+    assert client.get("/api/setup/status").json()["setup_required"] is True
+
+
+def test_wrong_short_and_query_tokens_are_rejected(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _unlock(client, "wrong-token-value-0123456789").status_code == 401
+    assert client.post("/api/setup/unlock?token=" + SETUP, json={"token": SETUP}).status_code == 400
+    monkeypatch.setenv("SIGNOPS_SETUP_TOKEN", "too-short")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    assert client.get("/api/employees").status_code == 503
+    assert client.post("/api/setup/unlock", json={"token": "too-short"}).status_code == 503
+
+
+def test_rate_limit_trips(client, monkeypatch):
+    _enable(monkeypatch)
+    for _ in range(10):
+        assert _unlock(client, "wrong-token-value-0123456789").status_code == 401
+    assert _unlock(client, "wrong-token-value-0123456789").status_code == 429
+
+
+def test_wizard_steps_lockdown_and_secret_hygiene(client, monkeypatch, tmp_path):
+    _enable(monkeypatch)
+    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 401
+    done = _finish_easy(client)
+    assert done.status_code == 200
+    body = done.json()
+    token = body["admin_token"]
+    assert len(token) >= 24
+    assert body["prompt_sso"] is True
+    assert client.get("/setup").status_code == 404
+    assert client.get("/api/setup/status").status_code == 404
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 404
+    health = client.get("/api/health").json()
+    assert health["setup_required"] is False
+    assert token not in str(health)
+    assert SETUP not in str(health)
+    assert client.get("/api/employees").status_code == 401
+    assert client.get("/api/employees", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    secret = Path(os.environ["DATABASE_URL"].removeprefix("sqlite:///")).parent / "signops-secrets" / "admin.token"
+    assert secret.is_file()
+    assert oct(secret.stat().st_mode & 0o777) == "0o600"
+
+
+def test_incomplete_wizard_cannot_import_or_export(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _unlock(client).status_code == 200
+    csv = b"email,first_name,last_name\na@x.com,A,One\n"
+    assert client.post("/api/employees/import", files={"file": ("e.csv", csv, "text/csv")}).status_code == 503
+    assert client.get("/api/export/all").status_code == 503
+
+
+def test_local_admin_can_sign_in_after_finish(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    bad = client.post("/api/local-login", json={"email": "it@example.org", "password": "wrong-password"})
+    assert bad.status_code == 401
+    ok = client.post("/api/local-login", json={"email": "it@example.org", "password": "correct-horse-battery"})
+    assert ok.status_code == 200
+    csrf = ok.json()["csrf_token"]
+    assert client.get("/api/org").status_code == 200
+    assert client.patch("/api/org", json={"name": "Example"}, headers={"X-CSRF-Token": csrf}).status_code == 200
+
+
+def test_advanced_cannot_skip_token_or_disable_backups(client, monkeypatch):
+    _enable(monkeypatch)
+    assert client.post("/api/setup/mode", json={"mode": "advanced"}).status_code == 401
+    assert _unlock(client).status_code == 200
+    assert client.post("/api/setup/mode", json={"mode": "advanced"}).status_code == 200
+    refused = client.post("/api/setup/advanced", json={"backup_retention_days": 0})
+    assert refused.status_code == 422
+    assert client.post("/api/setup/advanced", json={"allowed_hosts": "*"}).status_code == 400
+
+
+def test_short_password_rejected(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _unlock(client).status_code == 200
+    res = client.post("/api/setup/admin", json={"email": "it@example.org", "password": "short"})
+    assert res.status_code == 400
+    assert "12" in res.json()["detail"]["message"]
