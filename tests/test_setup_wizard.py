@@ -141,3 +141,27 @@ def test_short_password_rejected(client, monkeypatch):
     res = client.post("/api/setup/admin", json={"email": "it@example.org", "password": "short"})
     assert res.status_code == 400
     assert "12" in res.json()["detail"]["message"]
+
+
+def test_saved_url_applies_only_when_env_is_unset(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    from app.config import get_settings
+    from app.setup_wizard import apply_setup_overlay
+
+    monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    get_settings.cache_clear()
+    settings = get_settings()
+    apply_setup_overlay(settings)
+    assert settings.public_base_url == "http://testserver"
+    assert client.get("/api/health", headers={"Host": "testserver"}).status_code == 200
+
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://signatures.example.org")
+    monkeypatch.setenv("ALLOWED_HOSTS", "signatures.example.org")
+    get_settings.cache_clear()
+    settings = get_settings()
+    apply_setup_overlay(settings)
+    assert settings.public_base_url == "https://signatures.example.org"
+    assert settings.allowed_hosts == "signatures.example.org"
+    assert client.get("/api/health", headers={"Host": "signatures.example.org"}).status_code == 200
+    assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 400

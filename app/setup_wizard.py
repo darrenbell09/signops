@@ -15,13 +15,14 @@ import logging
 import os
 import secrets
 import stat
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.orm import Session
 
 from app.config import DATA_DIR
@@ -119,8 +120,6 @@ def setup_status(db: Session) -> str:
 def setup_complete(db: Session | None = None) -> bool:
     if db is not None:
         return setup_status(db) == STATUS_COMPLETE
-    import sys
-
     dbmod = sys.modules.get("app.db")
     if dbmod is None or not hasattr(dbmod, "SessionLocal"):
         return False
@@ -206,16 +205,37 @@ def load_persisted_admin_token() -> str:
     return value if len(value) >= MIN_SETUP_TOKEN_LENGTH else ""
 
 
-def apply_setup_overlay(settings) -> None:
-    """Apply wizard-persisted URL and admin token after setup completes."""
-    import sys
+def _setting_explicit(name: str) -> bool:
+    """True when the operator set this value in the environment or .env."""
+    upper = name.upper()
+    if any(key.upper() == upper for key in os.environ):
+        return True
+    path = Path(".env")
+    if not path.is_file():
+        return False
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        if key.upper() == upper:
+            return True
+    return False
 
+
+def apply_setup_overlay(settings) -> None:
+    """Apply wizard-persisted URL and admin token after setup completes.
+
+    Environment variables and .env stay the Advanced override.
+    """
     dbmod = sys.modules.get("app.db")
     if dbmod is None or not hasattr(dbmod, "SessionLocal"):
         token = load_persisted_admin_token()
         if token and settings.signops_admin_token is None:
-            from pydantic import SecretStr
-
             settings.signops_admin_token = SecretStr(token)
         return
     session = dbmod.SessionLocal()
@@ -224,9 +244,9 @@ def apply_setup_overlay(settings) -> None:
             return
         url = _meta(session, META_PUBLIC_URL)
         hosts = _meta(session, META_ALLOWED_HOSTS)
-        if url:
+        if url and not _setting_explicit("PUBLIC_BASE_URL"):
             settings.public_base_url = url
-        if hosts:
+        if hosts and not _setting_explicit("ALLOWED_HOSTS"):
             settings.allowed_hosts = hosts
     except Exception:
         return
@@ -234,8 +254,6 @@ def apply_setup_overlay(settings) -> None:
         session.close()
     token = load_persisted_admin_token()
     if token and settings.signops_admin_token is None:
-        from pydantic import SecretStr
-
         settings.signops_admin_token = SecretStr(token)
 
 
