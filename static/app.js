@@ -9,6 +9,7 @@ import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
 import { coverage } from "./overview.js";
 import { blankDocument, clearSignatures, initSignatures, showSignatures } from "./signatures.js";
 import { clearAccess, initAccess, showAccess } from "./access.js";
+import { closeInspector, inspectEmployee } from "./inspector.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
@@ -210,6 +211,7 @@ function setSessionUnlocked(unlocked) {
     clearGuide();
     clearSignatures();
     clearAccess();
+    closeInspector();
   } else if (state.org && SCREENS[activeRoute()]) activateTab(activeRoute());
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
@@ -874,6 +876,45 @@ function updatePreviewActions() {
   $("#refreshPreview").disabled = !(isSample || hasEmployee);
 }
 
+function brandKitSelect(emp) {
+  const kitSelect = el("select", "", "brand-kit-select");
+  kitSelect.setAttribute("aria-label", `Brand kit for ${emp.email}`);
+  kitSelect.append(option("", "Organization default", !emp.brand_kit_id));
+  for (const kit of state.brandKits) {
+    kitSelect.append(option(kit.id, brandKitLabel(kit), emp.brand_kit_id === kit.id));
+  }
+  kitSelect.addEventListener("change", async () => {
+    const raw = kitSelect.value;
+    const brand_kit_id = raw ? Number(raw) : null;
+    try {
+      const updated = await api(`/api/employees/${emp.id}/brand-kit`, jsonBody("PUT", { brand_kit_id }));
+      const idx = state.employees.findIndex((e) => e.id === emp.id);
+      if (idx >= 0) state.employees[idx] = updated;
+      clearPreviewCache();
+      setStatus(`Brand kit updated for ${emp.email}.`, "ok");
+    } catch (err) {
+      kitSelect.value = emp.brand_kit_id ? String(emp.brand_kit_id) : "";
+      setStatus(err.message, "err");
+    }
+  });
+  return kitSelect;
+}
+
+function previewEmployee(emp) {
+  $("#previewEmployee").value = String(emp.id);
+  updatePreviewActions();
+  activateTab("preview");
+  refreshPreview();
+}
+
+function inspect(emp, opener) {
+  const actions = [["Preview & export", () => previewEmployee(emp)]];
+  if (state.rulesEnabled && rulesAvailable()) actions.push(["Why this signature?", () => openExplain(emp.id, opener)]);
+  if (state.outlookAddin === "on") actions.push(["Delegates", () => openSharedMailbox(emp, opener)]);
+  inspectEmployee(emp, { name: fullName(emp), template: templateLabel(emp), assignedBy: assignedByLabel(emp),
+    brandKit: brandKitSelect(emp), actions });
+}
+
 function renderEmployees() {
   const { active, covered } = coverage(state.employees, state.templates);
   $("#coverageMeta").textContent = `${num(covered)} / ${num(active)} licensed users covered`;
@@ -901,38 +942,16 @@ function renderEmployees() {
   for (const emp of rows.slice(start, start + PEOPLE_PAGE)) {
     const tr = el("tr", "", emp.active === false ? "dimmed" : "");
     const nameCell = el("td");
-    nameCell.append(document.createTextNode(fullName(emp)));
+    nameCell.append(el("strong", fullName(emp)));
     if (emp.is_shared_mailbox) {
       nameCell.append(" ");
       nameCell.append(el("span", "Shared mailbox", "badge"));
     }
     tr.append(nameCell, el("td", emp.email), el("td", emp.job_title || ""), el("td", emp.department || ""));
     tr.append(el("td", templateLabel(emp)));
-    const kitCell = el("td", "", "brand-kit-cell");
-    const kitSelect = el("select", "", "brand-kit-select");
-    kitSelect.setAttribute("aria-label", `Brand kit for ${emp.email}`);
-    kitSelect.append(option("", "Organization default", !emp.brand_kit_id));
-    for (const kit of state.brandKits) {
-      kitSelect.append(option(kit.id, brandKitLabel(kit), emp.brand_kit_id === kit.id));
-    }
-    kitSelect.addEventListener("change", async () => {
-      const raw = kitSelect.value;
-      const brand_kit_id = raw ? Number(raw) : null;
-      try {
-        const updated = await api(`/api/employees/${emp.id}/brand-kit`, jsonBody("PUT", { brand_kit_id }));
-        const idx = state.employees.findIndex((e) => e.id === emp.id);
-        if (idx >= 0) state.employees[idx] = updated;
-        clearPreviewCache();
-        setStatus(`Brand kit updated for ${emp.email}.`, "ok");
-      } catch (err) {
-        kitSelect.value = emp.brand_kit_id ? String(emp.brand_kit_id) : "";
-        setStatus(err.message, "err");
-      }
-    });
-    kitCell.append(kitSelect);
-    tr.append(kitCell);
     tr.append(el("td", `${assignedByLabel(emp)}${emp.active === false ? " · Inactive" : ""}`));
     const actions = el("td", "", "actions");
+    actions.append(button("Inspect", "btn small", (e) => inspect(emp, e.currentTarget), { "aria-label": `Inspect ${emp.email}` }));
     if (state.rulesEnabled && rulesAvailable()) {
       actions.append(button("Why?", "btn ghost small", (e) => openExplain(emp.id, e.currentTarget), {
         "aria-label": `Why this template for ${emp.email}?`,
@@ -943,12 +962,7 @@ function renderEmployees() {
         "aria-label": `Manage delegates for ${emp.email}`,
       }));
     }
-    actions.append(button("Preview", "btn ghost small", () => {
-      $("#previewEmployee").value = String(emp.id);
-      updatePreviewActions();
-      activateTab("preview");
-      refreshPreview();
-    }, { "aria-label": `Preview signature for ${emp.email}` }));
+    actions.append(button("Preview", "btn ghost small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
     tr.append(actions);
     tbody.append(tr);
   }
@@ -1527,11 +1541,16 @@ $("#assignForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
   const tpl = state.templates.find((t) => t.id === Number(form.template_id.value));
+  const body = { department: form.department.value, template_id: Number(form.template_id.value) };
+  const n = state.employees.filter((x) => x.department === body.department && x.active !== false).length;
+  const confirmed = await confirmAction({
+    title: `Pin ${tpl ? tpl.name : "this template"} for ${body.department}?`,
+    message: `${plural(n, "licensed user")} will get an override. Assignment rules stop applying to them until the override is cleared.`,
+    action: "Pin template",
+  });
+  if (!confirmed) return;
   try {
-    const result = await jsonPost("/api/employees/assign-department", {
-      department: form.department.value,
-      template_id: Number(form.template_id.value),
-    });
+    const result = await jsonPost("/api/employees/assign-department", body);
     state.employees = await api("/api/employees");
     renderEmployees();
     renderRollout();

@@ -31,3 +31,9 @@ export function row(title, detail, end) {
   r.append(text, end);
   return r;
 }
+
+export function facts(pairs) {
+  const list = el("dl", "", "facts");
+  for (const [k, v] of pairs) list.append(el("dt", k), el("dd", v));
+  return list;
+}

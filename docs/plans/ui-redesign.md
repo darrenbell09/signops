@@ -214,7 +214,7 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | R4 Guided setup | In review |
 | R5 Signatures list | In review |
 | R6 Settings | In review |
-| R7 Employees, rules, deploy, directory | Planned |
+| R7 Employees, rules, deploy, directory | In review |
 | R8 Designer restyle | Planned |
 | R9 Post-build review | Planned |
 | R10 Designer package swap | Waiting for `signops-designer` PR #1 |
@@ -228,3 +228,4 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 - **R4:** `static/guide.js` and `static/setup-steps.js`. Steps call the same org, asset and CSV actions as the rest of the console. `main.shell` rules in `styles.css` restyle the `/setup` page from #27 without editing it.
 - **R5:** `static/signatures.js` is the Signatures landing screen. Previews reuse `fillPreview()` (sandboxed). Duplicate posts a non-default copy to `/api/templates`. Start blank opens the designer on an empty visual document.
 - **R6:** Brand kits and Internal domains are their own sub-tabs; each form patches only its own fields. `static/access.js` shows read-only sign-in and hosting status from `/auth/config`, `/api/providers` and state already loaded. Host details from #31 and #32 can be added to `accessSections()`.
+- **R7:** `static/inspector.js` adds an employee drawer with the sandboxed stored signature; the brand kit picker moved into it. The rules draft banner is a floating toolbar and its flow is unchanged. Deploy lists channels first and confirms department pins. `static/directory-nav.js` adds section tabs to `/directory` without touching its auth code.

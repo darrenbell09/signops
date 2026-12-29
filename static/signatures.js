@@ -2,7 +2,7 @@
 import { $, $$, button, el, plural, setStatus } from "./common.js";
 import { allRules } from "./overview.js";
 import { moveIndicator } from "./shell.js";
-import { pageHead } from "./ui.js";
+import { facts, pageHead } from "./ui.js";
 
 const MODES = { classic: "Classic", visual: "Visual", raw_html: "Raw HTML" };
 const FILTERS = [["all", "All"], ["used", "In use"], ["unused", "Unused"]];
@@ -136,17 +136,16 @@ function card({ tpl, users, rules, kit, used }) {
   const top = el("div", "", "sig-top");
   top.append(title, actions);
 
-  const facts = el("dl", "", "facts");
   const targeted = rules.map((r) => r.label || r.group_external_id).join(", ");
-  for (const [k, v] of [
+  const info = facts([
     ["Assigned to", plural(users, "licensed user")],
     ["Rules", targeted || (tpl.is_default ? "Everyone no rule matches" : "None")],
     ["Brand kit", kit],
     ["Editor", `${modeLabel(tpl)}${tpl.compact_reply_enabled ? " · compact replies" : ""}`],
-  ]) facts.append(el("dt", k), el("dd", v));
+  ]);
 
   const body = el("div", "", "sig-body");
-  body.append(top, facts);
+  body.append(top, info);
   art.append(preview, body);
   return art;
 }

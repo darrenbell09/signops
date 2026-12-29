@@ -2,6 +2,8 @@
 // innerHTML) because names and group titles come from an external system.
 import { sandboxFrame } from "./common.js";
 import { confirmAction } from "./confirm.js";
+import { emptyRow, initSections } from "./directory-nav.js";
+import { moveIndicator } from "./shell.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -95,6 +97,7 @@ function renderRuns(runs) {
     ]) tr.append(el("td", v ?? ""));
     body.append(tr);
   }
+  if (!runs.length) emptyRow(body, "No sync runs yet.");
 }
 
 function renderGroups(groups) {
@@ -105,6 +108,7 @@ function renderGroups(groups) {
     for (const v of [g.source, g.kind, g.name, g.email, g.member_count]) tr.append(el("td", v ?? ""));
     body.append(tr);
   }
+  if (!groups.length) emptyRow(body, "No groups or OUs synced yet.");
 }
 
 async function refresh() {
@@ -118,6 +122,7 @@ async function refresh() {
   renderGroups(groups);
   await refreshGmail(groups);
   await refreshServerRule();
+  initSections();
 }
 
 // ---- Gmail signature push (slice 2b) ----------------------------------------
@@ -171,6 +176,7 @@ async function refreshGmail(groups) {
     ]) tr.append(el("td", v ?? ""));
     body.append(tr);
   }
+  if (!runs.length) emptyRow(body, "No pushes yet.");
 }
 
 const WARNING_TEXT = {
@@ -319,8 +325,9 @@ function showServerRulePlatform(platform) {
   const m365 = platform === "m365";
   $("#serverRuleM365").hidden = !m365;
   $("#serverRuleGoogle").hidden = m365;
-  $("#serverRuleTabM365").classList.toggle("primary", m365);
-  $("#serverRuleTabGoogle").classList.toggle("primary", !m365);
+  $("#serverRuleTabM365").classList.toggle("active", m365);
+  $("#serverRuleTabGoogle").classList.toggle("active", !m365);
+  moveIndicator($(".server-rule-platform-tabs"));
   $("#serverRuleTabM365").setAttribute("aria-selected", m365 ? "true" : "false");
   $("#serverRuleTabGoogle").setAttribute("aria-selected", m365 ? "false" : "true");
 }

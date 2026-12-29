@@ -148,3 +148,33 @@ dialog.palette {
 #panel-access .row { padding-block: var(--space-3); }
 #legalForm textarea { font-family: var(--mono); font-size: var(--text-sm); }
 #legalHistory { margin-top: 48px; max-width: 760px; }
+
+/* Employees, rules, deploy */
+#employeeTable td { vertical-align: middle; }
+#employeeTable td.actions .btn.ghost { box-shadow: none; color: var(--muted); }
+#employeeTable td.actions .btn.ghost:hover { color: var(--ink); }
+dialog.drawer .facts { margin: var(--space-5) 0; }
+.inspect-preview iframe { height: 320px; }
+h2.first { margin-top: 0; }
+#rulesOverview { display: flex; flex-direction: column; min-height: calc(100vh - 180px); }
+#rulesOverview > div:has(> .draft-bar) { display: contents; }
+.status.draft-bar {
+  order: 1; position: sticky; bottom: var(--space-5); z-index: 5; align-self: center; max-width: 100%;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: auto 0 0;
+  padding: 10px 12px 10px 20px; border-radius: 12px; font-weight: 500; background: var(--frost); box-shadow: var(--elev-3);
+  backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4); animation: enter var(--spring);
+}
+.draft-bar p { flex-basis: 100%; margin: 0; }
+.rollout-connectors { gap: 0; border-top: 1px solid var(--line); }
+.rollout-connectors .card { padding: var(--space-5) 0; border-radius: 0; border-bottom: 1px solid var(--line); background: transparent; box-shadow: none; }
+
+/* Directory page */
+a.subtab { display: inline-flex; align-items: center; text-decoration: none; }
+.token-note { max-width: 440px; margin: var(--space-3) auto 0; text-align: center; font-size: var(--text-xs); }
+#tokenForm[hidden] + .token-note, body.is-ready #tokenForm, body.is-ready .token-note { display: none; }
+body:has([data-sections]):not(.is-ready) .panel { display: none; }
+#providers .card label { margin: var(--space-3) 0; max-width: 280px; }
+#gmailPush .card-list, #serverRule .card-list, #serverRule .code-block { margin-bottom: 20px; }
+#serverRule .sandbox-frame { height: 160px; box-shadow: var(--elev-1); }
+#serverRuleForm .check, #serverRuleGoogleForm .check { flex-basis: 100%; min-height: 0; }
+#rulesOverview > section:last-of-type { margin-bottom: var(--space-6); }

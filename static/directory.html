@@ -7,6 +7,7 @@
   <title>SignOps — Directory sync and Gmail push</title>
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/console.css" />
 </head>
 <body>
   <div class="shell">
@@ -21,25 +22,53 @@
       <div class="top-meta"><a class="btn ghost" href="/">Back to console</a></div>
     </header>
 
+    <nav class="sidebar" aria-label="Console">
+      <div class="nav-group">
+        <p class="nav-label">Monitor</p>
+        <a class="tab" href="/#dashboard"><span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>Dashboard</a>
+        <a class="tab" href="/#setup"><span class="nav-icon" data-icon="setup" aria-hidden="true"></span>Setup</a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-label">Design &amp; Target</p>
+        <a class="tab" href="/#signatures"><span class="nav-icon" data-icon="signatures" aria-hidden="true"></span>Signatures</a>
+        <a class="tab" href="/#rules"><span class="nav-icon" data-icon="rules" aria-hidden="true"></span>Assignment rules</a>
+        <a class="tab active" href="/#people"><span class="nav-icon" data-icon="employees" aria-hidden="true"></span>Employees</a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-label">Deliver &amp; Govern</p>
+        <a class="tab" href="/#rollout"><span class="nav-icon" data-icon="deploy" aria-hidden="true"></span>Deploy &amp; rollout</a>
+        <a class="tab" href="/#org"><span class="nav-icon" data-icon="settings" aria-hidden="true"></span>Settings &amp; brand</a>
+      </div>
+      <div class="nav-group end">
+        <a class="tab" href="/#audit"><span class="nav-icon" data-icon="audit" aria-hidden="true"></span>Audit log</a>
+      </div>
+    </nav>
+
     <main>
       <p class="status" id="status" hidden></p>
 
-      <section class="panel active">
+      <div id="signinBox" class="inline-form" hidden>
+        <span class="meta">Sign in with your IT account (you'll return to the main console; then open Directory sync again).</span>
+        <span id="signinButtons"></span>
+      </div>
+
+      <form id="tokenForm" class="inline-form auth-form" autocomplete="off">
+        <label>Admin token
+          <input type="password" name="token" required autocomplete="off" spellcheck="false" />
+        </label>
+        <button type="submit" class="btn primary">Unlock</button>
+      </form>
+      <p class="meta token-note">The token is held in this tab's memory only and is cleared when you close or reload it.</p>
+
+      <nav class="subnav" aria-label="Directory sections" data-sections hidden>
+        <a class="subtab" href="#sync">Directory sync</a>
+        <a class="subtab" href="#gmailPush">Gmail push</a>
+        <a class="subtab" href="#serverRule">Server-side notice</a>
+      </nav>
+
+      <section class="panel active" id="sync">
         <h1>Directory sync</h1>
         <p class="lede">Read-only pull of licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant. SignOps never writes to the directory. Credentials stay in server environment variables and are never shown here.</p>
-
-        <div id="signinBox" class="inline-form" hidden>
-          <span class="meta">Sign in with your IT account (you'll return to the main console; then open Directory sync again).</span>
-          <span id="signinButtons"></span>
-        </div>
-
-        <form id="tokenForm" class="inline-form" autocomplete="off">
-          <label>Admin token
-            <input type="password" name="token" required autocomplete="off" spellcheck="false" />
-          </label>
-          <button type="submit" class="btn primary">Unlock</button>
-        </form>
-        <p class="meta">The token is held in this tab's memory only and is cleared when you close or reload it.</p>
 
         <div id="providers" class="card-list"></div>
 
@@ -66,7 +95,7 @@
         </div>
       </section>
 
-      <section class="panel active" id="gmailPush">
+      <section class="panel" id="gmailPush">
         <h1>Gmail signature push</h1>
         <p class="lede">Sets each targeted user's signature on their primary Gmail address. Only active licensed users synced from Google Workspace are eligible. Always preview first: nothing is written until you confirm the exact number of updates.</p>
         <div id="gmailStatus" class="card-list"></div>
@@ -131,13 +160,13 @@
         </div>
       </section>
 
-      <section class="panel active" id="serverRule" hidden>
+      <section class="panel" id="serverRule" hidden>
         <h1>Server-side legal notice</h1>
         <p class="lede">Enforce the active legal notice at the mail server for phones, CRMs, and other clients that skip the signature. SignOps generates scripts or a Google Admin runbook; IT reviews and applies them. No new Microsoft or Google permissions are granted to SignOps. Messages that already carry the notice are skipped by a shared per-org marker.</p>
 
-        <div class="inline-form server-rule-platform-tabs" role="tablist" aria-label="Mail stack">
-          <button type="button" class="btn primary" id="serverRuleTabM365" role="tab" aria-selected="true" data-platform="m365">Microsoft 365</button>
-          <button type="button" class="btn" id="serverRuleTabGoogle" role="tab" aria-selected="false" data-platform="google">Google Workspace</button>
+        <div class="subnav server-rule-platform-tabs" role="tablist" aria-label="Mail stack">
+          <button type="button" class="subtab active" id="serverRuleTabM365" role="tab" aria-selected="true" data-platform="m365">Microsoft 365</button>
+          <button type="button" class="subtab" id="serverRuleTabGoogle" role="tab" aria-selected="false" data-platform="google">Google Workspace</button>
         </div>
 
         <div id="serverRuleM365" data-platform-panel="m365">
@@ -163,7 +192,7 @@
             <label>Expiry in UTC, not your local time (optional)
               <input type="datetime-local" name="expiry" />
             </label>
-            <label><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
+            <label class="check"><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
             <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
               carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
             <button type="submit" class="btn primary">Generate scripts</button>
