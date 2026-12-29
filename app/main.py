@@ -32,6 +32,7 @@ from app.auth import admin_gate, admin_required, configured_admin_token, require
 from app.config import ASSETS_DIR, get_settings
 import app.db as dbmod
 from app.db import get_db, init_db
+from app.deliverability import check_deliverability, html_img_srcs
 from app.hosts import HostAllowlistMiddleware
 from app.images import ALLOWED, ALLOWED_TYPES_TEXT, HEADER_BYTES, detect_image_type, safe_filename
 from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs, want_hsts
@@ -1513,6 +1514,83 @@ def _preview_person(
     return models.Employee(organization_id=org.id, **SAMPLE_PERSON)
 
 
+def _match_local_asset(src: str, assets: list[models.Asset], public_base_url: str) -> models.Asset | None:
+    """Return the same-org local asset whose stored URL matches ``src``, or None.
+
+    Matching is exact against the asset's public URL, its ``/assets/{provider_ref}``
+    path, or that path joined to ``PUBLIC_BASE_URL``. Other hosts are ignored.
+    """
+    value = (src or "").strip()
+    if not value:
+        return None
+    base = (public_base_url or "").rstrip("/")
+    for asset in assets:
+        ref = (asset.provider_ref or "").strip()
+        if not ref or ".." in ref or ref.startswith("/") or "\\" in ref:
+            continue
+        path = "/assets/" + ref
+        url = (asset.public_url or "").strip()
+        if value == url or value == path or (base and value == base + path):
+            return asset
+    return None
+
+
+def _read_local_asset_bytes(asset: models.Asset) -> bytes | None:
+    """Read a stored local asset with the same path checks as ``/assets/*``. Cap at 2 MB."""
+    opened = _open_servable(asset)
+    if opened is None:
+        return None
+    fh, _mime, size = opened
+    try:
+        if size > MAX_UPLOAD_BYTES:
+            return None
+        data = fh.read(MAX_UPLOAD_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        fh.close()
+    if not data or len(data) > MAX_UPLOAD_BYTES:
+        return None
+    return data
+
+
+def _local_images_for_deliverability(
+    db: Session,
+    org: models.Organization,
+    html: str,
+) -> dict[str, bytes]:
+    """Bytes of same-org uploaded images referenced in ``html``. Never fetches a URL."""
+    try:
+        srcs = html_img_srcs(html)
+    except Exception:
+        return {}
+    if not srcs:
+        return {}
+    assets = (
+        db.query(models.Asset)
+        .filter(
+            models.Asset.organization_id == org.id,
+            models.Asset.provider == "local",
+        )
+        .all()
+    )
+    if not assets:
+        return {}
+    base = get_settings().public_base_url
+    by_id: dict[int, bytes | None] = {}
+    out: dict[str, bytes] = {}
+    for src in srcs[:20]:
+        asset = _match_local_asset(src, assets, base)
+        if asset is None:
+            continue
+        if asset.id not in by_id:
+            by_id[asset.id] = _read_local_asset_bytes(asset)
+        blob = by_id[asset.id]
+        if blob is not None:
+            out[src] = blob
+    return out
+
+
 def _sample_render(
     db: Session,
     org: models.Organization,
@@ -1524,7 +1602,6 @@ def _sample_render(
     audience: str = "external",
 ) -> schemas.RenderOut:
     """Render a person against a template (saved or unbound draft)."""
-    from app.deliverability import check_deliverability
     from app.schemas import parse_stored_internal_domains
 
     kind = "compact" if (variant or "").strip().lower() == "compact" else "full"
@@ -1552,11 +1629,16 @@ def _sample_render(
     ctx = services.build_render_context(
         db, org, person, include_legal=include_legal, template_override=template,
     )
+    try:
+        local_images = _local_images_for_deliverability(db, org, result["html"])
+    except Exception:
+        local_images = {}
     warnings = check_deliverability(
         result["html"],
         website_url=ctx.website_url or org.website_url,
         internal_domains=parse_stored_internal_domains(getattr(org, "internal_domains", None)),
         compact_reply_enabled=bool(getattr(template, "compact_reply_enabled", False)),
+        local_images=local_images,
     )
     return schemas.RenderOut(
         employee_id=emp_id,
