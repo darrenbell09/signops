@@ -59,11 +59,77 @@ document.getElementById("urlForm").addEventListener("submit", async (event) => {
   try {
     await post("/api/setup/url", { public_base_url: document.getElementById("publicUrl").value });
     document.getElementById("urlForm").hidden = true;
-    document.getElementById("finishBox").hidden = false;
-    document.getElementById("setupLead").textContent = "Finish setup.";
+    document.getElementById("connectBox").hidden = false;
+    document.getElementById("setupLead").textContent = "Connect the directory, or skip and use a CSV.";
   } catch (err) {
     showError(err.message);
   }
+});
+
+document.getElementById("m365PrepareBtn").addEventListener("click", async () => {
+  showError("");
+  try {
+    const data = await post("/api/connect/m365/prepare", {});
+    const box = document.getElementById("m365Script");
+    box.hidden = false;
+    box.textContent = data.script || "";
+    document.getElementById("m365SaveForm").hidden = false;
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("m365SaveForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showError("");
+  try {
+    await post("/api/connect/m365/save", {
+      tenant_id: document.getElementById("m365Tenant").value,
+      client_id: document.getElementById("m365Client").value,
+    });
+    await post("/api/connect/m365/validate", {});
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("googleCommandBtn").addEventListener("click", async () => {
+  showError("");
+  try {
+    const res = await fetch("/api/connect/google/command", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = data.detail;
+      const message = typeof detail === "string" ? detail : (detail && detail.message) || "Setup failed.";
+      throw new Error(message);
+    }
+    const box = document.getElementById("googleCommand");
+    box.hidden = false;
+    box.textContent = (data.command || "") + "\n\n" + (data.warning || "");
+    document.getElementById("googleSaveForm").hidden = false;
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("googleSaveForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showError("");
+  try {
+    await post("/api/connect/google/save", {
+      service_account_email: document.getElementById("googleEmail").value,
+      customer_id: document.getElementById("googleCustomer").value,
+    });
+    await post("/api/connect/google/validate", {});
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("connectDoneBtn").addEventListener("click", () => {
+  document.getElementById("connectBox").hidden = true;
+  document.getElementById("finishBox").hidden = false;
+  document.getElementById("setupLead").textContent = "Finish setup.";
 });
 
 document.getElementById("finishBtn").addEventListener("click", async () => {

@@ -40,6 +40,7 @@ from app.upload_limit import MAX_CSV_UPLOAD_BYTES, MAX_UPLOAD_BYTES, TOO_LARGE, 
 from app import sso  # slice 2e: IT sign-in (OIDC), off unless SSO_PROVIDERS is set
 from app import outlook_addin  # slice 2d: Outlook add-in, off unless OUTLOOK_ADDIN_ENABLED
 from app import setup_wizard
+from app import connect_guide
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("signops.main")
@@ -51,6 +52,7 @@ def on_startup() -> None:
 
     cached_settings.cache_clear()
     setup_wizard.apply_setup_overlay(cached_settings())
+    connect_guide.apply_connect_overlay(cached_settings())
     install_key.startup_check()  # raises on a relative SIGNOPS_INSTALL_KEY_FILE
     sso.startup_check()
     outlook_addin.startup_check()
@@ -113,6 +115,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(sso.router)  # /auth/* sign-in flow and /api/admins (console users)
 app.include_router(outlook_addin.router)  # slice 2d; every route 404s unless the add-in is on
 app.include_router(setup_wizard.router)
+app.include_router(connect_guide.router)
 
 
 @app.exception_handler(Exception)

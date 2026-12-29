@@ -27,6 +27,24 @@
       <label>Public address <input id="publicUrl" type="url" required /></label>
       <button type="submit" class="btn primary">Confirm address</button>
     </form>
+    <section id="connectBox" hidden>
+      <p>Connect Microsoft 365 or Google Workspace, or skip and use a CSV of licensed users.</p>
+      <p><button type="button" class="btn" id="m365PrepareBtn">Prepare Microsoft 365 script</button></p>
+      <pre id="m365Script" hidden></pre>
+      <form id="m365SaveForm" hidden>
+        <label>Tenant ID <input id="m365Tenant" required /></label>
+        <label>Client ID <input id="m365Client" required /></label>
+        <button type="submit" class="btn">Save Microsoft 365 IDs</button>
+      </form>
+      <p><button type="button" class="btn" id="googleCommandBtn">Show Google Cloud Shell command</button></p>
+      <pre id="googleCommand" hidden></pre>
+      <form id="googleSaveForm" hidden>
+        <label>Service account email <input id="googleEmail" required /></label>
+        <label>Customer ID <input id="googleCustomer" required /></label>
+        <button type="submit" class="btn">Save Google connection</button>
+      </form>
+      <p><button type="button" class="btn primary" id="connectDoneBtn">Continue</button></p>
+    </section>
     <section id="finishBox" hidden>
       <p>Directory connect can wait. You can use a CSV of licensed users first.</p>
       <button type="button" class="btn primary" id="finishBtn">Finish setup</button>

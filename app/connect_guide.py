@@ -1,0 +1,309 @@
+"""Guided Microsoft 365 and Google Workspace connect.
+
+Easy path: SignOps generates the Microsoft certificate, the admin runs a browser
+sign-in script, and Google uses the existing keyless Cloud Shell command. No device
+code. No OpenSSL for the admin. No Google key file on the Easy path.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import stat
+from pathlib import Path
+
+import app.db as dbmod
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app import setup_wizard
+from app.config import get_settings
+from app.models import AppMeta
+from app.providers.directory_google import GoogleWorkspaceDirectoryProvider
+from app.providers.directory_m365 import Microsoft365DirectoryProvider
+
+router = APIRouter()
+
+M365_PERMISSIONS = ("User.Read.All", "GroupMember.Read.All")
+GOOGLE_DWD_SCOPE = "https://www.googleapis.com/auth/gmail.settings.basic"
+
+META_M365_TENANT = "connect:m365_tenant_id"
+META_M365_CLIENT = "connect:m365_client_id"
+META_M365_CERT = "connect:m365_cert_path"
+META_GOOGLE_EMAIL = "connect:google_sa_email"
+META_GOOGLE_CUSTOMER = "connect:google_customer_id"
+META_GOOGLE_MODE = "connect:google_auth_mode"
+
+
+class M365SaveBody(BaseModel):
+    tenant_id: str = Field(min_length=8, max_length=80)
+    client_id: str = Field(min_length=8, max_length=80)
+
+
+class GoogleSaveBody(BaseModel):
+    service_account_email: str = Field(min_length=8, max_length=200)
+    customer_id: str = Field(min_length=2, max_length=40)
+    project_id: str = Field(default="", max_length=80)
+    runtime_principal: str = Field(default="", max_length=300)
+
+
+def _plain(code: str, message: str, status: int = 400) -> HTTPException:
+    return HTTPException(status, {"code": code, "message": message})
+
+
+def _meta(db: Session, key: str) -> str:
+    row = db.get(AppMeta, key)
+    return row.value if row is not None else ""
+
+
+def _set_meta(db: Session, key: str, value: str) -> None:
+    row = db.get(AppMeta, key)
+    if row is None:
+        db.add(AppMeta(key=key, value=value))
+    else:
+        row.value = value
+
+
+def cert_paths() -> tuple[Path, Path]:
+    folder = setup_wizard.secrets_dir()
+    return folder / "m365.pem", folder / "m365.cer"
+
+
+def generate_m365_certificate() -> Path:
+    pem_path, cer_path = cert_paths()
+    pem_path.parent.mkdir(parents=True, exist_ok=True)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SignOps Microsoft 365")])
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(minutes=5))
+        .not_valid_after(now + dt.timedelta(days=365))
+        .sign(key, hashes.SHA256())
+    )
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ) + cert.public_bytes(serialization.Encoding.PEM)
+    pem_path.write_bytes(pem)
+    cer_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    os.chmod(pem_path, stat.S_IRUSR | stat.S_IWUSR)
+    os.chmod(cer_path, stat.S_IRUSR | stat.S_IWUSR)
+    return pem_path
+
+
+def public_certificate_pem() -> str:
+    _, cer_path = cert_paths()
+    if not cer_path.is_file():
+        return ""
+    return cer_path.read_text(encoding="utf-8")
+
+
+def m365_script(public_pem: str) -> str:
+    pem = public_pem.strip()
+    return f"""# SignOps Microsoft 365 connect. Run in Azure Cloud Shell or Windows PowerShell.
+# Sign in with a browser window. Do not use a device code.
+$ErrorActionPreference = 'Stop'
+Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All' -NoWelcome
+$certPem = @"
+{pem}
+"@
+$b64 = ($certPem -replace '-----BEGIN CERTIFICATE-----','' -replace '-----END CERTIFICATE-----','' -replace '\\s','')
+$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(,[Convert]::FromBase64String($b64))
+# Upload only the public certificate. The private key stays on the SignOps server.
+$app = New-MgApplication -DisplayName 'SignOps Directory Read' -SignInAudience 'AzureADMyOrg' -KeyCredentials @({{
+  Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $cert.RawData
+}})
+$sp = New-MgServicePrincipal -AppId $app.AppId
+$graph = Get-MgServicePrincipal -Filter "appId eq '00000003-0000-0000-c000-000000000000'"
+foreach ($name in @('User.Read.All','GroupMember.Read.All')) {{
+  $role = $graph.AppRoles | Where-Object {{ $_.Value -eq $name -and $_.AllowedMemberTypes -contains 'Application' }}
+  New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -PrincipalId $sp.Id -ResourceId $graph.Id -AppRoleId $role.Id
+}}
+Write-Host "Tenant ID: $((Get-MgContext).TenantId)"
+Write-Host "Client ID: $($app.AppId)"
+Write-Host "A Global Administrator or Privileged Role Administrator must grant admin consent."
+"""
+
+
+def google_command(project_id: str, runtime_principal: str) -> str:
+    project = project_id or "YOUR-SIGNOPS-PROJECT"
+    runtime = runtime_principal or "serviceAccount:signops-runtime@YOUR-SIGNOPS-PROJECT.iam.gserviceaccount.com"
+    return (
+        "bash google-setup.sh "
+        f"--project {project} "
+        f"--runtime-principal '{runtime}'"
+    )
+
+
+def apply_connect_overlay(settings) -> None:
+    db = dbmod.SessionLocal()
+    try:
+        tenant = _meta(db, META_M365_TENANT)
+        client = _meta(db, META_M365_CLIENT)
+        cert = _meta(db, META_M365_CERT)
+        if tenant:
+            settings.m365_tenant_id = tenant
+        if client:
+            settings.m365_client_id = client
+        if cert:
+            settings.m365_client_cert_path = cert
+        email = _meta(db, META_GOOGLE_EMAIL)
+        customer = _meta(db, META_GOOGLE_CUSTOMER)
+        mode = _meta(db, META_GOOGLE_MODE)
+        if mode:
+            settings.google_auth_mode = mode
+        if email:
+            settings.google_service_account_email = email
+        if customer:
+            settings.google_customer_id = customer
+    except Exception:
+        return
+    finally:
+        db.close()
+
+
+def _reload_settings() -> None:
+    get_settings.cache_clear()
+    settings = get_settings()
+    setup_wizard.apply_setup_overlay(settings)
+    apply_connect_overlay(settings)
+
+
+def _require_admin_or_setup(request: Request) -> None:
+    if setup_wizard.wizard_active():
+        if not setup_wizard._setup_session_ok(request):
+            raise _plain("setup_locked", "Enter the setup code first.", 401)
+        return
+    auth = getattr(request.state, "console_auth", None)
+    if auth is None:
+        raise HTTPException(401, "Admin token required")
+
+
+def _assert_safe_script(script: str) -> None:
+    lowered = script.lower()
+    if "usedevicecode" in lowered or "device authentication" in lowered or "openssl" in lowered:
+        raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+    if "PRIVATE KEY" in script:
+        raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+    for banned in ("Mail.", "Directory.ReadWrite", "User.ReadWrite"):
+        if banned in script:
+            raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+    if "New-MgServicePrincipalAppRoleAssignment" in script:
+        for extra in ("Application.ReadWrite.All", "Directory.ReadWrite.All"):
+            if extra in script.split("foreach")[-1]:
+                raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+
+
+@router.post("/api/connect/m365/prepare")
+def prepare_m365(request: Request):
+    _require_admin_or_setup(request)
+    generate_m365_certificate()
+    public_pem = public_certificate_pem()
+    script = m365_script(public_pem)
+    _assert_safe_script(script)
+    return {
+        "ok": True,
+        "permissions": list(M365_PERMISSIONS),
+        "certificate_public_pem": public_pem,
+        "private_key_stays_on_server": True,
+        "script": script,
+        "consent": "A Global Administrator or Privileged Role Administrator must grant admin consent.",
+    }
+
+
+@router.post("/api/connect/m365/save")
+def save_m365(body: M365SaveBody, request: Request):
+    _require_admin_or_setup(request)
+    pem, _ = cert_paths()
+    if not pem.is_file():
+        raise _plain("cert_missing", "SignOps cannot prove its identity to Microsoft 365. Run the connection script again.")
+    db = dbmod.SessionLocal()
+    try:
+        _set_meta(db, META_M365_TENANT, body.tenant_id.strip())
+        _set_meta(db, META_M365_CLIENT, body.client_id.strip())
+        _set_meta(db, META_M365_CERT, str(pem))
+        db.commit()
+    finally:
+        db.close()
+    _reload_settings()
+    return {"ok": True}
+
+
+@router.post("/api/connect/m365/validate")
+def validate_m365(request: Request):
+    _require_admin_or_setup(request)
+    provider = Microsoft365DirectoryProvider()
+    status = provider.status()
+    if not status["configured"]:
+        raise _plain("m365_incomplete", "Microsoft 365 is not connected yet. Run the connection script, then save the Tenant ID and Client ID.")
+    try:
+        provider.fetch()
+    except Exception:
+        raise _plain(
+            "consent_missing",
+            "Microsoft 365 has not approved SignOps yet. Sign in as a Global Administrator and accept the two read-only permissions.",
+            403,
+        )
+    return {"ok": True, "message": "Microsoft 365 directory read succeeded."}
+
+
+@router.get("/api/connect/google/command")
+def google_connect_command(request: Request, project_id: str = "", runtime_principal: str = ""):
+    _require_admin_or_setup(request)
+    return {
+        "ok": True,
+        "command": google_command(project_id, runtime_principal),
+        "dwd_scope": GOOGLE_DWD_SCOPE,
+        "warning": "Token Creator plus domain-wide delegation can change Gmail settings for every user in the domain. Grant Token Creator only to the SignOps runtime identity.",
+        "key_file": False,
+    }
+
+
+@router.post("/api/connect/google/save")
+def save_google(body: GoogleSaveBody, request: Request):
+    _require_admin_or_setup(request)
+    customer = body.customer_id.strip()
+    if customer == "my_customer" or not customer.startswith("C"):
+        raise _plain("bad_customer", "Enter the Customer ID from Google Admin → Account → Account settings.")
+    db = dbmod.SessionLocal()
+    try:
+        _set_meta(db, META_GOOGLE_MODE, "keyless")
+        _set_meta(db, META_GOOGLE_EMAIL, body.service_account_email.strip())
+        _set_meta(db, META_GOOGLE_CUSTOMER, customer)
+        db.commit()
+    finally:
+        db.close()
+    _reload_settings()
+    return {"ok": True, "auth_mode": "keyless"}
+
+
+@router.post("/api/connect/google/validate")
+def validate_google(request: Request):
+    _require_admin_or_setup(request)
+    settings = get_settings()
+    if (settings.google_auth_mode or "") == "key_file":
+        raise _plain("key_file_refused", "Easy setup does not use a Google key file. Use the Cloud Shell command.")
+    provider = GoogleWorkspaceDirectoryProvider()
+    status = provider.status()
+    if not status.get("configured"):
+        raise _plain("google_incomplete", "Google Workspace is not connected yet. Run the Cloud Shell command, then save the service account email and Customer ID.")
+    try:
+        provider.fetch()
+    except Exception:
+        raise _plain(
+            "google_read_failed",
+            "SignOps cannot read Google Workspace yet. Check the SignOps Directory Read role and the Customer ID.",
+            403,
+        )
+    return {"ok": True, "message": "Google Workspace directory read succeeded."}
