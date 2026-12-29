@@ -560,8 +560,10 @@ def test_s12_builder_bundle_workflow():
     wf = yaml.safe_load(path.read_text())
     on = wf[True]
     assert "pull_request" in on and "push" in on
-    paths = on["pull_request"].get("paths") or []
+    assert on["pull_request"] is None
+    paths = on["push"].get("paths") or []
     assert any("static/builder" in p for p in paths)
+    assert "static/builder/" in path.read_text()
     assert wf["permissions"] == {"contents": "read"}
     text = path.read_text()
     # Workflow rebuilds via build.sh (which runs npm ci + node build.mjs).
