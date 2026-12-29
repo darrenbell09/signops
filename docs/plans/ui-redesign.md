@@ -1,0 +1,221 @@
+# SignOps admin UI redesign plan
+
+This plan covers the redesign of the SignOps admin console (`static/`). Information architecture, flows, screens and the button inventory come from the Studio redesign brief. The visual direction comes from the approved `signops-designer` prototype (PR #1 in that repository) and replaces the brief's styling.
+
+Copy rules for every PR: say "licensed users"; do not name competing products; keep personal and employer names out of docs and UI copy.
+
+## 1. Goals and limits
+
+Replace the nine top tabs and the single boxed form layout with one console: a top bar, a grouped left sidebar and a fluid workspace.
+
+Visual direction:
+
+- Near-monochrome neutrals with one restrained deep-teal accent. The brand mark (`static/logo.svg`) is unchanged.
+- Hairline low-alpha borders, very soft layered shadows, generous whitespace and fewer visible boxes.
+- 13–14px UI type, tight heading tracking, tabular numerals.
+- Squared tabs and badges. No pill shapes. Badge text is `#11181C`.
+- Frosted floating menus and toolbars, a ⌘K command palette, a sliding tab indicator and spring micro-interactions that stop under `prefers-reduced-motion`.
+- Self-hosted IBM Plex fonts and the existing strict CSP. No inline scripts and no remote UI assets. Icons are drawn for SignOps; no third-party assets are copied.
+
+Out of scope for this track:
+
+- Auth, CSRF, session and permission logic.
+- The easy-setup wizard backend in open PRs #26, #27, #30, #31 and #32.
+- Replacing the current designer bundle (`static/builder`) before `signops-designer` PR #1 is merged.
+- Any backend change. R1–R9 touch only `static/`, `tests/` and docs.
+
+## 2. Design tokens
+
+`signops-designer` has not published a tokens file yet. Until it does, SignOps uses an equivalent layer with the same names and values as the prototype's demo stylesheet.
+
+| Token | Value | Use |
+|---|---|---|
+| `--bg`, `--bg-tint` | `#F7F7F8`, `#F4F4F5` | Page and subtle fills |
+| `--surface`, `--surface2` | `#FFFFFF`, `#FAFAFA` | Surfaces |
+| `--ink`, `--muted` | `#11181C`, `#52525B` | Text |
+| `--line` | `rgba(17,24,28,.08)` | Hairlines |
+| `--accent`, `--accent-hover`, `--accent-soft` | `#0F766E`, `#115E59`, `#F4F7F6` | The one accent |
+| `--ok`, `--warn`, `--err` (+ `-soft`) | `#166534`, `#B45309`, `#BE123C` | Status |
+| `--space-1`…`--space-6` | 4–32px | Spacing |
+| `--text-xs`…`--text-xl` | 12, 13, 14, 16, 24px | Type scale |
+| `--elev-0`…`--elev-3` | hairline plus soft shadow | Elevation |
+| `--ease`, `--spring` | 140ms and 220ms curves | Motion |
+
+The tokens live in one marked block at the top of `static/styles.css`, mirrored in `static/tokens.json`. They stay inside `styles.css` because `@import` is forbidden there and the in-review `/setup` page links only that file. A test keeps the CSS block and the JSON identical. Adopting the published tokens means replacing that block and the JSON. Older variable names (`--surface-2`, `--shadow`) remain aliases.
+
+## 3. Information architecture
+
+| Group | Destinations |
+|---|---|
+| Monitor | Dashboard (default), Setup |
+| Design & Target | Signatures, Assignment rules, Employees |
+| Deliver & Govern | Deploy & rollout, Settings & brand |
+| Bottom of the sidebar | Audit log |
+
+| New home | Replaces | Notes |
+|---|---|---|
+| Dashboard | (was Organization) | Coverage, drift, delivery channels, recent activity, setup checklist |
+| Setup | (new) | Guided Easy and Advanced setup over existing APIs |
+| Signatures | Template, Preview & export | Card list, editor and preview as sub-tabs |
+| Assignment rules | Assignment rules | Draft, review and apply flow unchanged |
+| Employees | People, `/directory` sync | Inspection drawer; link to directory sync |
+| Deploy & rollout | Rollout, `/directory` push and notice | Links to Gmail push and server-side notice |
+| Settings & brand | Organization, Assets, Legal notice | Sub-tabs |
+
+Existing panel ids (`panel-org`, `panel-template`, …) are kept, so current code that calls `activateTab()` keeps working. Each destination has a hash link (`/#rules`) that only selects a known panel.
+
+`/directory` stays a separate page. Folding it into the console would mean rewriting its own token and CSRF handling, which this track must not change. It gets the same shell and sidebar, and console links open the right section.
+
+Prototype destinations and controls with no SignOps backend (Campaigns, Analytics, Meeting Themes, folders, import, reordering) are left out.
+
+## 4. Screen inventory
+
+| ID | Screen | What it shows | PR |
+|---|---|---|---|
+| S1 | Shell | Top bar with logo and organization name, session toggle, sidebar | R1 |
+| S2 | Locked state | Inline unlock form; panels stay hidden until data loads | R1 |
+| S3 | Command palette | ⌘K / Ctrl+K jump to screens, signatures and licensed users | R2 |
+| S4 | Feedback | Success toasts, persistent error banners, confirm dialog | R2 |
+| S5 | Dashboard | Metrics, drift banner, channels, checklist, recent activity | R3 |
+| S6 | Setup, Easy | Mode chooser, progress rail, Back / Continue / Skip | R4 |
+| S7 | Setup, Advanced | The same flow with extra steps | R4 |
+| S8 | Signatures list | Search, filters, preview cards, Edit Signature, Edit Rules, More | R5 |
+| S9 | Signature editor and preview | Existing Classic form and Preview & export | R5 |
+| S10 | Settings & brand | Organization, Brand kits, Internal domains, Assets, Legal notices, Sign-in & hosting | R6 |
+| S11 | Employees | Table and inspection drawer with the stored signature | R7 |
+| S12 | Assignment rules | Existing flow with a floating draft toolbar | R7 |
+| S13 | Deploy & rollout | Channels first; department pins behind a confirm dialog | R7 |
+| S14 | Directory page | Shared shell, section navigation | R7 |
+| S15 | Audit log | Existing filters, restyled | R1 |
+| S16 | Designer | Current bundle restyled; layout gallery with a blank template | R8 |
+
+## 5. PR sequence
+
+Each PR is stacked on the one before it.
+
+| PR | Branch theme | Scope |
+|---|---|---|
+| R0 | `ui-redesign-phase0` | This plan and the pre-build review |
+| R1 | `ui-shell` | Tokens, top bar, sidebar, sub-tabs, locked state, base components |
+| R2 | `ui-palette` | Command palette, sliding indicator, motion, toasts, confirm dialog |
+| R3 | `ui-dashboard` | Dashboard and checklist from live data |
+| R4 | `ui-setup` | Guided Easy and Advanced setup |
+| R5 | `ui-signatures` | Signatures list |
+| R6 | `ui-settings` | Settings sub-tabs and read-only sign-in and hosting |
+| R7 | `ui-operate` | Employees, rules, deploy and the directory page |
+| R8 | `ui-designer` | Current designer restyle, gallery, blank template, social icons |
+| R9 | `ui-review` | Independent post-build review and fixes |
+| R10 | later | Swap in the `signops-designer` package after its PR #1 merges |
+| R11 | later | Remaining designer work D1–D10 |
+
+Every PR updates `README.md` and the status table below, adds tests, and attaches before and after screenshots to the PR. No new environment settings are expected, so `.env.example` changes only if that stops being true.
+
+### 5.1 Mapping from the brief
+
+| Brief PRs | Handling |
+|---|---|
+| 1–5 | R1, R3, R6, R7 |
+| 6 (deploy chooser docs) | Owned by #26 |
+| 7 (wizard shell) | R4 builds an in-console guided setup on real APIs instead of stubbed endpoints |
+| 8–14 (setup code, admin, secrets, lockdown, advanced backend, connect) | Owned by #27, #30, #31, #32 |
+| 15 (CSV in wizard) | R4 reuses the existing CSV import; pre-import validation is deferred |
+| 16 (IT sign-in prompt) | Checklist item and Settings status only; snoozing needs server state |
+| D1–D10 | R10 and R11 |
+
+### 5.2 Integration points with open PRs
+
+| PR | Integration point |
+|---|---|
+| #26 | README edits here avoid the hunks #26 changes. |
+| #27 | `static/setup.html` links `/static/styles.css`, so it inherits the tokens. R4 adds scoped styles for its `main.shell` layout. After #27 merges, the Setup checklist can read `/api/setup/status` and the mode chooser can call `/api/setup/mode`. |
+| #30 | The "Add licensed users" step links to `/directory`. After #30 merges, that step is where the `/api/connect/*` flow belongs. |
+| #31, #32 | Settings › Sign-in & hosting can show host details once those PRs expose them. |
+
+## 6. Button inventory
+
+The full 42-row wizard inventory and the designer inventory stay in the brief. Buttons that depend on unmerged backends arrive with those backends. This track ships:
+
+| Screen | Buttons |
+|---|---|
+| Shell | Jump to, Locked / Unlocked, Sign out |
+| Dashboard | Review drift, Open setup, checklist actions, Hide checklist (only when complete), View audit log |
+| Setup | Start Easy setup, Start Advanced setup, Switch to Advanced setup / Back to Easy setup, Back, Continue, Skip for now, Save and continue, Choose CSV…, Import CSV, Download sample CSV, Finish setup |
+| Signatures | New Signature, Start blank, Edit Signature, Edit Rules, More (Classic settings, View licensed users, Duplicate) |
+| Settings | Save organization brand, Add brand kit, Delete (confirmed), Upload image, Publish new legal version |
+| Employees | Inspect, Why?, Preview, Directory sync |
+| Deploy | Download manifest, Open Gmail push, Pin template for a department (confirmed) |
+| Dialogs | Cancel and an explicit action verb |
+
+Disabled buttons in new screens show the reason as visible text.
+
+## 7. Designer
+
+Interim (R8): restyle `static/builder` with the tokens, make its layout gallery reachable, add a blank visual template, and repair the bundled social icons.
+
+Swap (R10), after `signops-designer` PR #1 merges:
+
+1. Vendor a pinned, precompiled build under `static/` and mount it with `mountDesigner(root, options)`.
+2. Add server validation and a server compiler for document schema 2. The server keeps compiling stored HTML; client HTML is never trusted.
+3. Keep Classic and Raw HTML modes and migrate schema 1 documents on read.
+
+Acceptance criteria for the swap:
+
+- A blank template is always offered, in the gallery, on the list and in empty states.
+- Logos for every supported social platform (LinkedIn, X, website, GitHub) are self-hosted PNGs and appear in sent signatures. Today the server compiler emits text links, so this needs absolute image URLs in `app/visual.py`.
+- No raw HTML block in visual mode, previews stay sandboxed, deliverability stays advisory, CSP is unchanged.
+
+D1–D10 (gallery, drag and drop, inline chips, undo, preview simulations, brand styling, history, deliverability panel, reply and test send, states) are tracked against the new package in R11. Version history and test send need backend work and their own security review.
+
+## 8. Pre-build security and architecture review
+
+### 8.1 Trust boundaries
+
+| Surface | Current control |
+|---|---|
+| `/`, `/directory`, `/static/*` | Public. The HTML and JS hold no secrets or tenant data. |
+| `/api/*` | Admin bearer token or IT sign-in session. Fails closed with 503 when neither is configured (`app/auth.py`). |
+| IT sign-in | OIDC with an HttpOnly session cookie. Unsafe methods need `X-CSRF-Token` (`app/sso.py`). |
+| Admin token in the browser | Held in module memory only. |
+| Stored HTML | Shown only through `sandboxFrame()`: an iframe with `sandbox=""` and `srcdoc`. |
+| CSP | `script-src 'self'`, `font-src 'self'`, `frame-ancestors 'none'` (`app/security_headers.py`). |
+
+### 8.2 Threat model
+
+| ID | Threat | Required control |
+|---|---|---|
+| T1 | XSS through signature, template or legal previews | Only `sandboxFrame()`. New modules join the HTML-sink ban. Tests cover escaping of merged values. |
+| T2 | XSS through names in the palette, dashboard and lists | `el()` and `textContent` only. |
+| T3 | CSP weakening | No change to `app/security_headers.py`. No inline scripts, handlers or remote assets. Icons are local files. |
+| T4 | CSRF or a second request path | New modules call `api()` from `common.js` and never `fetch()` directly. |
+| T5 | Session or token leakage | No `localStorage` or `sessionStorage`. Tokens never reach the DOM. |
+| T6 | Auth bypass or fail-open | No new routes and no edits to auth code. Hiding panels is cosmetic; the API enforces access. |
+| T7 | Data shown after locking | The palette and new screens expose tenant data only while the session is unlocked. Late responses are dropped after a lock. |
+| T8 | Unintended actions from the palette or a hash link | Navigation only. Hash values must match a known panel. |
+| T9 | Accidental destructive action | Confirm dialog that defaults to Cancel and states the impact. The server still authorizes. |
+| T10 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY` stay. |
+| T11 | Designer swap imports unsafe HTML or remote assets | R10 needs its own review and sanitizer parity tests. |
+
+### 8.3 Architecture
+
+The console stays vanilla ES modules served by FastAPI. New screens go in small modules that receive state and callbacks from `app.js`. `app.js` keeps ownership of state and auth. React remains confined to the precompiled designer bundle.
+
+### 8.4 Verdict
+
+Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR. High findings from the post-build review (R9) must be fixed before the phase is reported ready.
+
+## 9. Status
+
+| PR | Status |
+|---|---|
+| R0 Plan and pre-build review | In review |
+| R1 Tokens and shell | Planned |
+| R2 Command palette and feedback | Planned |
+| R3 Dashboard | Planned |
+| R4 Guided setup | Planned |
+| R5 Signatures list | Planned |
+| R6 Settings | Planned |
+| R7 Employees, rules, deploy, directory | Planned |
+| R8 Designer restyle | Planned |
+| R9 Post-build review | Planned |
+| R10 Designer package swap | Waiting for `signops-designer` PR #1 |
+| R11 Designer D1–D10 | Waiting for R10 |
