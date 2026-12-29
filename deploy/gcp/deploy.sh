@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# SignOps Easy/Advanced deploy for Google Cloud Shell.
+# Creates Cloud Run, Cloud SQL PostgreSQL, Filestore, Secret Manager secrets, and backups.
+# Does not put SQLite on Filestore or Cloud Run disk.
+
+set -euo pipefail
+
+MODE="easy"
+REGION="us-central1"
+PROJECT=""
+SQL_TIER="db-f1-micro"
+SQL_DISK_GB="10"
+RUN_CPU="1"
+RUN_MEMORY="512Mi"
+BACKUP_RETENTION="7"
+MIN_INSTANCES="1"
+CUSTOM_DOMAIN=""
+IMAGE_TAG="v0.5.0"
+
+usage() {
+  cat <<'USAGE'
+Usage: deploy.sh --project PROJECT_ID [options]
+
+  --mode easy|advanced
+  --region REGION
+  --sql-tier TIER
+  --sql-disk-gb N
+  --cpu N
+  --memory SIZE
+  --backup-retention DAYS
+  --custom-domain HOST
+USAGE
+}
+
+die() { echo "$*" >&2; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --project) PROJECT="$2"; shift 2 ;;
+    --mode) MODE="$2"; shift 2 ;;
+    --region) REGION="$2"; shift 2 ;;
+    --sql-tier) SQL_TIER="$2"; shift 2 ;;
+    --sql-disk-gb) SQL_DISK_GB="$2"; shift 2 ;;
+    --cpu) RUN_CPU="$2"; shift 2 ;;
+    --memory) RUN_MEMORY="$2"; shift 2 ;;
+    --backup-retention) BACKUP_RETENTION="$2"; shift 2 ;;
+    --custom-domain) CUSTOM_DOMAIN="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "Unknown option: $1" ;;
+  esac
+done
+
+[[ -n "$PROJECT" ]] || die "Choose a Google Cloud project first."
+[[ "$MODE" == "easy" || "$MODE" == "advanced" ]] || die "Mode must be easy or advanced."
+[[ "$BACKUP_RETENTION" -ge 7 ]] || die "Backup retention must be at least 7 days."
+
+if [[ "$MODE" == "easy" ]]; then
+  SQL_TIER="db-f1-micro"
+  SQL_DISK_GB="10"
+  RUN_CPU="1"
+  RUN_MEMORY="512Mi"
+  BACKUP_RETENTION="7"
+  MIN_INSTANCES="1"
+  CUSTOM_DOMAIN=""
+fi
+
+command -v gcloud >/dev/null || die "gcloud is required. Open this script in Cloud Shell."
+command -v openssl >/dev/null || die "openssl is required to generate secrets on the server."
+
+gcloud config set project "$PROJECT" >/dev/null
+BILLING="$(gcloud beta billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>/dev/null || true)"
+[[ "$BILLING" == "True" ]] || die "Turn billing on for this project, then run the script again."
+
+gcloud services enable \
+  run.googleapis.com \
+  sqladmin.googleapis.com \
+  file.googleapis.com \
+  secretmanager.googleapis.com \
+  vpcaccess.googleapis.com \
+  compute.googleapis.com \
+  --project "$PROJECT"
+
+RUNTIME_SA="signops-runtime@${PROJECT}.iam.gserviceaccount.com"
+if ! gcloud iam service-accounts describe "$RUNTIME_SA" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud iam service-accounts create signops-runtime --display-name "SignOps runtime" --project "$PROJECT"
+fi
+
+INSTANCE="signops-sql"
+DB_NAME="signops"
+DB_USER="signops"
+if ! gcloud sql instances describe "$INSTANCE" --project "$PROJECT" >/dev/null 2>&1; then
+  DB_PASS="$(openssl rand -hex 24)"
+  gcloud sql instances create "$INSTANCE" \
+    --database-version=POSTGRES_16 \
+    --tier="$SQL_TIER" \
+    --region="$REGION" \
+    --storage-size="$SQL_DISK_GB" \
+    --backup-start-time=03:00 \
+    --enable-point-in-time-recovery \
+    --retained-backups-count="$BACKUP_RETENTION" \
+    --project "$PROJECT"
+  gcloud sql users create "$DB_USER" --instance="$INSTANCE" --password="$DB_PASS" --project "$PROJECT"
+  gcloud sql databases create "$DB_NAME" --instance="$INSTANCE" --project "$PROJECT"
+else
+  DB_PASS="$(gcloud secrets versions access latest --secret=signops-db-password --project "$PROJECT")"
+fi
+
+gcloud sql instances patch "$INSTANCE" --backup-start-time=03:00 --enable-point-in-time-recovery --retained-backups-count="$BACKUP_RETENTION" --project "$PROJECT" --quiet
+
+FILESTORE="signops-files"
+if ! gcloud filestore instances describe "$FILESTORE" --location="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud filestore instances create "$FILESTORE" \
+    --location="${REGION}-a" \
+    --tier=ZONAL \
+    --file-share=name=signops,capacity=100GiB \
+    --network=name=default \
+    --project "$PROJECT"
+fi
+
+if gcloud secrets describe signops-setup-token --project "$PROJECT" >/dev/null 2>&1; then
+  SETUP_TOKEN="$(gcloud secrets versions access latest --secret=signops-setup-token --project "$PROJECT")"
+else
+  SETUP_TOKEN="$(openssl rand -hex 24)"
+fi
+CONN="$(gcloud sql instances describe "$INSTANCE" --format='value(connectionName)' --project "$PROJECT")"
+DATABASE_URL="postgresql://${DB_USER}:${DB_PASS}@/${DB_NAME}?host=/cloudsql/${CONN}"
+
+upsert_secret() {
+  local name="$1" value="$2"
+  if gcloud secrets describe "$name" --project "$PROJECT" >/dev/null 2>&1; then
+    printf '%s' "$value" | gcloud secrets versions add "$name" --data-file=- --project "$PROJECT" >/dev/null
+  else
+    printf '%s' "$value" | gcloud secrets create "$name" --data-file=- --project "$PROJECT" >/dev/null
+  fi
+  gcloud secrets add-iam-policy-binding "$name" \
+    --member="serviceAccount:${RUNTIME_SA}" \
+    --role="roles/secretmanager.secretAccessor" \
+    --project "$PROJECT" >/dev/null
+}
+
+upsert_secret signops-setup-token "$SETUP_TOKEN"
+upsert_secret signops-db-password "$DB_PASS"
+upsert_secret signops-database-url "$DATABASE_URL"
+
+FILESTORE_IP="$(gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" --format='value(networks[0].ipAddresses[0])' --project "$PROJECT")"
+
+gcloud run deploy signops \
+  --image="ghcr.io/darrenbell09/signops:${IMAGE_TAG}" \
+  --region="$REGION" \
+  --service-account="$RUNTIME_SA" \
+  --min-instances="$MIN_INSTANCES" \
+  --cpu="$RUN_CPU" \
+  --memory="$RUN_MEMORY" \
+  --port=8742 \
+  --allow-unauthenticated \
+  --add-cloudsql-instances="$CONN" \
+  --network=default \
+  --subnet=default \
+  --add-volume="name=data,type=nfs,location=${FILESTORE_IP}:/signops" \
+  --add-volume-mount="volume=data,mount-path=/app/data" \
+  --set-secrets="SIGNOPS_SETUP_TOKEN=signops-setup-token:latest,DATABASE_URL=signops-database-url:latest" \
+  --project "$PROJECT"
+
+URL="$(gcloud run services describe signops --region="$REGION" --format='value(status.url)' --project "$PROJECT")"
+gcloud run services update signops --region="$REGION" --update-env-vars="PUBLIC_BASE_URL=${URL}" --project "$PROJECT" >/dev/null
+
+echo "Filestore address for assets: ${FILESTORE_IP}:/signops"
+echo "HTTPS address: ${URL}"
+echo "Setup code: ${SETUP_TOKEN}"
+if [[ -n "$CUSTOM_DOMAIN" ]]; then
+  echo "Custom domain ${CUSTOM_DOMAIN} needs DNS and a load balancer after first run."
+fi
+echo "Save the setup code in a password manager. Open the HTTPS address and finish setup."

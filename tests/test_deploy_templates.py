@@ -1,0 +1,72 @@
+"""Static invariants for Easy setup deploy templates."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+AZURE_BICEP = ROOT / "deploy" / "azure" / "main.bicep"
+AZURE_JSON = ROOT / "deploy" / "azure" / "main.json"
+AWS_TEMPLATE = ROOT / "deploy" / "aws" / "signops-aws.yaml"
+GCP_SCRIPT = ROOT / "deploy" / "gcp" / "deploy.sh"
+
+
+def test_azure_template_keeps_sqlite_off_azure_files():
+    text = AZURE_BICEP.read_text(encoding="utf-8")
+    compiled = json.loads(AZURE_JSON.read_text(encoding="utf-8"))
+    assert "Microsoft.DBforPostgreSQL/flexibleServers" in text
+    assert "postgresql://" in text
+    assert "sqlite" not in text.lower()
+    assert "backupRetentionDays" in text
+    assert "minReplicas: 1" in text
+    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert compiled["outputs"]["setupCode"]
+    assert compiled["outputs"]["httpsUrl"]
+    dumped = json.dumps(compiled)
+    assert "Microsoft.DBforPostgreSQL/flexibleServers" in dumped
+    assert "AzureFile" in dumped
+
+
+def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
+    text = AWS_TEMPLATE.read_text(encoding="utf-8")
+    assert "AWS::RDS::DBInstance" in text
+    assert "AWS::EFS::FileSystem" in text
+    assert "BackupRetentionPeriod" in text
+    assert "BackupPolicy" in text
+    assert "ENABLED" in text
+    assert "PubliclyAccessible: false" in text
+    assert "AWS::AppRunner" not in text
+    assert "AWS::RDS::DBInstance" in text
+    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "MinValue: 7" in text
+
+
+def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
+    text = GCP_SCRIPT.read_text(encoding="utf-8")
+    assert "POSTGRES_16" in text
+    assert "--enable-point-in-time-recovery" in text
+    assert "--retained-backups-count" in text
+    assert "filestore" in text
+    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "gcsfuse" not in text.lower()
+    assert "DATABASE_URL=" in text
+    assert "postgresql://" in text
+    assert "min-instances" in text
+    assert "signops-runtime" in text
+
+
+def test_optional_template_linters_if_installed():
+    if shutil.which("az"):
+        subprocess.run(
+            ["az", "bicep", "build", "--file", str(AZURE_BICEP), "--stdout"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    cfn = shutil.which("cfn-lint")
+    if cfn:
+        result = subprocess.run([cfn, str(AWS_TEMPLATE)], capture_output=True, text=True)
+        assert result.returncode in {0, 4}, result.stdout + result.stderr
+    if shutil.which("shellcheck"):
+        subprocess.run(["shellcheck", str(GCP_SCRIPT)], check=True, capture_output=True, text=True)

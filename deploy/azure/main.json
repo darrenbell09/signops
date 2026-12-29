@@ -1,0 +1,315 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.50.24.23643",
+      "templateHash": "13391485944647988117"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Azure region for SignOps."
+      }
+    },
+    "namePrefix": {
+      "type": "string",
+      "defaultValue": "signops",
+      "minLength": 3,
+      "maxLength": 12,
+      "metadata": {
+        "description": "Short name prefix for SignOps resources."
+      }
+    },
+    "postgresSku": {
+      "type": "string",
+      "defaultValue": "Standard_B1ms",
+      "metadata": {
+        "description": "PostgreSQL SKU. Easy setup uses Standard_B1ms."
+      }
+    },
+    "backupRetentionDays": {
+      "type": "int",
+      "defaultValue": 7,
+      "minValue": 7,
+      "maxValue": 35,
+      "metadata": {
+        "description": "PostgreSQL backup retention in days. Easy setup uses 7."
+      }
+    },
+    "containerCpu": {
+      "type": "string",
+      "defaultValue": "0.5",
+      "metadata": {
+        "description": "Container Apps CPU. Easy setup uses 0.5."
+      }
+    },
+    "containerMemory": {
+      "type": "string",
+      "defaultValue": "1Gi",
+      "metadata": {
+        "description": "Container Apps memory. Easy setup uses 1Gi."
+      }
+    },
+    "imageTag": {
+      "type": "string",
+      "defaultValue": "v0.5.0",
+      "metadata": {
+        "description": "Published SignOps image tag."
+      }
+    },
+    "customDomain": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional custom hostname. Leave empty for Easy setup."
+      }
+    },
+    "setupToken": {
+      "type": "securestring",
+      "defaultValue": "[format('{0}{1}', newGuid(), newGuid())]",
+      "metadata": {
+        "description": "Generated setup code. Leave the default so Azure creates it."
+      }
+    },
+    "postgresPassword": {
+      "type": "securestring",
+      "defaultValue": "[format('A{0}z9{1}', uniqueString(newGuid(), resourceGroup().id), uniqueString(resourceGroup().id, newGuid()))]",
+      "metadata": {
+        "description": "Generated database password. Leave the default so Azure creates it."
+      }
+    }
+  },
+  "variables": {
+    "suffix": "[uniqueString(resourceGroup().id, parameters('namePrefix'))]",
+    "storageName": "[toLower(format('{0}{1}', parameters('namePrefix'), variables('suffix')))]",
+    "postgresName": "[format('{0}-pg-{1}', parameters('namePrefix'), variables('suffix'))]",
+    "envName": "[format('{0}-env', parameters('namePrefix'))]",
+    "appName": "[format('{0}-app', parameters('namePrefix'))]",
+    "shareName": "signopsdata",
+    "dbName": "signops",
+    "dbUser": "signops",
+    "image": "[format('ghcr.io/darrenbell09/signops:{0}', parameters('imageTag'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[take(variables('storageName'), 24)]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "properties": {
+        "minimumTlsVersion": "TLS1_2",
+        "allowBlobPublicAccess": false,
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/fileServices",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', take(variables('storageName'), 24), 'default')]",
+      "properties": {
+        "shareDeleteRetentionPolicy": {
+          "enabled": true,
+          "days": "[parameters('backupRetentionDays')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', take(variables('storageName'), 24), 'default', variables('shareName'))]",
+      "properties": {
+        "shareQuota": 100
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices', take(variables('storageName'), 24), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "apiVersion": "2023-12-01-preview",
+      "name": "[variables('postgresName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "[parameters('postgresSku')]",
+        "tier": "Burstable"
+      },
+      "properties": {
+        "version": "16",
+        "administratorLogin": "[variables('dbUser')]",
+        "administratorLoginPassword": "[parameters('postgresPassword')]",
+        "storage": {
+          "storageSizeGB": 32
+        },
+        "backup": {
+          "backupRetentionDays": "[parameters('backupRetentionDays')]",
+          "geoRedundantBackup": "Disabled"
+        },
+        "highAvailability": {
+          "mode": "Disabled"
+        },
+        "authConfig": {
+          "passwordAuth": "Enabled",
+          "activeDirectoryAuth": "Disabled"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
+      "apiVersion": "2023-12-01-preview",
+      "name": "[format('{0}/{1}', variables('postgresName'), variables('dbName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "apiVersion": "2023-12-01-preview",
+      "name": "[format('{0}/{1}', variables('postgresName'), 'AllowAzureServices')]",
+      "properties": {
+        "startIpAddress": "0.0.0.0",
+        "endIpAddress": "0.0.0.0"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2024-03-01",
+      "name": "[variables('envName')]",
+      "location": "[parameters('location')]",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments/storages",
+      "apiVersion": "2024-03-01",
+      "name": "[format('{0}/{1}', variables('envName'), 'signopsdata')]",
+      "properties": {
+        "azureFile": {
+          "accountName": "[take(variables('storageName'), 24)]",
+          "accountKey": "[listKeys(resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24)), '2023-05-01').keys[0].value]",
+          "shareName": "[variables('shareName')]",
+          "accessMode": "ReadWrite"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', variables('envName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', take(variables('storageName'), 24), 'default', variables('shareName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24))]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "[variables('appName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[resourceId('Microsoft.App/managedEnvironments', variables('envName'))]",
+        "configuration": {
+          "ingress": {
+            "external": true,
+            "targetPort": 8742,
+            "transport": "auto",
+            "allowInsecure": false
+          },
+          "secrets": [
+            {
+              "name": "setup-token",
+              "value": "[parameters('setupToken')]"
+            },
+            {
+              "name": "db-password",
+              "value": "[parameters('postgresPassword')]"
+            },
+            {
+              "name": "database-url",
+              "value": "[format('postgresql://{0}:{1}@{2}:5432/{3}?sslmode=require', variables('dbUser'), parameters('postgresPassword'), reference(resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName')), '2023-12-01-preview').fullyQualifiedDomainName, variables('dbName'))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "signops",
+              "image": "[variables('image')]",
+              "resources": {
+                "cpu": "[json(parameters('containerCpu'))]",
+                "memory": "[parameters('containerMemory')]"
+              },
+              "env": [
+                {
+                  "name": "SIGNOPS_SETUP_TOKEN",
+                  "secretRef": "setup-token"
+                },
+                {
+                  "name": "DATABASE_URL",
+                  "secretRef": "database-url"
+                },
+                {
+                  "name": "PUBLIC_BASE_URL",
+                  "value": "[format('https://{0}.{1}', variables('appName'), reference(resourceId('Microsoft.App/managedEnvironments', variables('envName')), '2024-03-01').defaultDomain)]"
+                }
+              ],
+              "volumeMounts": [
+                {
+                  "volumeName": "data",
+                  "mountPath": "/app/data"
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": 1,
+            "maxReplicas": 1
+          },
+          "volumes": [
+            {
+              "name": "data",
+              "storageType": "AzureFile",
+              "storageName": "signopsdata"
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', variables('envName'))]",
+        "[resourceId('Microsoft.App/managedEnvironments/storages', variables('envName'), 'signopsdata')]",
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "setupCode": {
+      "type": "string",
+      "value": "[parameters('setupToken')]"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.App/containerApps', variables('appName')), '2024-03-01').configuration.ingress.fqdn)]"
+    },
+    "customDomainRequested": {
+      "type": "string",
+      "value": "[parameters('customDomain')]"
+    },
+    "postgresHost": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName')), '2023-12-01-preview').fullyQualifiedDomainName]"
+    },
+    "dataShare": {
+      "type": "string",
+      "value": "[variables('shareName')]"
+    }
+  }
+}
