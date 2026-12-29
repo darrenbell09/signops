@@ -212,7 +212,7 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | R2 Command palette and feedback | In review |
 | R3 Dashboard | In review |
 | R4 Guided setup | In review |
-| R5 Signatures list | Planned |
+| R5 Signatures list | In review |
 | R6 Settings | Planned |
 | R7 Employees, rules, deploy, directory | Planned |
 | R8 Designer restyle | Planned |
@@ -226,3 +226,4 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 - **R2:** `static/palette.js` (navigation only, empty while locked), `static/confirm.js`, toast behaviour in `setStatus`, and `static/console.css` for new components.
 - **R3:** `static/dashboard.js` renders from state already loaded plus `/api/audit`. Checklist items in `static/overview.js` are derived from live data. Hiding a finished checklist lasts for the page session.
 - **R4:** `static/guide.js` and `static/setup-steps.js`. Steps call the same org, asset and CSV actions as the rest of the console. `main.shell` rules in `styles.css` restyle the `/setup` page from #27 without editing it.
+- **R5:** `static/signatures.js` is the Signatures landing screen. Previews reuse `fillPreview()` (sandboxed). Duplicate posts a non-default copy to `/api/templates`. Start blank opens the designer on an empty visual document.

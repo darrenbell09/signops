@@ -185,7 +185,7 @@ function stepContent(id, facts, { state, channels }) {
       const card = el("div", "", "preview-card");
       ctx.fillPreview(card, tpl.id);
       out.push(card, links(button("Edit signature", "btn", () => ctx.editTemplate(tpl.id))));
-    } else out.push(links(open("Open signatures", "template")));
+    } else out.push(links(open("Open signatures", "signatures")));
   } else if (id === "deliver") {
     const list = el("div", "", "rows");
     for (const c of channels) {
