@@ -103,6 +103,28 @@ def test_local_admin_can_sign_in_after_finish(client, monkeypatch):
     assert client.patch("/api/org", json={"name": "Example"}, headers={"X-CSRF-Token": csrf}).status_code == 200
 
 
+def test_local_login_is_rate_limited(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    for _ in range(10):
+        assert client.post("/api/local-login", json={"email": "it@example.org", "password": "wrong-password"}).status_code == 401
+    assert client.post("/api/local-login", json={"email": "it@example.org", "password": "wrong-password"}).status_code == 429
+    assert client.post("/api/local-login", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 429
+
+
+def test_local_login_refused_when_sso_is_on(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    monkeypatch.setenv("SSO_PROVIDERS", "entra")
+    monkeypatch.setenv("SSO_ENTRA_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("SSO_ENTRA_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    refused = client.post("/api/local-login", json={"email": "it@example.org", "password": "correct-horse-battery"})
+    assert refused.status_code in {401, 503}
+
+
 def test_advanced_cannot_skip_token_or_disable_backups(client, monkeypatch):
     _enable(monkeypatch)
     assert client.post("/api/setup/mode", json={"mode": "advanced"}).status_code == 401

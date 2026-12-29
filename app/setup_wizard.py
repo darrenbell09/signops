@@ -160,6 +160,10 @@ def authenticate_local_session(request: Request):
     try:
         if setup_status(db) != STATUS_COMPLETE:
             return None
+        from app import sso
+
+        if sso.sso_enabled() and not sso.token_accepted():
+            return None
         row = db.get(ConsoleSession, hashlib.sha256(raw.encode()).hexdigest())
         if row is None or row.provider != "local":
             return None
@@ -385,7 +389,14 @@ def unlock(body: UnlockBody, request: Request):
         db.close()
     session = _new_setup_session()
     response = JSONResponse({"ok": True, "step": STATUS_UNLOCKED, "mode": "easy"})
-    response.set_cookie(SETUP_COOKIE, session, httponly=True, samesite="strict", max_age=SESSION_TTL_SECONDS)
+    response.set_cookie(
+        SETUP_COOKIE,
+        session,
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+        max_age=SESSION_TTL_SECONDS,
+    )
     return response
 
 
@@ -541,6 +552,12 @@ def local_login(body: LocalLoginBody, request: Request):
     import app.db as dbmod
     from app import sso
 
+    if sso.sso_enabled() and not sso.token_accepted():
+        raise HTTPException(401, {"code": "signin_required", "message": "Sign in with your IT account."})
+    ip = _client_ip(request)
+    login_key = f"login:{ip}"
+    if _rate_limited(login_key):
+        raise _plain("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429)
     db = dbmod.SessionLocal()
     try:
         if setup_status(db) != STATUS_COMPLETE:
@@ -549,6 +566,7 @@ def local_login(body: LocalLoginBody, request: Request):
         stored_email = _meta(db, META_ADMIN_EMAIL)
         stored_hash = _meta(db, META_ADMIN_HASH)
         if not stored_email or not hmac.compare_digest(email, stored_email) or not verify_password(body.password, stored_hash):
+            _record_failure(login_key)
             raise _plain("bad_login", "That email or password is not valid.", 401)
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
@@ -571,5 +589,12 @@ def local_login(body: LocalLoginBody, request: Request):
     finally:
         db.close()
     response = JSONResponse({"ok": True, "prompt_sso": True, "csrf_token": csrf})
-    response.set_cookie("signops_local", token, httponly=True, samesite="strict", max_age=8 * 3600)
+    response.set_cookie(
+        "signops_local",
+        token,
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+        max_age=8 * 3600,
+    )
     return response
