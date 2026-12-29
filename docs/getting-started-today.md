@@ -1,0 +1,109 @@
+# Run SignOps today with Docker
+
+This is the working path in the current release. Cloud buttons and the in-app wizard are **Coming in v0.5**.
+
+You will install Docker, download SignOps, start it, and open it in your browser.
+
+## Before you start
+
+You need:
+
+- A Windows, Mac, or Linux computer that can run Docker
+- Permission to install software on that computer
+- About 20 minutes
+
+**Docker** is a tool that runs SignOps in a sealed package, so you do not install Python by hand.
+
+## Steps
+
+1. Install Docker Desktop from the Docker website, then start it. Wait until Docker says it is running.  
+   Screenshot placeholder: Docker Desktop running.
+
+2. Download SignOps. In a terminal, run:
+
+   ```bash
+   git clone https://github.com/darrenbell09/signops.git
+   cd signops
+   ```
+
+   A **terminal** is the window where you type commands. On Windows, use PowerShell.  
+   Screenshot placeholder: terminal in the `signops` folder.
+
+3. Create the settings file. This writes a private `.env` file and prints an admin token.
+
+   Windows PowerShell:
+
+   ```powershell
+   .\scripts\setup.ps1 --defaults
+   ```
+
+   Mac or Linux:
+
+   ```bash
+   ./scripts/setup.sh --defaults
+   ```
+
+   Copy the admin token into a password manager. You will paste it when the console asks.  
+   Screenshot placeholder: setup finished and token printed.
+
+4. Make the data folder writable by SignOps. On Mac or Linux:
+
+   ```bash
+   mkdir -p data/assets && sudo chown -R 10001:10001 data
+   ```
+
+   On Windows with Docker Desktop, create the folder if needed:
+
+   ```powershell
+   mkdir data\assets
+   ```
+
+   If Docker later says it cannot write to `data`, ask whoever manages the computer to give that folder write access.
+
+5. Start SignOps:
+
+   ```bash
+   docker compose up -d
+   ```
+
+   The first start downloads the SignOps image. Wait until the command finishes.  
+   Screenshot placeholder: `docker compose up -d` finished.
+
+6. Open [http://127.0.0.1:8742](http://127.0.0.1:8742) in your browser.
+
+7. Paste the admin token.  
+   Screenshot placeholder: SignOps console unlock screen.
+
+8. Set the organization name, upload a logo, and add people. You can import [`static/sample-employees.csv`](../static/sample-employees.csv) to try the console.
+
+## Keep it private
+
+This path listens only on your own computer (`127.0.0.1`). Other people on the network cannot open it. That is the safe default.
+
+Do not put SignOps on the public internet until it has HTTPS and IT sign-in. Those production steps are in [Advanced setup](advanced.md).
+
+## Upgrade later
+
+In the `signops` folder:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+## Stop SignOps
+
+```bash
+docker compose down
+```
+
+Your data stays in the `data` folder.
+
+## If something fails
+
+See [Troubleshooting](troubleshooting.md).
+
+## Next
+
+- Connect Microsoft 365: [self-hosted-setup.md](self-hosted-setup.md)
+- Connect Google Workspace: [google-setup.md](google-setup.md)
+- Other install methods: [Advanced setup](advanced.md)
