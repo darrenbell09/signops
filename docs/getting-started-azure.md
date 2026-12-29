@@ -30,11 +30,12 @@ You do not edit a `.env` file on the Easy path.
 ## What Easy setup turns on
 
 - SignOps on Azure Container Apps
-- A PostgreSQL database, so data survives a restart
+- A PostgreSQL database, so data survives a restart. The database accepts connections only from the SignOps app.
 - File storage for logos
 - Generated secrets
 - Backups
 - An HTTPS address from Azure
+- Sign-in limits use the visitor address from the Container Apps proxy
 
 A custom domain is Advanced setup, or a later step.
 

@@ -1,0 +1,685 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SignOps Easy/Advanced stack. ECS Fargate, RDS PostgreSQL, EFS, Secrets Manager, backups. Not App Runner.
+
+Parameters:
+  SetupMode:
+    Type: String
+    Default: easy
+    AllowedValues: [easy, advanced]
+  ImageTag:
+    Type: String
+    Default: "0.5.0"
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+  DbAllocatedStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+  TaskCpu:
+    Type: String
+    Default: "512"
+  TaskMemory:
+    Type: String
+    Default: "1024"
+  BackupRetentionDays:
+    Type: Number
+    Default: 7
+    MinValue: 7
+    MaxValue: 35
+  AcmCertificateArn:
+    Type: String
+    Default: ""
+    Description: Advanced only. ACM certificate ARN for HTTPS on a custom domain.
+  CustomDomain:
+    Type: String
+    Default: ""
+    Description: Advanced only. DNS name that matches the ACM certificate.
+
+Conditions:
+  HasCertificate: !Not [!Equals [!Ref AcmCertificateArn, ""]]
+  HasCustomDomain: !Not [!Equals [!Ref CustomDomain, ""]]
+  EasyFrontDoor: !Not [!Condition HasCertificate]
+
+Rules:
+  CertificateAndDomainTogether:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref AcmCertificateArn, ""]
+            - !Equals [!Ref CustomDomain, ""]
+          - !And
+            - !Not [!Equals [!Ref AcmCertificateArn, ""]]
+            - !Not [!Equals [!Ref CustomDomain, ""]]
+        AssertDescription: Set both AcmCertificateArn and CustomDomain, or leave both empty.
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: signops }]
+
+  Igw:
+    Type: AWS::EC2::InternetGateway
+  AttachIgw:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Igw
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  PublicRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Igw
+  PublicAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+  PublicAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  NatEip:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+  NatGw:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnetA
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  PrivateRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGw
+  PrivateAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetA
+      RouteTableId: !Ref PrivateRouteTable
+  PrivateAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetB
+      RouteTableId: !Ref PrivateRouteTable
+
+  CloudFrontPrefixRole:
+    Type: AWS::IAM::Role
+    Condition: EasyFrontDoor
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadCloudFrontPrefixList
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [ec2:DescribeManagedPrefixLists]
+                Resource: "*"
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+
+  CloudFrontPrefixFn:
+    Type: AWS::Lambda::Function
+    Condition: EasyFrontDoor
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt CloudFrontPrefixRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import json, boto3, urllib.request
+          def _send(event, status, data):
+              body = json.dumps({
+                  "Status": status,
+                  "Reason": "See CloudWatch logs",
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "signops-cloudfront-prefix",
+                  "StackId": event["StackId"],
+                  "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"],
+                  "Data": data,
+              }).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=body, method="PUT")
+              req.add_header("content-type", "")
+              urllib.request.urlopen(req)
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      _send(event, "SUCCESS", {})
+                      return
+                  ec2 = boto3.client("ec2")
+                  found = ec2.describe_managed_prefix_lists(Filters=[{"Name": "prefix-list-name", "Values": ["com.amazonaws.global.cloudfront.origin-facing"]}])
+                  lists = found.get("PrefixLists") or []
+                  if not lists:
+                      _send(event, "FAILED", {})
+                      return
+                  _send(event, "SUCCESS", {"PrefixListId": lists[0]["PrefixListId"]})
+              except Exception:
+                  _send(event, "FAILED", {})
+
+  CloudFrontPrefix:
+    Type: Custom::CloudFrontPrefix
+    Condition: EasyFrontDoor
+    Properties:
+      ServiceToken: !GetAtt CloudFrontPrefixFn.Arn
+
+  AlbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SignOps load balancer
+      VpcId: !Ref Vpc
+      SecurityGroupIngress: !If
+        - EasyFrontDoor
+        - - IpProtocol: tcp
+            FromPort: 80
+            ToPort: 80
+            SourcePrefixListId: !GetAtt CloudFrontPrefix.PrefixListId
+        - - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+          - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+
+  ServiceSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SignOps tasks
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8742
+          ToPort: 8742
+          SourceSecurityGroupId: !Ref AlbSg
+
+  DbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SignOps database
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ServiceSg
+
+  EfsSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SignOps files
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 2049
+          ToPort: 2049
+          SourceSecurityGroupId: !Ref ServiceSg
+
+  DbSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-db"
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"signops"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  SetupSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-setup"
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"setup"}'
+        GenerateStringKey: token
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  DatabaseUrlSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-database-url"
+      SecretString: !Sub
+        - "postgresql://signops:{{resolve:secretsmanager:${DbSecret}:SecretString:password}}@${Host}:5432/signops"
+        - Host: !GetAtt Database.Endpoint.Address
+
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: SignOps private database subnets
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      EngineVersion: "16"
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbAllocatedStorage
+      DBName: signops
+      MasterUsername: !Sub "{{resolve:secretsmanager:${DbSecret}:SecretString:username}}"
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DbSecret}:SecretString:password}}"
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSg]
+      PubliclyAccessible: false
+      StorageEncrypted: true
+      # Created at 1 day so Free plan accounts can finish. A later step raises this
+      # to BackupRetentionDays when the account allows it.
+      BackupRetentionPeriod: 1
+      DeletionProtection: false
+
+  FileSystem:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      Encrypted: true
+      BackupPolicy:
+        Status: ENABLED
+      FileSystemTags:
+        - { Key: Name, Value: signops-data }
+
+  AccessPoint:
+    Type: AWS::EFS::AccessPoint
+    Properties:
+      FileSystemId: !Ref FileSystem
+      PosixUser:
+        Uid: "10001"
+        Gid: "10001"
+      RootDirectory:
+        Path: /signops
+        CreationInfo:
+          OwnerUid: "10001"
+          OwnerGid: "10001"
+          Permissions: "750"
+
+  MountA:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref FileSystem
+      SubnetId: !Ref PrivateSubnetA
+      SecurityGroups: [!Ref EfsSg]
+  MountB:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref FileSystem
+      SubnetId: !Ref PrivateSubnetB
+      SecurityGroups: [!Ref EfsSg]
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${AWS::StackName}-cluster"
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/signops/${AWS::StackName}"
+      RetentionInDays: 14
+
+  ExecRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: ReadSignOpsSecrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [secretsmanager:GetSecretValue]
+                Resource: [!Ref DbSecret, !Ref SetupSecret, !Ref DatabaseUrlSecret]
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+
+  TaskDef:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${AWS::StackName}-task"
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      ExecutionRoleArn: !GetAtt ExecRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      Volumes:
+        - Name: data
+          EFSVolumeConfiguration:
+            FilesystemId: !Ref FileSystem
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref AccessPoint
+      ContainerDefinitions:
+        - Name: signops
+          Image: !Sub "ghcr.io/darrenbell09/signops:${ImageTag}"
+          PortMappings:
+            - ContainerPort: 8742
+          MountPoints:
+            - SourceVolume: data
+              ContainerPath: /app/data
+          Secrets:
+            - Name: SIGNOPS_SETUP_TOKEN
+              ValueFrom: !Sub "${SetupSecret}:token::"
+            - Name: DATABASE_URL
+              ValueFrom: !Ref DatabaseUrlSecret
+          Environment:
+            - Name: PUBLIC_BASE_URL
+              Value: !If
+                - HasCustomDomain
+                - !Sub "https://${CustomDomain}"
+                - !Sub "https://${Distribution.DomainName}"
+            - Name: ALLOWED_HOSTS
+              Value: !If
+                - HasCustomDomain
+                - !Ref CustomDomain
+                - !GetAtt Distribution.DomainName
+            - Name: SIGNOPS_TRUSTED_PROXIES
+              Value: 10.42.0.0/16
+            - Name: SIGNOPS_TRUSTED_PROXY_HOPS
+              Value: !If
+                - EasyFrontDoor
+                - "2"
+                - "1"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: signops
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: application
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref AlbSg]
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      Port: 8742
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckPath: /api/health
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - !If
+          - HasCertificate
+          - Type: redirect
+            RedirectConfig:
+              Protocol: HTTPS
+              Port: "443"
+              StatusCode: HTTP_301
+          - Type: forward
+            TargetGroupArn: !Ref TargetGroup
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: EasyFrontDoor
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: SignOps Easy HTTPS front door
+        Origins:
+          - Id: alb
+            DomainName: !GetAtt LoadBalancer.DNSName
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: http-only
+        DefaultCacheBehavior:
+          TargetOriginId: alb
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          ForwardedValues:
+            QueryString: true
+            Headers: ["*"]
+            Cookies:
+              Forward: all
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: HasCertificate
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      Certificates:
+        - CertificateArn: !Ref AcmCertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: [MountA, MountB, HttpListener]
+    Properties:
+      Cluster: !Ref Cluster
+      DesiredCount: 1
+      LaunchType: FARGATE
+      TaskDefinition: !Ref TaskDef
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+          SecurityGroups: [!Ref ServiceSg]
+      LoadBalancers:
+        - ContainerName: signops
+          ContainerPort: 8742
+          TargetGroupArn: !Ref TargetGroup
+
+  SetupCodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadSetupSecret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [secretsmanager:GetSecretValue]
+                Resource: !Ref SetupSecret
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+
+  SetupCodeFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt SetupCodeRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import json, boto3, urllib.request
+          def _send(event, status, data):
+              body = json.dumps({
+                  "Status": status,
+                  "Reason": "See CloudWatch logs",
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "signops-setup-code",
+                  "StackId": event["StackId"],
+                  "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"],
+                  "Data": data,
+              }).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=body, method="PUT")
+              req.add_header("content-type", "")
+              urllib.request.urlopen(req)
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      _send(event, "SUCCESS", {})
+                      return
+                  secret = boto3.client("secretsmanager").get_secret_value(SecretId=event["ResourceProperties"]["SecretArn"])
+                  token = json.loads(secret["SecretString"])["token"]
+                  _send(event, "SUCCESS", {"Token": token})
+              except Exception:
+                  _send(event, "FAILED", {})
+
+  SetupCodeResource:
+    Type: Custom::SetupCode
+    Properties:
+      ServiceToken: !GetAtt SetupCodeFn.Arn
+      SecretArn: !Ref SetupSecret
+
+  BackupRetentionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SetBackupRetention
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [rds:ModifyDBInstance, rds:DescribeDBInstances]
+                Resource: !Sub "arn:aws:rds:${AWS::Region}:${AWS::AccountId}:db:${Database}"
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+
+  BackupRetentionFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt BackupRetentionRole.Arn
+      Timeout: 60
+      Code:
+        ZipFile: |
+          import json, boto3, urllib.request
+          def _send(event, status, data):
+              body = json.dumps({
+                  "Status": status,
+                  "Reason": "See CloudWatch logs",
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "signops-backup-retention",
+                  "StackId": event["StackId"],
+                  "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"],
+                  "Data": data,
+              }).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=body, method="PUT")
+              req.add_header("content-type", "")
+              urllib.request.urlopen(req)
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      _send(event, "SUCCESS", {})
+                      return
+                  days = int(event["ResourceProperties"]["Days"])
+                  db = event["ResourceProperties"]["DbId"]
+                  rds = boto3.client("rds")
+                  try:
+                      rds.modify_db_instance(DBInstanceIdentifier=db, BackupRetentionPeriod=days, ApplyImmediately=True)
+                      applied = days
+                  except Exception as exc:
+                      text = str(exc)
+                      if "BackupRetentionPeriod" not in text and "Free" not in text and "free tier" not in text.lower():
+                          raise
+                      applied = 1
+                  _send(event, "SUCCESS", {"AppliedDays": str(applied)})
+              except Exception:
+                  _send(event, "FAILED", {})
+
+  BackupRetentionResource:
+    Type: Custom::BackupRetention
+    Properties:
+      ServiceToken: !GetAtt BackupRetentionFn.Arn
+      DbId: !Ref Database
+      Days: !Ref BackupRetentionDays
+
+Outputs:
+  SetupCode:
+    Description: One-time setup code. Save it in a password manager.
+    Value: !GetAtt SetupCodeResource.Token
+  Url:
+    Description: HTTPS address for first-run setup.
+    Value: !If
+      - HasCustomDomain
+      - !Sub "https://${CustomDomain}"
+      - !Sub "https://${Distribution.DomainName}"
+  Mode:
+    Value: !Ref SetupMode

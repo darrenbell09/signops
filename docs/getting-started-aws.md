@@ -34,11 +34,11 @@ You do not edit a `.env` file on the Easy path.
 - Backups
 - A load balancer address
 
-The first address may be the load balancer name. A custom domain is Advanced setup, or a later step. Production use with real mail needs a trusted HTTPS certificate.
+The first address is the CloudFront HTTPS name. The load balancer accepts traffic only from CloudFront. Sign-in limits use the visitor address, not the CloudFront address. A custom domain is Advanced setup, or a later step. Production use with real mail needs a trusted HTTPS certificate. If the account is on the AWS Free plan and cannot keep 7 days of database backups, the stack keeps 1 day and still finishes.
 
 ## Advanced setup
 
-Advanced setup lets you choose database size, compute size, region, custom domain, backup retention, and Multi-AZ if offered.
+Advanced setup lets you choose database size, compute size, region, custom domain, backup retention, and Multi-AZ if offered. A custom domain needs both the ACM certificate and the DNS name. Point that DNS name at the load balancer, then open the custom-domain HTTPS address from Outputs.
 
 ## After setup
 
