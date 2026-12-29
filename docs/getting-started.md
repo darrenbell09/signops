@@ -33,7 +33,7 @@ Docker Compose, Python, and manual `.env` files are [Advanced setup](advanced.md
 3. Create the first admin.
 4. Confirm the public address.
 5. Connect Microsoft 365 or Google Workspace, or import a CSV of licensed users.
-6. Finish setup. Then switch to Microsoft or Google IT sign-in.
+6. Finish setup. Sign in at `/login` with the first admin email and password. Then switch to Microsoft or Google IT sign-in.
 
 Directory connect details: [self-hosted-setup.md](self-hosted-setup.md) for Microsoft 365, [google-setup.md](google-setup.md) for Google Workspace.
 

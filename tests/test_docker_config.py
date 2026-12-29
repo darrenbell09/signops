@@ -36,6 +36,7 @@ def test_dockerfile_is_hardened_non_root_with_hashed_install_and_healthcheck():
     assert 'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8742"]' in text
     assert "/app/data" in text
     assert "/app/data/assets" in text
+    assert "MALLOC_ARENA_MAX=2" in text
 
 
 def test_dockerignore_excludes_secrets_data_and_vcs():

@@ -19,6 +19,8 @@ let state = {
   rulesEnabled: false, // 2c routes need SIGNOPS_ADMIN_TOKEN configured on the server
   peoplePage: 1,
   sessionUnlocked: false,
+  localSession: false,
+  localLogin: false,
   previewIsSample: false,
   templatePreviewVariant: "full",
   outlookAddin: "off",
@@ -1505,14 +1507,27 @@ async function startSignIn() {
   return false;
 }
 
+async function startLocalSession() {
+  const res = await rawFetch("/api/local-session");
+  if (!res.ok) return false;
+  const me = await res.json();
+  setCsrf(me.csrf_token);
+  state.localSession = true;
+  $("#whoamiName").textContent = `${me.email} · Admin`;
+  $("#whoami").hidden = false;
+  setSessionUnlocked(true);
+  await loadAll();
+  return true;
+}
+
 $("#signOutBtn").addEventListener("click", async () => {
   try {
-    await api("/auth/logout", { method: "POST" });
+    await api(state.localSession ? "/api/local-logout" : "/auth/logout", { method: "POST" });
   } catch {
     // the server ends the session either way once the CSRF check passes; reload to a clean state
   }
   setCsrf("");
-  window.location.assign("/");
+  window.location.assign(state.localSession ? "/login" : "/");
 });
 
 async function start() {
@@ -1523,6 +1538,7 @@ async function start() {
   state.tokenAccepted = health.admin_token_accepted !== false;
   state.rulesEnabled = state.tokenConfigured || state.sso;
   state.outlookAddin = health.outlook_addin || "off";
+  state.localLogin = !!health.local_login;
   if (!health.admin_required) {
     setSessionUnlocked(true);
     return loadAll();
@@ -1531,12 +1547,15 @@ async function start() {
   if (state.sso) {
     if (await startSignIn()) return;
     if (!state.tokenAccepted || !health.admin_token_configured) return;
-  } else if (!health.admin_token_configured) {
+  } else if (await startLocalSession()) {
+    return;
+  } else if (!health.admin_token_configured && !state.localLogin) {
     setStatus("SIGNOPS_ADMIN_TOKEN must be set on the server before this console can be used.", "err");
     return;
   }
   const form = $("#authForm");
   form.hidden = false;
+  $("#localLoginLink").hidden = !state.localLogin;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     setToken(form.token.value);

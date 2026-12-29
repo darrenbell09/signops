@@ -723,6 +723,14 @@ console access yet: list admins in `SSO_ADMIN_EMAILS` or add them in the console
   default (`--proxy-headers` is on and `--forwarded-allow-ips` defaults to `127.0.0.1`, or the
   `FORWARDED_ALLOW_IPS` environment variable). So a proxy on the same host needs no flag, but
   anything else on that host that can reach SignOps' port can also set the client address.
+  Local admin sign-in and setup do not use uvicorn's proxy headers. Set
+  `SIGNOPS_TRUSTED_PROXIES` to the proxy address (the VM installer sets the Docker bridge gateway).
+  When two proxies each append an address, as CloudFront and a load balancer do, set
+  `SIGNOPS_TRUSTED_PROXY_HOPS=2`.
+  SignOps then reads `X-Forwarded-For` and `X-Forwarded-Proto` only from that proxy, and
+  rate-limits the real client address. The Secure cookie flag is set when the browser used
+  HTTPS, including when `PUBLIC_BASE_URL` is `https://` and the proxy talks to SignOps over HTTP.
+  Leave `SIGNOPS_TRUSTED_PROXIES` empty when nothing proxies SignOps.
 - To cut off sign-in completely, delete the app registration (Entra) or OAuth client (Google).
 
 
