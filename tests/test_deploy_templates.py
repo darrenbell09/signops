@@ -94,6 +94,10 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert text.index("signops-db-password") < text.index("filestore instances create")
     assert "SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" in text
     assert "roles/file.editor" in text
+    assert "signopsFilestoreBackup" in text
+    assert "file.backups.create" in text
+    assert "file.instances.delete" not in text
+    assert "--max-instances=1" in text
     assert "signops-filestore-backup" in text
     assert "backupId=signops-daily" not in text
     assert "filestore backups create" in text
@@ -116,6 +120,9 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "--no-service-account" in prepare
     assert "--no-scopes" in prepare
     assert "trap cleanup EXIT" in prepare
+    assert "Could not delete" in prepare
+    assert "--max-run-duration=30m" in prepare
+    assert "--instance-termination-action=DELETE" in prepare
     assert '--subnet="$SUBNET"' in prepare
 
 

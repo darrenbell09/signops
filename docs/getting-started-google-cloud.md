@@ -34,7 +34,7 @@ This path uses **Open in Cloud Shell** and a guided tutorial. It does not use a 
 
 ## What Easy setup turns on
 
-- SignOps on Cloud Run
+- SignOps on Cloud Run, kept at one instance so the sign-in limit covers the site
 - A Cloud SQL PostgreSQL database
 - File storage for logos, reachable only from the SignOps subnet
 - Secrets in Secret Manager

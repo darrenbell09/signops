@@ -224,6 +224,7 @@ gcloud run deploy signops \
   --region="$REGION" \
   --service-account="$RUNTIME_SA" \
   --min-instances="$MIN_INSTANCES" \
+  --max-instances=1 \
   --cpu="$RUN_CPU" \
   --memory="$RUN_MEMORY" \
   --port=8742 \
@@ -246,9 +247,23 @@ BACKUP_SA="signops-backup@${PROJECT}.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$BACKUP_SA" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud iam service-accounts create signops-backup --display-name "SignOps Filestore backup" --project "$PROJECT"
 fi
-gcloud projects add-iam-policy-binding "$PROJECT" \
+BACKUP_ROLE="signopsFilestoreBackup"
+BACKUP_PERMISSIONS="file.backups.create,file.backups.get,file.instances.get,file.operations.get"
+if gcloud iam roles describe "$BACKUP_ROLE" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud iam roles update "$BACKUP_ROLE" --project "$PROJECT" --permissions="$BACKUP_PERMISSIONS" >/dev/null
+else
+  gcloud iam roles create "$BACKUP_ROLE" \
+    --project "$PROJECT" \
+    --title "SignOps Filestore backup" \
+    --permissions="$BACKUP_PERMISSIONS" >/dev/null
+fi
+gcloud projects remove-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:${BACKUP_SA}" \
   --role="roles/file.editor" \
+  --condition=None >/dev/null 2>&1 || true
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${BACKUP_SA}" \
+  --role="projects/${PROJECT}/roles/${BACKUP_ROLE}" \
   --condition=None >/dev/null
 
 SCHEDULER_SA="signops-scheduler@${PROJECT}.iam.gserviceaccount.com"

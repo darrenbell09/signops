@@ -17,8 +17,15 @@ die() { echo "$*" >&2; exit 1; }
 VM="signops-share-init"
 STARTUP="$(mktemp)"
 cleanup() {
+  local status=$?
   rm -f "$STARTUP"
-  gcloud compute instances delete "$VM" --zone="$ZONE" --project="$PROJECT" --quiet >/dev/null 2>&1 || true
+  if gcloud compute instances describe "$VM" --zone="$ZONE" --project="$PROJECT" >/dev/null 2>&1; then
+    if ! gcloud compute instances delete "$VM" --zone="$ZONE" --project="$PROJECT" --quiet; then
+      echo "Could not delete ${VM}. Delete that VM before using SignOps." >&2
+      exit 1
+    fi
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -49,6 +56,8 @@ gcloud compute instances create "$VM" \
   --subnet="$SUBNET" \
   --no-service-account \
   --no-scopes \
+  --max-run-duration=30m \
+  --instance-termination-action=DELETE \
   --metadata-from-file=startup-script="$STARTUP"
 
 ready=0
