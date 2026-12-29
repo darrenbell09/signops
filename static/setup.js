@@ -66,14 +66,27 @@ document.getElementById("urlForm").addEventListener("submit", async (event) => {
   }
 });
 
+function showM365Script(data) {
+  const box = document.getElementById("m365Script");
+  box.hidden = false;
+  box.textContent = data.script || "";
+  document.getElementById("m365SaveForm").hidden = false;
+}
+
 document.getElementById("m365PrepareBtn").addEventListener("click", async () => {
   showError("");
   try {
-    const data = await post("/api/connect/m365/prepare", {});
-    const box = document.getElementById("m365Script");
-    box.hidden = false;
-    box.textContent = data.script || "";
-    document.getElementById("m365SaveForm").hidden = false;
+    showM365Script(await post("/api/connect/m365/prepare", {}));
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("m365RotateBtn").addEventListener("click", async () => {
+  showError("");
+  if (!window.confirm("Replace the Microsoft 365 private key? The current key stops working after you upload the new certificate.")) return;
+  try {
+    showM365Script(await post("/api/connect/m365/rotate", { confirm: true }));
   } catch (err) {
     showError(err.message);
   }
@@ -96,7 +109,11 @@ document.getElementById("m365SaveForm").addEventListener("submit", async (event)
 document.getElementById("googleCommandBtn").addEventListener("click", async () => {
   showError("");
   try {
-    const res = await fetch("/api/connect/google/command", { credentials: "same-origin" });
+    const params = new URLSearchParams({
+      project_id: document.getElementById("googleProject").value.trim(),
+      runtime_principal: document.getElementById("googleRuntime").value.trim(),
+    });
+    const res = await fetch("/api/connect/google/command?" + params.toString(), { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const detail = data.detail;

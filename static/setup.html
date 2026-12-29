@@ -29,13 +29,17 @@
     </form>
     <section id="connectBox" hidden>
       <p>Connect Microsoft 365 or Google Workspace, or skip and use a CSV of licensed users.</p>
+      <p>Install the Microsoft Graph module once: <code>Install-Module Microsoft.Graph -Scope CurrentUser</code>. Run the script on your own computer. Do not run it in Azure Cloud Shell.</p>
       <p><button type="button" class="btn" id="m365PrepareBtn">Prepare Microsoft 365 script</button></p>
+      <p><button type="button" class="btn" id="m365RotateBtn">Replace the Microsoft certificate</button></p>
       <pre id="m365Script" hidden></pre>
       <form id="m365SaveForm" hidden>
         <label>Tenant ID <input id="m365Tenant" required /></label>
         <label>Client ID <input id="m365Client" required /></label>
         <button type="submit" class="btn">Save Microsoft 365 IDs</button>
       </form>
+      <label>Google Cloud project ID <input id="googleProject" /></label>
+      <label>SignOps runtime identity <input id="googleRuntime" placeholder="serviceAccount:signops-runtime@PROJECT.iam.gserviceaccount.com" /></label>
       <p><button type="button" class="btn" id="googleCommandBtn">Show Google Cloud Shell command</button></p>
       <pre id="googleCommand" hidden></pre>
       <form id="googleSaveForm" hidden>

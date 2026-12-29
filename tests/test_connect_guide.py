@@ -36,6 +36,9 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
     assert "usedevicecode" not in script.lower()
     assert "openssl" not in script.lower()
     assert "Connect-MgGraph" in script
+    assert "Install-Module Microsoft.Graph -Scope CurrentUser" in script
+    assert "Azure Cloud Shell" in script
+    assert "ACC_CLOUD" in script
     assert "-KeyCredentials @(@{" in script
     assert "-KeyCredentials @({" not in script
     assert "Mail." not in script
@@ -50,6 +53,15 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
     assert "PRIVATE KEY" in pem.read_text()
     dumped = str(body)
     assert "PRIVATE KEY" not in dumped
+    again = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert again.status_code == 200
+    assert again.json()["certificate_public_pem"] == body["certificate_public_pem"]
+    refused = client.post("/api/connect/m365/rotate", headers=AUTH, json={"confirm": False})
+    assert refused.status_code == 400
+    assert client.post("/api/connect/m365/prepare", headers=AUTH).json()["certificate_public_pem"] == body["certificate_public_pem"]
+    rotated = client.post("/api/connect/m365/rotate", headers=AUTH, json={"confirm": True})
+    assert rotated.status_code == 200
+    assert rotated.json()["certificate_public_pem"] != body["certificate_public_pem"]
 
 
 def test_m365_validate_fails_closed_without_consent(client, monkeypatch):
@@ -82,6 +94,11 @@ def test_google_easy_command_has_no_key_file(client, monkeypatch):
     assert "google-setup.sh" in body["command"]
     assert "gmail.settings.basic" in body["dwd_scope"]
     assert "key file" not in body["command"].lower()
+    assert "signops-demo" in body["command"]
+    prompted = client.get("/api/connect/google/command", headers=AUTH)
+    assert prompted.status_code == 200
+    assert "YOUR-SIGNOPS-PROJECT" not in prompted.json()["command"]
+    assert "read -r -p" in prompted.json()["command"]
 
 
 def test_google_save_rejects_my_customer_and_key_file_mode(client, monkeypatch):

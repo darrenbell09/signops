@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -45,6 +46,10 @@ class M365SaveBody(BaseModel):
     client_id: str = Field(min_length=8, max_length=80)
 
 
+class M365RotateBody(BaseModel):
+    confirm: bool = False
+
+
 class GoogleSaveBody(BaseModel):
     service_account_email: str = Field(min_length=8, max_length=200)
     customer_id: str = Field(min_length=2, max_length=40)
@@ -72,6 +77,11 @@ def _set_meta(db: Session, key: str, value: str) -> None:
 def cert_paths() -> tuple[Path, Path]:
     folder = setup_wizard.secrets_dir()
     return folder / "m365.pem", folder / "m365.cer"
+
+
+def certificate_exists() -> bool:
+    pem_path, cer_path = cert_paths()
+    return pem_path.is_file() and cer_path.is_file()
 
 
 def generate_m365_certificate() -> Path:
@@ -111,10 +121,25 @@ def public_certificate_pem() -> str:
 
 def m365_script(public_pem: str) -> str:
     pem = public_pem.strip()
-    return f"""# SignOps Microsoft 365 connect. Run in Azure Cloud Shell or Windows PowerShell.
-# Sign in with a browser window. Do not use a device code.
+    return f"""# SignOps Microsoft 365 connect.
+# Run this on your own computer in Windows PowerShell or PowerShell 7.
+# Do not run it in Azure Cloud Shell. Cloud Shell cannot open a browser and falls back to a device code.
+# Prerequisite: Install-Module Microsoft.Graph -Scope CurrentUser
 $ErrorActionPreference = 'Stop'
+if ($env:ACC_CLOUD -or $env:CLOUD_SHELL -or ($env:AZUREPS_HOST_ENVIRONMENT -match 'cloud-shell')) {{
+  throw 'Run this script on your own computer with a browser. Azure Cloud Shell cannot open that sign-in and would fall back to a device code.'
+}}
+if (-not [Environment]::UserInteractive) {{
+  throw 'Run this script in an interactive PowerShell window on your own computer so the browser sign-in can open.'
+}}
+if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {{
+  throw 'Install the Microsoft Graph module first: Install-Module Microsoft.Graph -Scope CurrentUser'
+}}
 Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All' -NoWelcome
+$context = Get-MgContext
+if (-not $context -or $context.AuthType -ne 'Delegated') {{
+  throw 'Microsoft sign-in did not finish with a browser sign-in. Run the script again on your own computer.'
+}}
 $certPem = @"
 {pem}
 "@
@@ -136,13 +161,41 @@ Write-Host "A Global Administrator or Privileged Role Administrator must grant a
 """
 
 
+_PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+_RUNTIME = re.compile(r"^(serviceAccount|user):[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$")
+
+
+def derived_google_ids() -> tuple[str, str]:
+    """Project and runtime identity from the environment, when this host already knows them."""
+    project = (os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCLOUD_PROJECT") or "").strip()
+    runtime = (os.environ.get("SIGNOPS_RUNTIME_PRINCIPAL") or "").strip()
+    email = (os.environ.get("SIGNOPS_RUNTIME_SERVICE_ACCOUNT") or "").strip()
+    if not runtime and email:
+        runtime = email if email.startswith("serviceAccount:") else f"serviceAccount:{email}"
+    return project, runtime
+
+
 def google_command(project_id: str, runtime_principal: str) -> str:
-    project = project_id or "YOUR-SIGNOPS-PROJECT"
-    runtime = runtime_principal or "serviceAccount:signops-runtime@YOUR-SIGNOPS-PROJECT.iam.gserviceaccount.com"
+    project = project_id.strip()
+    runtime = runtime_principal.strip()
+    if not project or not runtime:
+        derived_project, derived_runtime = derived_google_ids()
+        project = project or derived_project
+        runtime = runtime or derived_runtime
+    if project and not _PROJECT_ID.fullmatch(project):
+        raise _plain("bad_project", "Enter the Google Cloud project ID for SignOps.")
+    if runtime and not _RUNTIME.fullmatch(runtime):
+        raise _plain("bad_runtime", "Enter the SignOps runtime identity, for example serviceAccount:signops-runtime@PROJECT.iam.gserviceaccount.com.")
+    if project and runtime:
+        return (
+            "bash scripts/google-setup.sh "
+            f"--project {project} "
+            f"--runtime-principal '{runtime}'"
+        )
     return (
-        "bash google-setup.sh "
-        f"--project {project} "
-        f"--runtime-principal '{runtime}'"
+        "bash -c 'read -r -p \"Google Cloud project ID: \" PROJECT; "
+        "read -r -p \"SignOps runtime identity: \" RUNTIME; "
+        "bash scripts/google-setup.sh --project \"$PROJECT\" --runtime-principal \"$RUNTIME\"'"
     )
 
 
@@ -194,6 +247,10 @@ def _assert_safe_script(script: str) -> None:
     lowered = script.lower()
     if "usedevicecode" in lowered or "device authentication" in lowered or "openssl" in lowered:
         raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+    if "cloud shell" not in lowered or "install-module microsoft.graph -scope currentuser" not in lowered:
+        raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+    if "connect-mggraph" in lowered and "azure cloud shell" not in lowered:
+        raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
     if "PRIVATE KEY" in script:
         raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
     for banned in ("Mail.", "Directory.ReadWrite", "User.ReadWrite"):
@@ -208,7 +265,8 @@ def _assert_safe_script(script: str) -> None:
 @router.post("/api/connect/m365/prepare")
 def prepare_m365(request: Request):
     _require_admin_or_setup(request)
-    generate_m365_certificate()
+    if not certificate_exists():
+        generate_m365_certificate()
     public_pem = public_certificate_pem()
     script = m365_script(public_pem)
     _assert_safe_script(script)
@@ -219,6 +277,26 @@ def prepare_m365(request: Request):
         "private_key_stays_on_server": True,
         "script": script,
         "consent": "A Global Administrator or Privileged Role Administrator must grant admin consent.",
+        "prerequisite": "Install-Module Microsoft.Graph -Scope CurrentUser",
+        "run_on": "Run the script on your own computer. Do not run it in Azure Cloud Shell.",
+    }
+
+
+@router.post("/api/connect/m365/rotate")
+def rotate_m365(body: M365RotateBody, request: Request):
+    _require_admin_or_setup(request)
+    if not body.confirm:
+        raise _plain("confirm_required", "Replacing the Microsoft 365 certificate needs an explicit confirm. The current private key stays in place until you confirm.")
+    generate_m365_certificate()
+    public_pem = public_certificate_pem()
+    script = m365_script(public_pem)
+    _assert_safe_script(script)
+    return {
+        "ok": True,
+        "rotated": True,
+        "certificate_public_pem": public_pem,
+        "script": script,
+        "prerequisite": "Install-Module Microsoft.Graph -Scope CurrentUser",
     }
 
 
