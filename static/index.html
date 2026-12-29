@@ -8,14 +8,14 @@
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/builder/dist/builder.css" />
 </head>
-<body>
+<body class="is-locked">
   <div class="shell">
     <header class="top">
       <div class="brand">
         <img class="mark" src="/static/logo.svg" width="32" height="32" alt="" />
         <div>
           <p class="brand-name">SignOps</p>
-          <p class="brand-tag">IT-controlled signatures · vendor-agnostic</p>
+          <p class="brand-tag" id="orgName">IT-controlled signatures</p>
         </div>
       </div>
       <div class="top-actions">
@@ -32,24 +32,20 @@
       </div>
     </header>
 
-    <nav class="tabs" role="tablist" aria-label="IT studio">
-      <div class="tab-group" role="presentation">
-        <span class="tab-group-label">Setup</span>
-        <button type="button" class="tab active" data-tab="org">Organization</button>
-        <button type="button" class="tab" data-tab="assets">Assets</button>
-        <button type="button" class="tab" data-tab="legal">Legal notice</button>
+    <nav class="sidebar" aria-label="Console" inert>
+      <div class="nav-group">
+        <p class="nav-label">Design &amp; Target</p>
+        <button type="button" class="tab active" data-tab="template"><span class="nav-icon" data-icon="signatures" aria-hidden="true"></span>Signatures</button>
+        <button type="button" class="tab" data-tab="rules"><span class="nav-icon" data-icon="rules" aria-hidden="true"></span>Assignment rules</button>
+        <button type="button" class="tab" data-tab="people"><span class="nav-icon" data-icon="employees" aria-hidden="true"></span>Employees</button>
       </div>
-      <div class="tab-group" role="presentation">
-        <span class="tab-group-label">Signatures</span>
-        <button type="button" class="tab" data-tab="template">Template</button>
-        <button type="button" class="tab" data-tab="people">People</button>
-        <button type="button" class="tab" data-tab="rules">Assignment rules</button>
+      <div class="nav-group">
+        <p class="nav-label">Deliver &amp; Govern</p>
+        <button type="button" class="tab" data-tab="rollout"><span class="nav-icon" data-icon="deploy" aria-hidden="true"></span>Deploy &amp; rollout</button>
+        <button type="button" class="tab" data-tab="org"><span class="nav-icon" data-icon="settings" aria-hidden="true"></span>Settings &amp; brand</button>
       </div>
-      <div class="tab-group" role="presentation">
-        <span class="tab-group-label">Deliver</span>
-        <button type="button" class="tab" data-tab="preview">Preview &amp; export</button>
-        <button type="button" class="tab" data-tab="rollout">Rollout</button>
-        <button type="button" class="tab" data-tab="audit">Audit log</button>
+      <div class="nav-group end">
+        <button type="button" class="tab" data-tab="audit"><span class="nav-icon" data-icon="audit" aria-hidden="true"></span>Audit log</button>
       </div>
     </nav>
 
@@ -72,7 +68,17 @@
         <p id="localLoginLink" hidden><a href="/login">Sign in with the first admin email and password</a></p>
       </form>
 
-      <section class="panel active" id="panel-org">
+      <nav class="subnav" aria-label="Signatures" hidden>
+        <button type="button" class="subtab" data-tab="template">Editor</button>
+        <button type="button" class="subtab" data-tab="preview">Preview &amp; export</button>
+      </nav>
+      <nav class="subnav" aria-label="Settings and brand" hidden>
+        <button type="button" class="subtab" data-tab="org">Organization</button>
+        <button type="button" class="subtab" data-tab="assets">Assets</button>
+        <button type="button" class="subtab" data-tab="legal">Legal notices</button>
+      </nav>
+
+      <section class="panel" id="panel-org">
         <h1>Organization brand kit</h1>
         <p class="lede">IT-owned colors and identity. Employees cannot change these.</p>
         <form id="orgForm" class="grid-form">
@@ -216,7 +222,7 @@
         <div id="legalHistory" class="card-list"></div>
       </section>
 
-      <section class="panel" id="panel-template">
+      <section class="panel active" id="panel-template">
         <h1>Signature template</h1>
         <p class="lede">IT owns layout, CTA, and which links appear. End users cannot edit this. Use Visual Designer for drag-and-drop layouts, or keep Classic toggles.</p>
         <div class="inline-form template-picker-row" style="margin-bottom:12px;">
@@ -280,7 +286,7 @@
       </section>
 
       <section class="panel" id="panel-people">
-        <h1>People</h1>
+        <h1>Employees</h1>
         <p class="lede">Import a CSV, or run a read-only sync from Microsoft 365 or Google Workspace on the Directory sync page (admin token required).</p>
         <div id="peopleEmptyPanel" class="empty-panel" hidden>
           <p class="empty">No licensed users yet. Choose a starting path:</p>
@@ -376,7 +382,7 @@
       </section>
 
       <section class="panel" id="panel-rollout">
-        <h1>IT rollout</h1>
+        <h1>Deploy &amp; rollout</h1>
         <p class="lede">Deploy signatures centrally so licensed users never paste HTML. Department pins still set overrides for who gets which template; group and OU rules are on Assignment rules.</p>
         <form id="assignForm" class="grid-form">
           <label>Department

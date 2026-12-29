@@ -208,7 +208,7 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | PR | Status |
 |---|---|
 | R0 Plan and pre-build review | In review |
-| R1 Tokens and shell | Planned |
+| R1 Tokens and shell | In review |
 | R2 Command palette and feedback | Planned |
 | R3 Dashboard | Planned |
 | R4 Guided setup | Planned |
@@ -219,3 +219,7 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | R9 Post-build review | Planned |
 | R10 Designer package swap | Waiting for `signops-designer` PR #1 |
 | R11 Designer D1–D10 | Waiting for R10 |
+
+## 10. Build notes
+
+- **R1:** `static/shell.js` owns navigation. Tokens are in `static/styles.css` and `static/tokens.json`. The audit panel now also loads when it is the first screen after sign-in.

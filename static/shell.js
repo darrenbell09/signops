@@ -1,0 +1,54 @@
+// Console chrome: sidebar, sub-tabs and hash links. Navigation only; access is enforced by the API.
+import { $, $$ } from "./common.js";
+
+// A hash selects a panel only when it names one that exists.
+export function routeFromHash(hash, known) {
+  const name = String(hash || "").replace(/^#\/?/, "");
+  return known.includes(name) ? name : "";
+}
+
+export function knownRoutes() {
+  return [...new Set($$("[data-tab]").map((b) => b.dataset.tab))];
+}
+
+export function activeRoute() {
+  return $(".panel.active")?.id.replace("panel-", "") || "";
+}
+
+export function showRoute(name) {
+  let primary = name;
+  for (const nav of $$(".subnav")) {
+    const tabs = $$(".subtab", nav);
+    const inside = tabs.some((b) => b.dataset.tab === name);
+    nav.hidden = !inside;
+    if (inside) primary = tabs[0].dataset.tab;
+    for (const b of tabs) mark(b, b.dataset.tab === name);
+  }
+  for (const b of $$(".tab")) mark(b, b.dataset.tab === primary);
+  for (const panel of $$(".panel")) panel.classList.toggle("active", panel.id === `panel-${name}`);
+  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+}
+
+function mark(node, on) {
+  node.classList.toggle("active", on);
+  if (on) node.setAttribute("aria-current", "page");
+  else node.removeAttribute("aria-current");
+}
+
+export function initShell(go) {
+  for (const b of $$("[data-tab]")) b.addEventListener("click", () => go(b.dataset.tab));
+  const follow = () => {
+    const name = routeFromHash(location.hash, knownRoutes());
+    if (name && name !== activeRoute()) go(name);
+  };
+  window.addEventListener("hashchange", follow);
+  follow();
+  showRoute(activeRoute());
+}
+
+// Cosmetic: keeps empty forms out of view until the first successful load.
+export function revealConsole(orgName) {
+  document.body.classList.remove("is-locked");
+  $(".sidebar").inert = false;
+  $("#orgName").textContent = orgName || "IT-controlled signatures";
+}
