@@ -6,6 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import app.db as dbmod
+
 SETUP = "setup-token-for-tests-0123456789abcdef"
 
 
@@ -415,6 +417,34 @@ def test_local_login_caps_concurrent_password_checks(client, monkeypatch):
     assert peak <= 2
     assert 429 in codes
     assert set(codes) <= {401, 429}
+
+
+def test_password_slot_is_released_when_the_session_close_fails(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    from app import setup_wizard
+
+    real_session = dbmod.SessionLocal
+
+    def broken_session():
+        session = real_session()
+
+        def close():
+            raise RuntimeError("database connection dropped")
+
+        session.close = close
+        return session
+
+    monkeypatch.setattr(dbmod, "SessionLocal", broken_session)
+    for _ in range(2):
+        try:
+            client.post("/api/local-login", json={"email": "it@example.org", "password": "wrong-password"})
+        except RuntimeError:
+            pass
+    monkeypatch.setattr(dbmod, "SessionLocal", real_session)
+    setup_wizard.reset_runtime_state()
+    ok = client.post("/api/local-login", json={"email": "it@example.org", "password": "correct-horse-battery"})
+    assert ok.status_code == 200
 
 
 def test_unknown_local_login_email_still_checks_a_password(client, monkeypatch):

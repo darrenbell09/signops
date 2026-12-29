@@ -25,6 +25,8 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
+    # Keep freed password-hash buffers from sitting in one arena per worker thread.
+    MALLOC_ARENA_MAX=2 \
     # Default SQLite path under the writable data volume.
     DATABASE_URL=sqlite:////app/data/signops.db
 

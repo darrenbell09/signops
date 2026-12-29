@@ -732,8 +732,10 @@ def local_login(body: LocalLoginBody, request: Request):
         ))
         db.commit()
     finally:
-        db.close()
-        _password_slots.release()
+        try:
+            db.close()
+        finally:
+            _password_slots.release()
     _release_attempts(buckets)
     response = JSONResponse({"ok": True, "prompt_sso": True, "csrf_token": csrf})
     response.set_cookie(
