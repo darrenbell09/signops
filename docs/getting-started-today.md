@@ -1,6 +1,6 @@
-# Run SignOps today with Docker
+# Docker Compose (Advanced)
 
-This is the working path in the current release. Cloud buttons and the in-app wizard are **Coming in v0.5**.
+This is the Advanced path for people who already run Docker. Most IT admins should start at [Getting started](getting-started.md) and pick Azure, AWS, Google Cloud, or a VPS.
 
 You will install Docker, download SignOps, start it, and open it in your browser.
 

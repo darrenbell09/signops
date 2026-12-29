@@ -1,19 +1,15 @@
 # AWS Easy setup
 
-**Coming in v0.5.** The Launch Stack link and CloudFormation template are not in the current release.
-
-Until then, use [Run SignOps today with Docker](getting-started-today.md).
-
-## What you will need (when this ships)
+## What you need
 
 - An AWS account
 - A web browser
 
-You will not edit a `.env` file on the Easy path.
+You do not edit a `.env` file on the Easy path.
 
-## Easy setup: 5 steps (Coming in v0.5)
+## Easy setup: 5 steps
 
-1. Open the **Launch Stack** link and sign in.  
+1. Open the **Launch Stack** link and sign in. AWS requires that link to use the v0.5.0 template hosted on S3.  
    Screenshot placeholder: AWS Launch Stack link.
 
 2. Confirm the stack name and region. Easy defaults fill the rest.  
@@ -26,10 +22,10 @@ You will not edit a `.env` file on the Easy path.
 4. When the stack finishes, open **Outputs**. Copy the HTTPS address and the setup code.  
    Screenshot placeholder: CloudFormation Outputs.
 
-5. Open the HTTPS address. The in-app wizard continues from there.  
+5. Open the HTTPS address. Enter the setup code and finish the in-app wizard.  
    Screenshot placeholder: SignOps setup unlock screen.
 
-## What Easy setup will turn on
+## What Easy setup turns on
 
 - SignOps on Amazon ECS
 - A PostgreSQL database
@@ -38,14 +34,12 @@ You will not edit a `.env` file on the Easy path.
 - Backups
 - A load balancer address
 
-App Runner is not the SignOps path.
-
 The first address may be the load balancer name. A custom domain is Advanced setup, or a later step. Production use with real mail needs a trusted HTTPS certificate.
 
-## Advanced setup (Coming in v0.5)
+## Advanced setup
 
-Advanced setup will let you choose database size, compute size, region, custom domain, backup retention, and Multi-AZ if offered.
+Advanced setup lets you choose database size, compute size, region, custom domain, backup retention, and Multi-AZ if offered.
 
 ## After setup
 
-Connect Microsoft 365 or Google Workspace. Production use should switch from the first local admin to IT sign-in.
+Connect Microsoft 365 or Google Workspace. Switch from the first local admin to IT sign-in before production use.

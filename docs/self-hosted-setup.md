@@ -1,7 +1,6 @@
 # SignOps self-hosted setup: directory sync, Gmail push, IT sign-in, and server-side legal notice
 
-**Start here if SignOps is not running yet:** [Getting started](getting-started.md).  
-Cloud Easy setup is **Coming in v0.5**. Today’s install path is [Docker](getting-started-today.md).
+**Start here if SignOps is not running yet:** [Getting started](getting-started.md). Docker Compose is an Advanced option. The Easy path uses the in-app wizard script. The steps below are the Advanced click path.
 
 This guide is for the customer's IT team. Use it after the console opens.
 

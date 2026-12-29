@@ -392,7 +392,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 ### Remaining open-core work
 
 4. **Live client verification pass** — End-to-end live verification on Outlook for Mac, Outlook for iOS, New Outlook for Windows desktop, and Google Workspace Admin console Phase 3b Append footer paste; live verification of Outlook internal vs. external rules.
-5. **Easy setup** — Plan: [`docs/plans/easy-setup.md`](plans/easy-setup.md). Phase 0 pre-build security review: [`docs/plans/easy-setup-security-review.md`](plans/easy-setup-security-review.md). Phase 1 docs: [`docs/getting-started.md`](getting-started.md). Cloud buttons, installer, and in-app wizard remain **Coming in v0.5**. Today’s working path is Docker Compose.
+5. **Easy setup** — Plan: [`docs/plans/easy-setup.md`](plans/easy-setup.md). Phase 0 pre-build security review: [`docs/plans/easy-setup-security-review.md`](plans/easy-setup-security-review.md). Phase 1 docs: [`docs/getting-started.md`](getting-started.md). Easy setup ships Azure, AWS, Google Cloud, and VPS paths plus the in-app wizard. Docker Compose stays an Advanced option.
 
 ### Post-launch v0.4.1 backlog (planned — not shipped)
 
@@ -412,7 +412,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 | Date | Event |
 |---|---|
 | 2026-12-29 | Dependency security bumps for v0.5: `pyasn1` 0.6.5, `dnspython` 2.9.2, `opentelemetry-api` 1.45.2, builder `zod` 4.6.6. Visual designer client-side validation keeps Zod 3-style omitted-`props` defaults and short alert strings. `insane` 2.6.2 (via unused `@usewaypoint/block-text`) has no patched release. |
-| 2026-12-29 | Easy-setup Phase 0 security review (`docs/plans/easy-setup-security-review.md`) and Phase 1 plain-English docs: Getting started, per-target guides marked Coming in v0.5, Docker path kept as today’s option, Advanced setup, troubleshooting rewrite. No product change. |
+| 2026-12-29 | Easy-setup Phase 0 security review (`docs/plans/easy-setup-security-review.md`) and Phase 1 plain-English docs: Getting started, per-target guides, Docker Compose kept as an Advanced option, Advanced setup, troubleshooting rewrite. No product change. |
 | 2026-12-29 | **v0.4.1 item:** advisory Deliverability Check warning when an uploaded PNG logo is dark on a transparent background (may disappear in client dark mode). Local files only; remote URLs are not fetched; never blocks save. |
 | 2026-12-29 | Easy-setup plan added (`docs/plans/easy-setup.md`): recommended Deploy to Azure path, in-app first-run wizard, plain-English quick start, threat model, and phased delivery. Planning only; no product change. |
 | 2026-12-29 | Easy-setup plan revised: Azure stays first for Microsoft 365 shops, with equal AWS, Google Cloud, and VPS options; Easy setup and Advanced setup on each deploy path and in the shared in-app wizard; honest Easy step counts; decisions 1, 2, and 7 resolved. Planning only; no product change. |

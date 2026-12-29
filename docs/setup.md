@@ -2,13 +2,7 @@
 
 Start here: [Getting started](getting-started.md). That page lets you choose where to run SignOps.
 
-## What you can do today
-
-Cloud buttons, the Linux installer, and the in-app first-run wizard are **Coming in v0.5**.
-
-The working path now is Docker Compose: [Run SignOps today with Docker](getting-started-today.md).
-
-## Choose a host (Coming in v0.5)
+## Choose a host
 
 - [Azure](getting-started-azure.md) — listed first for Microsoft 365
 - [AWS](getting-started-aws.md)
@@ -17,10 +11,12 @@ The working path now is Docker Compose: [Run SignOps today with Docker](getting-
 
 ## After SignOps is running
 
-1. Sign in to the console.
-2. Set the organization name and logo.
-3. Add licensed users from a CSV, or connect the directory.
-4. Preview a signature.
+1. Enter the setup code.
+2. Create the first admin.
+3. Confirm the public address.
+4. Add licensed users from a CSV, or connect the directory.
+5. Preview a signature.
+6. Switch to Microsoft or Google IT sign-in.
 
 - Microsoft 365 directory: [self-hosted-setup.md](self-hosted-setup.md)
 - Google Workspace: [google-setup.md](google-setup.md)
@@ -29,6 +25,6 @@ The working path now is Docker Compose: [Run SignOps today with Docker](getting-
 
 ## Advanced
 
-Python, manual `.env`, PostgreSQL, production HTTPS, and IT sign-in: [Advanced setup](advanced.md).
+Docker Compose, Python, manual `.env`, PostgreSQL, production HTTPS, and IT sign-in: [Advanced setup](advanced.md).
 
 If something fails: [Troubleshooting](troubleshooting.md).

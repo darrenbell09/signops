@@ -9,9 +9,8 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 | Guide | Read it for |
 |---|---|
 | [Getting started](docs/getting-started.md) | Choose where to run SignOps. Plain-English first steps |
-| [Run SignOps today with Docker](docs/getting-started-today.md) | The working install path in the current release |
 | [Setup hub](docs/setup.md) | Links for first run, directory connect, and Advanced setup |
-| [Advanced setup](docs/advanced.md) | Docker details, Python, `.env`, PostgreSQL, production HTTPS, IT sign-in |
+| [Advanced setup](docs/advanced.md) | Docker Compose, Python, `.env`, PostgreSQL, production HTTPS, IT sign-in |
 | [How SignOps works](docs/architecture.md) | Architecture, stack, repo layout, and the end-to-end flow from IT setup to a delivered signature |
 | [Troubleshooting](docs/troubleshooting.md) | What you see, what it means, and what to do |
 | [Self-hosted setup](docs/self-hosted-setup.md) | Directory sync, Gmail signature push, IT sign-in and the server-side legal notice, in detail |
@@ -50,32 +49,18 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Quick start: choose where to run SignOps
 
-Cloud buttons, the Linux installer, and the in-app first-run wizard are **Coming in v0.5**. They are not in this release.
-
-| Choice | Status | Guide |
+| Choice | Easy setup | Guide |
 |---|---|---|
-| Azure (start here for Microsoft 365) | Coming in v0.5 | [docs/getting-started-azure.md](docs/getting-started-azure.md) |
-| AWS | Coming in v0.5 | [docs/getting-started-aws.md](docs/getting-started-aws.md) |
-| Google Cloud | Coming in v0.5 | [docs/getting-started-google-cloud.md](docs/getting-started-google-cloud.md) |
-| A VPS, for example AWS Lightsail | Coming in v0.5 | [docs/getting-started-vps.md](docs/getting-started-vps.md) |
-| Docker on a computer you control | Available now | [docs/getting-started-today.md](docs/getting-started-today.md) |
+| Azure (start here for Microsoft 365) | 4 steps | [docs/getting-started-azure.md](docs/getting-started-azure.md) |
+| AWS | 5 steps | [docs/getting-started-aws.md](docs/getting-started-aws.md) |
+| Google Cloud | 6 steps | [docs/getting-started-google-cloud.md](docs/getting-started-google-cloud.md) |
+| A VPS, for example AWS Lightsail | 6 steps | [docs/getting-started-vps.md](docs/getting-started-vps.md) |
 
-**Today’s working path (short version).** Install Docker, then:
+After deploy, open the HTTPS address, enter the setup code, and finish the in-app wizard.
 
-```bash
-git clone https://github.com/darrenbell09/signops.git
-cd signops
-./scripts/setup.sh --defaults    # Windows PowerShell: .\scripts\setup.ps1 --defaults
-mkdir -p data/assets && sudo chown -R 10001:10001 data
-docker compose up -d
-```
+Docker Compose, Python, manual `.env`, PostgreSQL, and production HTTPS: [docs/advanced.md](docs/advanced.md).
 
-Open [http://127.0.0.1:8742](http://127.0.0.1:8742) and paste the admin token the setup script printed. Save that token in a password manager.
-
-Full numbered steps: [docs/getting-started-today.md](docs/getting-started-today.md).  
-Python, manual `.env`, PostgreSQL, and production HTTPS: [docs/advanced.md](docs/advanced.md).
-
-There is no open console. Management routes stay closed until an admin token (at least 24 characters) or IT sign-in is configured. Settings live in a git-ignored `.env` file. Full list: [`.env.example`](.env.example).
+There is no open console. Management routes stay closed until setup finishes, or until an admin token (at least 24 characters) or IT sign-in is configured.
 
 ### Tests
 

@@ -1,7 +1,6 @@
 # Connect SignOps to Google Workspace
 
-**Start here if SignOps is not running yet:** [Getting started](getting-started.md).  
-Cloud Easy setup is **Coming in v0.5**. Today’s install path is [Docker](getting-started-today.md).
+**Start here if SignOps is not running yet:** [Getting started](getting-started.md). Docker Compose is an Advanced option. The Easy path shows the Cloud Shell command in the in-app wizard.
 
 About 10 minutes, done once by a Google Workspace **super admin**. You run one script in
 Google Cloud Shell and make one paste in the Google Admin console. No passwords or keys are

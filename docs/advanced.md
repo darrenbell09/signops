@@ -2,7 +2,7 @@
 
 This page is for people who already run servers, Docker, or Python. If you are new to SignOps, start at [Getting started](getting-started.md).
 
-Today’s working install is [Docker Compose](getting-started-today.md). Cloud Easy setup is **Coming in v0.5**.
+Docker Compose is an Advanced option: [Docker Compose](getting-started-today.md).
 
 ## Docker Compose details
 
@@ -29,7 +29,7 @@ Never leave `POSTGRES_PASSWORD` at the compose default `changeme`.
 
 ## Setup wizard (command line)
 
-The current wizard writes `.env`. It is not the in-app wizard planned for v0.5.
+The command-line wizard writes `.env` for Docker and local Python. Cloud and VPS Easy setup use the in-app wizard after deploy.
 
 ```bash
 python scripts/setup.py              # interactive

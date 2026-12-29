@@ -93,7 +93,7 @@ These apply to every later phase.
 
 ## 5. Azure template
 
-Easy path (Coming in v0.5): Deploy to Azure, confirm the short form, copy Outputs, open the HTTPS URL.
+Easy path: Deploy to Azure, confirm the short form, copy Outputs, open the HTTPS URL.
 
 ### 5.1 Threats, mitigations, invariants
 
@@ -120,7 +120,7 @@ Easy path (Coming in v0.5): Deploy to Azure, confirm the short form, copy Output
 
 ## 6. AWS template
 
-Easy path (Coming in v0.5): CloudFormation Launch Stack from an S3 template URL, confirm, create, copy Outputs, open the URL.
+Easy path: CloudFormation Launch Stack from an S3 template URL, confirm, create, copy Outputs, open the URL.
 
 ### 6.1 Threats, mitigations, invariants
 
@@ -147,7 +147,7 @@ Easy path (Coming in v0.5): CloudFormation Launch Stack from an S3 template URL,
 
 ## 7. Google Cloud deploy
 
-Easy path (Coming in v0.5): Open in Cloud Shell, pick a project, follow the Easy tutorial, copy the `run.app` URL and setup code, open the URL. A supported “Run on Google Cloud” button is UNVERIFIED and must not be published unless a later review finds official support.
+Easy path: Open in Cloud Shell, pick a project, follow the Easy tutorial, copy the `run.app` URL and setup code, open the URL. A supported “Run on Google Cloud” button is UNVERIFIED and must not be published unless a later review finds official support.
 
 ### 7.1 Threats, mitigations, invariants
 
@@ -174,7 +174,7 @@ Easy path (Coming in v0.5): Open in Cloud Shell, pick a project, follow the Easy
 
 ## 8. Linux VM installer (VPS)
 
-Easy path (Coming in v0.5): create the VM, paste the installer as the launch script, turn backups on, open the printed URL. No SignOps marketplace image exists today.
+Easy path: create the VM, paste the installer as the launch script, turn backups on, open the printed URL. No SignOps marketplace image exists today.
 
 ### 8.1 Threats, mitigations, invariants
 

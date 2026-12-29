@@ -4,7 +4,23 @@ Each item has three parts: what you see, what it means, and what to do.
 
 Start with the page you were on. You do not need `curl` for the common cases.
 
-Cloud Easy setup and the in-app wizard are **Coming in v0.5**. Today’s install path is [Docker](getting-started-today.md).
+Start with the host you chose in [Getting started](getting-started.md). Docker Compose is an [Advanced](advanced.md) option.
+
+## The setup code is not accepted
+
+**What you see.** Setup says the code is not valid, or asks you to enter the setup code first.
+
+**What it means.** SignOps needs the one-time setup code from the deploy output. Knowing the web address is not enough.
+
+**What to do.** Copy the setup code from Azure Outputs, CloudFormation Outputs, Cloud Shell, or the VM installer output. Paste it with no extra spaces. If setup already finished, `/setup` is closed.
+
+## Microsoft 365 has not approved SignOps
+
+**What you see.** Setup says Microsoft 365 has not approved SignOps yet.
+
+**What it means.** The two read-only permissions are not consented.
+
+**What to do.** Sign in as a Global Administrator or Privileged Role Administrator and accept the two read-only permissions. Then validate again.
 
 ## SignOps will not start
 
