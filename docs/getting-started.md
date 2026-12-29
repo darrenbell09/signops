@@ -13,7 +13,7 @@ Pick the place that matches the cloud your organization already uses.
 | [Azure](getting-started-azure.md) | Microsoft 365 shops. Start here if you already use Microsoft. | 4 steps |
 | [AWS](getting-started-aws.md) | Organizations already on AWS | 5 steps |
 | [Google Cloud](getting-started-google-cloud.md) | Google Workspace shops, or anyone already on Google Cloud | 6 steps |
-| [A VPS](getting-started-vps.md) | A low-cost Linux server, for example AWS Lightsail, or a server you already have | 6 steps |
+| [A VPS](getting-started-vps.md) | A low-cost Linux server, for example AWS Lightsail, or a server you already have | 7 steps |
 
 **VPS** means a virtual private server: a Linux computer you rent in the cloud.
 

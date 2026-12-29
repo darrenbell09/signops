@@ -9,30 +9,44 @@ No provider currently offers a SignOps marketplace image. Easy setup on a VPS is
 - An account on the VPS provider
 - A web browser
 
-## Easy setup on Lightsail: 6 steps
+## Easy setup on Lightsail: 7 steps
 
-1. Start creating a Linux instance.  
+1. Start creating a Linux instance. Use a base Linux image such as Ubuntu.  
    Screenshot placeholder: Lightsail create instance.
 
 2. Choose the Easy size named in the docs.  
    Screenshot placeholder: Lightsail size choice.
 
-3. Paste the installer launch script. Turn on automatic snapshots.  
+3. Paste this launch script. Turn on automatic snapshots.  
    A **snapshot** is a backup of the whole server.  
+   The launch script downloads the installer and runs it with bash.
+
+```bash
+#!/bin/bash
+set -euo pipefail
+apt-get update -y
+apt-get install -y curl ca-certificates
+curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
+bash install-vm.sh --release v0.5.0 --source-url https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
+```
+
    Screenshot placeholder: launch script and snapshots.
 
 4. Create the instance and wait.  
    Screenshot placeholder: instance running.
 
-5. Copy the setup code from the documented output location. Open the printed address.  
+5. Open the instance **Networking** tab. Add an **HTTPS** rule for TCP port 443 on the IPv4 firewall and the IPv6 firewall. A new Lightsail Linux instance opens SSH and HTTP only. SignOps first-run uses HTTPS.  
+   Screenshot placeholder: Lightsail HTTPS firewall rule.
+
+6. Copy the setup code from the instance launch-script output. Open the printed HTTPS address.  
    Screenshot placeholder: setup code and address.
 
-6. Enter the setup code and finish the in-app wizard.  
+7. Enter the setup code and finish the in-app wizard.  
    Screenshot placeholder: SignOps setup unlock screen.
 
 ## HTTPS on a VPS
 
-The installer handles HTTPS on the server.
+The installer handles HTTPS on the server. The provider firewall must allow TCP port 443.
 
 Until a DNS name points at the server, the first address may show a browser warning. Use that address only to finish setup. Production use with real mail needs a trusted certificate.
 

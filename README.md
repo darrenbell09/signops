@@ -54,7 +54,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 | Azure (start here for Microsoft 365) | 4 steps | [docs/getting-started-azure.md](docs/getting-started-azure.md) |
 | AWS | 5 steps | [docs/getting-started-aws.md](docs/getting-started-aws.md) |
 | Google Cloud | 6 steps | [docs/getting-started-google-cloud.md](docs/getting-started-google-cloud.md) |
-| A VPS, for example AWS Lightsail | 6 steps | [docs/getting-started-vps.md](docs/getting-started-vps.md) |
+| A VPS, for example AWS Lightsail | 7 steps | [docs/getting-started-vps.md](docs/getting-started-vps.md) |
 
 After deploy, open the HTTPS address, enter the setup code, and finish the in-app wizard.
 
