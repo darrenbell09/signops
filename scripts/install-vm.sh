@@ -166,6 +166,7 @@ docker pull "ghcr.io/darrenbell09/signops:${IMAGE_TAG}"
 docker pull "$CADDY_IMAGE"
 docker rm -f signops >/dev/null 2>&1 || true
 docker run -d --name signops --restart unless-stopped \
+  --security-opt no-new-privileges:true \
   --env-file "$ENV_FILE" \
   -p 127.0.0.1:8742:8742 \
   -v "${DATA_DIR}:/app/data" \
@@ -173,6 +174,9 @@ docker run -d --name signops --restart unless-stopped \
 
 if [[ -n "$DOMAIN" ]]; then
   cat > /etc/caddy/Caddyfile <<EOF
+{
+  admin off
+}
 ${DOMAIN} {
   reverse_proxy 127.0.0.1:8742
 }
@@ -184,6 +188,9 @@ else
     -subj "/CN=${PUBLIC_HOST}" >/dev/null 2>&1
   chmod 600 /etc/caddy/signops-first-run.key
   cat > /etc/caddy/Caddyfile <<EOF
+{
+  admin off
+}
 :443 {
   tls /etc/caddy/signops-first-run.crt /etc/caddy/signops-first-run.key
   reverse_proxy 127.0.0.1:8742
@@ -192,6 +199,7 @@ EOF
 fi
 docker rm -f signops-https >/dev/null 2>&1 || true
 docker run -d --name signops-https --restart unless-stopped --network host \
+  --security-opt no-new-privileges:true \
   -v /etc/caddy:/etc/caddy \
   "$CADDY_IMAGE"
 
@@ -203,7 +211,8 @@ stamp=\$(date +%Y%m%d)
 mkdir -p "${BACKUP_DIR}"
 chmod 700 "${BACKUP_DIR}"
 stage=\$(mktemp -d)
-sqlite3 /var/lib/signops/data/signops.db ".backup '\${stage}/signops.db'"
+trap 'rm -rf "\${stage}"' EXIT
+sqlite3 /var/lib/signops/data/signops.db ".timeout 10000" ".backup '\${stage}/signops.db'"
 if [ -d /var/lib/signops/data/assets ]; then
   cp -a /var/lib/signops/data/assets "\${stage}/assets"
 fi

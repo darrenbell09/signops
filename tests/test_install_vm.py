@@ -34,6 +34,10 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert ".backup" in text
     assert "tar -C /var/lib/signops" not in text
     assert "SIGNOPS_TRUSTED_PROXIES" in text
+    assert "no-new-privileges:true" in text
+    assert "admin off" in text
+    assert ".timeout 10000" in text
+    assert "trap 'rm -rf" in text
     assert "X-aws-ec2-metadata-token-ttl-seconds" in text
     assert "X-aws-ec2-metadata-token:" in text
     assert "/metadata/v1/interfaces/public/0/ipv4/address" in text
