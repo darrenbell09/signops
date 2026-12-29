@@ -664,7 +664,12 @@ def finish(request: Request):
     finally:
         db.close()
     cached_settings.cache_clear()
-    apply_setup_overlay(cached_settings())
+    settings = cached_settings()
+    apply_setup_overlay(settings)
+    # connect_guide imports setup_wizard, so this import stays local.
+    from app.connect_guide import apply_connect_overlay
+
+    apply_connect_overlay(settings)
     _setup_sessions.clear()
     response = JSONResponse({
         "ok": True,

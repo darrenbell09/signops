@@ -49,4 +49,4 @@ Advanced setup lets you choose database size, Cloud Run size, region, custom dom
 
 ## After setup
 
-Connect Google Workspace with the wizard Cloud Shell command, or follow [google-setup.md](google-setup.md). Switch from the first local admin to Google IT sign-in before production use.
+Connect Google Workspace with the wizard Cloud Shell command. Enter the Google Cloud project ID and the SignOps runtime identity, or let the command ask for them. The Advanced steps are in [google-setup.md](google-setup.md). Switch from the first local admin to Google IT sign-in before production use.

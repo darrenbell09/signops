@@ -59,11 +59,94 @@ document.getElementById("urlForm").addEventListener("submit", async (event) => {
   try {
     await post("/api/setup/url", { public_base_url: document.getElementById("publicUrl").value });
     document.getElementById("urlForm").hidden = true;
-    document.getElementById("finishBox").hidden = false;
-    document.getElementById("setupLead").textContent = "Finish setup.";
+    document.getElementById("connectBox").hidden = false;
+    document.getElementById("setupLead").textContent = "Connect the directory, or skip and use a CSV.";
   } catch (err) {
     showError(err.message);
   }
+});
+
+function showM365Script(data) {
+  const box = document.getElementById("m365Script");
+  box.hidden = false;
+  box.textContent = data.script || "";
+  document.getElementById("m365SaveForm").hidden = false;
+}
+
+document.getElementById("m365PrepareBtn").addEventListener("click", async () => {
+  showError("");
+  try {
+    showM365Script(await post("/api/connect/m365/prepare", {}));
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("m365RotateBtn").addEventListener("click", async () => {
+  showError("");
+  if (!window.confirm("Replace the Microsoft 365 private key now? The current key stops working immediately. Upload the new certificate before directory sync can run again.")) return;
+  try {
+    showM365Script(await post("/api/connect/m365/rotate", { confirm: true }));
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("m365SaveForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showError("");
+  try {
+    await post("/api/connect/m365/save", {
+      tenant_id: document.getElementById("m365Tenant").value,
+      client_id: document.getElementById("m365Client").value,
+    });
+    await post("/api/connect/m365/validate", {});
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("googleCommandBtn").addEventListener("click", async () => {
+  showError("");
+  try {
+    const params = new URLSearchParams({
+      project_id: document.getElementById("googleProject").value.trim(),
+      runtime_principal: document.getElementById("googleRuntime").value.trim(),
+    });
+    const res = await fetch("/api/connect/google/command?" + params.toString(), { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = data.detail;
+      const message = typeof detail === "string" ? detail : (detail && detail.message) || "Setup failed.";
+      throw new Error(message);
+    }
+    const box = document.getElementById("googleCommand");
+    box.hidden = false;
+    box.textContent = (data.command || "") + "\n\n" + (data.warning || "");
+    document.getElementById("googleSaveForm").hidden = false;
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("googleSaveForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showError("");
+  try {
+    await post("/api/connect/google/save", {
+      service_account_email: document.getElementById("googleEmail").value,
+      customer_id: document.getElementById("googleCustomer").value,
+    });
+    await post("/api/connect/google/validate", {});
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("connectDoneBtn").addEventListener("click", () => {
+  document.getElementById("connectBox").hidden = true;
+  document.getElementById("finishBox").hidden = false;
+  document.getElementById("setupLead").textContent = "Finish setup.";
 });
 
 document.getElementById("finishBtn").addEventListener("click", async () => {

@@ -1,0 +1,194 @@
+"""Guided Microsoft 365 and Google connect invariants."""
+
+from pathlib import Path
+
+from app.connect_guide import cert_paths
+
+ADMIN = "admin-token-for-tests-0123456789abcdef"
+AUTH = {"Authorization": f"Bearer {ADMIN}"}
+SETUP = "setup-token-for-tests-0123456789abcdef"
+
+
+def _token(monkeypatch):
+    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+
+def _wizard(monkeypatch):
+    monkeypatch.setenv("SIGNOPS_SETUP_TOKEN", SETUP)
+    from app.config import get_settings
+    from app.setup_wizard import reset_runtime_state
+
+    get_settings.cache_clear()
+    reset_runtime_state()
+
+
+def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
+    _token(monkeypatch)
+    res = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert res.status_code == 200
+    body = res.json()
+    script = body["script"]
+    assert body["permissions"] == ["User.Read.All", "GroupMember.Read.All"]
+    assert "User.Read.All" in script and "GroupMember.Read.All" in script
+    assert "usedevicecode" not in script.lower()
+    assert "openssl" not in script.lower()
+    assert "Connect-MgGraph" in script
+    assert "Install-Module Microsoft.Graph -Scope CurrentUser" in script
+    assert "Azure Cloud Shell" in script
+    assert "ACC_CLOUD" in script
+    assert "TokenCredentialType" in script
+    assert "InteractiveBrowser" in script
+    assert "Linux cannot be used" in script
+    assert "WSL_DISTRO_NAME" in script
+    assert "OSPlatform]::Windows" in script
+    assert "$env:OS -eq 'Windows_NT'" not in script
+    assert "-KeyCredentials @(@{" in script
+    assert "-KeyCredentials @({" not in script
+    assert "Mail." not in script
+    assert "Directory.ReadWrite" not in script
+    assert "PRIVATE KEY" not in script
+    assert "BEGIN CERTIFICATE" in body["certificate_public_pem"]
+    assert "PRIVATE KEY" not in body["certificate_public_pem"]
+    assert "cert_path" not in body
+    pem, cer = cert_paths()
+    assert pem.is_file() and cer.is_file()
+    assert oct(pem.stat().st_mode & 0o777) == "0o600"
+    assert "PRIVATE KEY" in pem.read_text()
+    dumped = str(body)
+    assert "PRIVATE KEY" not in dumped
+    again = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert again.status_code == 200
+    assert again.json()["certificate_public_pem"] == body["certificate_public_pem"]
+    refused = client.post("/api/connect/m365/rotate", headers=AUTH, json={"confirm": False})
+    assert refused.status_code == 400
+    assert client.post("/api/connect/m365/prepare", headers=AUTH).json()["certificate_public_pem"] == body["certificate_public_pem"]
+    rotated = client.post("/api/connect/m365/rotate", headers=AUTH, json={"confirm": True})
+    assert rotated.status_code == 200
+    assert rotated.json()["certificate_public_pem"] != body["certificate_public_pem"]
+
+
+def test_prepare_rebuilds_missing_public_cert_without_replacing_the_key(client, monkeypatch):
+    _token(monkeypatch)
+    first = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert first.status_code == 200
+    pem, cer = cert_paths()
+    private_before = pem.read_bytes()
+    cer.unlink()
+    again = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert again.status_code == 200
+    assert pem.read_bytes() == private_before
+    assert cer.is_file()
+    assert again.json()["certificate_public_pem"] == first.json()["certificate_public_pem"]
+
+
+def test_m365_validate_fails_closed_without_consent(client, monkeypatch):
+    _token(monkeypatch)
+    client.post("/api/connect/m365/prepare", headers=AUTH)
+    client.post("/api/connect/m365/save", headers=AUTH, json={
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "client_id": "22222222-2222-2222-2222-222222222222",
+    })
+
+    def boom(self):
+        raise RuntimeError("consent")
+
+    monkeypatch.setattr("app.connect_guide.Microsoft365DirectoryProvider.fetch", boom)
+    res = client.post("/api/connect/m365/validate", headers=AUTH)
+    assert res.status_code == 403
+    assert "Global Administrator" in res.json()["detail"]["message"]
+    assert "consent" not in res.json()["detail"]["message"].lower() or "approved" in res.json()["detail"]["message"]
+
+
+def test_google_easy_command_has_no_key_file(client, monkeypatch):
+    _token(monkeypatch)
+    res = client.get("/api/connect/google/command", headers=AUTH, params={
+        "project_id": "signops-demo",
+        "runtime_principal": "serviceAccount:signops-runtime@signops-demo.iam.gserviceaccount.com",
+    })
+    assert res.status_code == 200
+    body = res.json()
+    assert body["key_file"] is False
+    assert "google-setup.sh" in body["command"]
+    assert "gmail.settings.basic" in body["dwd_scope"]
+    assert "key file" not in body["command"].lower()
+    assert "signops-demo" in body["command"]
+    prompted = client.get("/api/connect/google/command", headers=AUTH)
+    assert prompted.status_code == 200
+    assert "YOUR-SIGNOPS-PROJECT" not in prompted.json()["command"]
+    assert "read -r -p" in prompted.json()["command"]
+
+
+def test_google_save_rejects_my_customer_and_key_file_mode(client, monkeypatch):
+    _token(monkeypatch)
+    bad = client.post("/api/connect/google/save", headers=AUTH, json={
+        "service_account_email": "signops-sync@signops-demo.iam.gserviceaccount.com",
+        "customer_id": "my_customer",
+    })
+    assert bad.status_code == 400
+    assert "Customer ID" in bad.json()["detail"]["message"]
+    ok = client.post("/api/connect/google/save", headers=AUTH, json={
+        "service_account_email": "signops-sync@signops-demo.iam.gserviceaccount.com",
+        "customer_id": "C0xxxxxxx",
+    })
+    assert ok.status_code == 200
+    assert ok.json()["auth_mode"] == "keyless"
+
+
+def test_connect_requires_admin(client):
+    assert client.post("/api/connect/m365/prepare").status_code == 503
+
+
+def test_connect_requires_token_when_admin_is_configured(client, monkeypatch):
+    _token(monkeypatch)
+    assert client.post("/api/connect/m365/prepare").status_code == 401
+
+
+def test_wizard_connect_requires_setup_session(client, monkeypatch):
+    _wizard(monkeypatch)
+    assert client.post("/api/connect/m365/prepare").status_code == 401
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    res = client.post("/api/connect/m365/prepare")
+    assert res.status_code == 200
+    assert "PRIVATE KEY" not in res.text
+
+
+def test_finish_keeps_saved_directory_settings(client, monkeypatch):
+    _wizard(monkeypatch)
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
+    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    assert client.post("/api/connect/m365/prepare").status_code == 200
+    assert client.post("/api/connect/m365/save", json={
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "client_id": "22222222-2222-2222-2222-222222222222",
+    }).status_code == 200
+    assert client.post("/api/setup/finish", json={}).status_code == 200
+    from app.config import get_settings
+
+    settings = get_settings()
+    assert settings.m365_tenant_id == "11111111-1111-1111-1111-111111111111"
+    assert settings.m365_client_id == "22222222-2222-2222-2222-222222222222"
+
+
+def test_explicit_directory_env_overrides_saved_connect_settings(client, monkeypatch):
+    _wizard(monkeypatch)
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
+    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    assert client.post("/api/connect/m365/prepare").status_code == 200
+    assert client.post("/api/connect/m365/save", json={
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "client_id": "22222222-2222-2222-2222-222222222222",
+    }).status_code == 200
+    assert client.post("/api/setup/finish", json={}).status_code == 200
+    monkeypatch.setenv("M365_TENANT_ID", "33333333-3333-3333-3333-333333333333")
+    from app.config import get_settings
+    from app.connect_guide import apply_connect_overlay
+
+    get_settings.cache_clear()
+    settings = get_settings()
+    apply_connect_overlay(settings)
+    assert settings.m365_tenant_id == "33333333-3333-3333-3333-333333333333"

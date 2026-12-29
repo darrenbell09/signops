@@ -44,4 +44,4 @@ Advanced setup lets you choose database size, storage, region, custom domain, ba
 
 ## After setup
 
-Connect Microsoft 365 with the wizard script, or follow [self-hosted-setup.md](self-hosted-setup.md). Switch from the first local admin to Microsoft IT sign-in before production use.
+Connect Microsoft 365 with the wizard script. Install the module once with `Install-Module Microsoft.Graph -Scope CurrentUser`, then run the script on Windows or macOS with a browser sign-in. Do not run it in Azure Cloud Shell or on Linux. The Advanced certificate steps are in [self-hosted-setup.md](self-hosted-setup.md). Switch from the first local admin to Microsoft IT sign-in before production use.

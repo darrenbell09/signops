@@ -199,7 +199,7 @@ Easy path: create the VM, paste the installer as the launch script, turn backups
 
 ## 9. Microsoft 365 connect
 
-First shippable version: wizard generates a PowerShell script. The admin runs it in Azure Cloud Shell or Windows PowerShell. In-app app registration waits for a later review.
+First shippable version: wizard generates a PowerShell script. The admin runs it on their own computer with a browser sign-in. Azure Cloud Shell is refused because it falls back to a device code. In-app app registration waits for a later review.
 
 ### 9.1 Threats, mitigations, invariants
 

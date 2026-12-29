@@ -154,6 +154,8 @@ async def admin_gate(request: Request, authorization: str | None = Header(defaul
         return
     from app import setup_wizard
 
+    if path.startswith("/api/connect/") and setup_wizard.wizard_active():
+        return
     if setup_wizard.wizard_blocks_console():
         raise HTTPException(503, "Finish setup first.")
     if not authorization:
