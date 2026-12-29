@@ -28,6 +28,13 @@ const LABELS = {
   template_restore_visual: "Restored Visual template",
   legal_create: "Legal notice published",
   org_update: "Brand kit updated",
+  csv_import: "CSV imported",
+  asset_upload: "Image uploaded",
+  asset_url_register: "Image URL registered",
+  brand_kit_create: "Brand kit created",
+  brand_kit_update: "Brand kit edited",
+  brand_kit_delete: "Brand kit deleted",
+  employee_brand_kit: "Person's brand kit changed",
 };
 const CATEGORIES = [
   ["all", "All"], ["rules", "Rules"], ["overrides", "Overrides"], ["gmail", "Gmail push"],
@@ -38,6 +45,9 @@ const REFUSAL = { stale: "stale", expired: "expired", confirm_mismatch: "confirm
 const PAGE = 50;
 
 const A = { category: "all", planId: "", q: "", rows: [], done: false, loading: false };
+
+export const auditLabel = (action) => (Object.hasOwn(LABELS, action) ? LABELS[action] : action);
+export const recentEvents = (rows, n) => rows.filter((e) => !PER_USER.has(e.action)).slice(0, n);
 
 function params(extra = {}) {
   const p = new URLSearchParams();

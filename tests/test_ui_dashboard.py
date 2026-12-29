@@ -1,0 +1,49 @@
+"""Dashboard summaries and the API fields they read."""
+
+import json
+
+from tests.rules_fixtures import AUTH, seed_world
+from tests.ui_helpers import code, needs_node, read, run_js
+
+EMPTY = {"state": {"org": {"logo_asset_id": None}, "employees": [], "templates": [], "legal": [], "sso": False},
+         "dirStatus": None, "channels": [{"kind": ""}]}
+FULL = {"state": {"org": {"logo_asset_id": 1}, "employees": [{"template_id": 1}],
+                  "templates": [{"id": 1, "is_default": True}], "legal": [{"is_active": True}], "sso": True},
+        "dirStatus": {"providers": [{"configured": True}]}, "channels": [{"kind": "ok"}]}
+
+
+def test_dashboard_is_the_landing_screen():
+    assert 'class="panel active" id="panel-dashboard"' in read("index.html")
+    assert "clearDashboard();" in code("app.js")
+    assert "if (mine !== generation) return;" in code("dashboard.js")
+
+
+@needs_node
+def test_coverage_counts_active_users_with_a_signature():
+    emps = '[{template_id: 1}, {template_id: null}, {template_id: 9}, {template_id: 1, active: false}]'
+    assert run_js("overview.js", f"m.coverage({emps}, [{{id: 1, is_default: true}}])") == {"active": 3, "covered": 2}
+    assert run_js("overview.js", f"m.coverage({emps}, [{{id: 1}}])") == {"active": 3, "covered": 1}
+
+
+@needs_node
+def test_checklist_follows_live_data():
+    assert not any(run_js("overview.js", f"m.checklist({json.dumps(EMPTY)}).map((i) => i.done)"))
+    assert all(run_js("overview.js", f"m.checklist({json.dumps(FULL)}).map((i) => i.done)"))
+    html = read("index.html")
+    for route in run_js("overview.js", f"m.checklist({json.dumps(EMPTY)}).map((i) => i.route || '')"):
+        assert not route or f'id="panel-{route}"' in html
+
+
+@needs_node
+def test_recent_events_skip_per_user_rows():
+    rows = '[{action: "template_assignment_changed"}, {action: "csv_import"}, {action: "x"}, {action: "y"}]'
+    assert run_js("audit.js", f"m.recentEvents({rows}, 2).map((e) => m.auditLabel(e.action))") == ["CSV imported", "x"]
+    assert run_js("audit.js", 'm.auditLabel("constructor")') == "constructor"
+
+
+def test_dashboard_api_contract(env):
+    seed_world()
+    assert "logo_asset_id" in env.get("/api/org", headers=AUTH).json()
+    assert {"active", "template_id"} <= set(env.get("/api/employees", headers=AUTH).json()[0])
+    assert "is_active" in env.get("/api/legal", headers=AUTH).json()[0]
+    assert env.get("/api/audit?limit=60", headers=AUTH).status_code == 200

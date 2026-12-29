@@ -29,7 +29,7 @@ def test_palette_is_bounded_and_wraps():
 def test_palette_is_closed_while_locked_and_never_writes():
     app = code("app.js")
     assert "if (!state.sessionUnlocked || !state.org) return [];" in app
-    assert "if (!unlocked) closePalette();" in app
+    assert "if (!unlocked) {\n    closePalette();" in app
     assert "api(" not in code("palette.js")
 
 

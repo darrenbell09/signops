@@ -192,6 +192,9 @@ export function ruleLabel(ruleId) {
   if (!r) return `Rule #${ruleId} (deleted)`;
   return `Rule: ${r.label || r.group_external_id}${r.missing ? " (missing)" : ""}`;
 }
+export function rulesSnapshot() {
+  return { rules: S.server, dirStatus: S.dirStatus };
+}
 export function rulesAvailable() {
   return S.available;
 }
