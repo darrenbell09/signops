@@ -194,6 +194,47 @@ def test_login_page_uses_the_first_admin_password(client, monkeypatch):
     assert client.get("/api/org").status_code == 401
 
 
+def test_https_public_url_sets_secure_cookies_without_a_proxy(client, monkeypatch):
+    _enable(monkeypatch)
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://signatures.example.org")
+    monkeypatch.setenv("ALLOWED_HOSTS", "testserver")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    unlocked = client.post("/api/setup/unlock", json={"token": SETUP})
+    assert unlocked.status_code == 200
+    assert "secure" in _cookie(unlocked, "signops_setup").lower()
+
+
+def test_two_proxy_hops_use_the_browser_address(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXY_HOPS", "2")
+    from app.config import get_settings
+    from app.setup_wizard import reset_runtime_state
+
+    get_settings.cache_clear()
+    reset_runtime_state()
+    for _ in range(10):
+        assert client.post(
+            "/api/local-login",
+            json={"email": "it@example.org", "password": "wrong-password"},
+            headers={"X-Forwarded-For": "203.0.113.9, 198.51.100.20"},
+        ).status_code == 401
+    assert client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "wrong-password"},
+        headers={"X-Forwarded-For": "203.0.113.9, 198.51.100.20"},
+    ).status_code == 429
+    other = client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "correct-horse-battery"},
+        headers={"X-Forwarded-For": "198.51.100.8, 198.51.100.20"},
+    )
+    assert other.status_code == 200
+
+
 def test_forwarded_headers_are_ignored_unless_the_proxy_is_trusted(client, monkeypatch):
     _enable(monkeypatch)
     spoofed = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.9"}

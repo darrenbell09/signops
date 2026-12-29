@@ -52,6 +52,14 @@ def _clean_ip(value: str) -> str:
     return host
 
 
+def _trusted_hops() -> int:
+    try:
+        hops = int(get_settings().signops_trusted_proxy_hops)
+    except (TypeError, ValueError):
+        return 1
+    return hops if hops >= 1 else 1
+
+
 def client_ip(request: Request) -> str:
     """Rate-limit address. Forwarded only when the direct peer is a trusted proxy."""
     peer = _peer(request) or "unknown"
@@ -59,6 +67,13 @@ def client_ip(request: Request) -> str:
         return peer
     forwarded = request.headers.get("x-forwarded-for", "")
     hops = [_clean_ip(part) for part in forwarded.split(",") if part.strip()]
+    if not hops:
+        return peer
+    needed = _trusted_hops()
+    if needed > 1:
+        if len(hops) >= needed:
+            return hops[-needed]
+        return hops[-1]
     for hop in reversed(hops):
         if not any(_matches(hop, entry) for entry in _entries()):
             return hop
@@ -76,4 +91,8 @@ def external_scheme(request: Request) -> str:
 
 
 def cookie_secure(request: Request) -> bool:
-    return external_scheme(request) == "https"
+    if external_scheme(request) == "https":
+        return True
+    # TLS often ends at the platform proxy, so the app itself sees HTTP.
+    # An https public address still means the browser used HTTPS.
+    return get_settings().public_base_url.strip().lower().startswith("https://")
