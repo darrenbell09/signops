@@ -8,14 +8,19 @@ set -euo pipefail
 PROJECT="${1:-}"
 ZONE="${2:-}"
 FILESTORE_IP="${3:-}"
+SUBNET="${4:-}"
 
 die() { echo "$*" >&2; exit 1; }
 
-[[ -n "$PROJECT" && -n "$ZONE" && -n "$FILESTORE_IP" ]] || die "Usage: prepare-share.sh PROJECT ZONE FILESTORE_IP"
+[[ -n "$PROJECT" && -n "$ZONE" && -n "$FILESTORE_IP" && -n "$SUBNET" ]] || die "Usage: prepare-share.sh PROJECT ZONE FILESTORE_IP SUBNET"
 
 VM="signops-share-init"
 STARTUP="$(mktemp)"
-trap 'rm -f "$STARTUP"' EXIT
+cleanup() {
+  rm -f "$STARTUP"
+  gcloud compute instances delete "$VM" --zone="$ZONE" --project="$PROJECT" --quiet >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 cat > "$STARTUP" <<EOF
 #!/bin/bash
@@ -41,7 +46,9 @@ gcloud compute instances create "$VM" \
   --image-family=debian-12 \
   --image-project=debian-cloud \
   --network=default \
-  --subnet=default \
+  --subnet="$SUBNET" \
+  --no-service-account \
+  --no-scopes \
   --metadata-from-file=startup-script="$STARTUP"
 
 ready=0
@@ -57,7 +64,5 @@ for _ in $(seq 1 60); do
   fi
   sleep 10
 done
-
-gcloud compute instances delete "$VM" --zone="$ZONE" --project="$PROJECT" --quiet
 
 [[ "$ready" -eq 1 ]] || die "Filestore ownership setup did not finish. ${serial}"

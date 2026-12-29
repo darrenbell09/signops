@@ -106,6 +106,16 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     prepare = (ROOT / "deploy" / "gcp" / "prepare-share.sh").read_text(encoding="utf-8")
     assert "SIGNOPS_SHARE_READY" in prepare
     assert "TERMINATED" not in prepare
+    assert "--subnet=default" not in text
+    assert '--subnet="$SUBNET"' in text
+    assert "nfs-export-options:" in text
+    assert "ip-ranges:" in text
+    assert "--flags-file=" in text
+    assert "10.30.0.0/24" in text
+    assert "--no-service-account" in prepare
+    assert "--no-scopes" in prepare
+    assert "trap cleanup EXIT" in prepare
+    assert '--subnet="$SUBNET"' in prepare
 
 
 def test_optional_template_linters_if_installed():

@@ -143,6 +143,29 @@ fi
 
 gcloud sql instances patch "$INSTANCE" --backup-start-time=03:00 --enable-point-in-time-recovery --retained-backups-count="$BACKUP_RETENTION" --project "$PROJECT" --quiet
 
+SUBNET="signops"
+SUBNET_RANGE="10.30.0.0/24"
+if ! gcloud compute networks subnets describe "$SUBNET" --region="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud compute networks subnets create "$SUBNET" \
+    --network=default \
+    --region="$REGION" \
+    --range="$SUBNET_RANGE" \
+    --project "$PROJECT" \
+    || die "Could not create subnet ${SUBNET} (${SUBNET_RANGE}) on the default network. That range may already be in use. Create an unused subnet named signops and run this script again."
+fi
+SUBNET_RANGE="$(gcloud compute networks subnets describe "$SUBNET" --region="$REGION" --format='value(ipCidrRange)' --project "$PROJECT")"
+[[ -n "$SUBNET_RANGE" ]] || die "Could not read the address range of subnet ${SUBNET}."
+
+EXPORT_FLAGS="$(mktemp)"
+trap 'rm -f "$EXPORT_FLAGS"' EXIT
+cat > "$EXPORT_FLAGS" <<EOF
+nfs-export-options:
+- ip-ranges:
+  - ${SUBNET_RANGE}
+  access-mode: READ_WRITE
+  squash-mode: NO_ROOT_SQUASH
+EOF
+
 FILESTORE="signops-files"
 if ! gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud filestore instances create "$FILESTORE" \
@@ -151,6 +174,13 @@ if ! gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" -
     --file-share=name=signops,capacity=100GiB \
     --performance=max-iops=2000 \
     --network=name=default \
+    --flags-file="$EXPORT_FLAGS" \
+    --project "$PROJECT"
+else
+  gcloud filestore instances update "$FILESTORE" \
+    --location="${REGION}-a" \
+    --file-share=name=signops,capacity=100GiB \
+    --flags-file="$EXPORT_FLAGS" \
     --project "$PROJECT"
 fi
 
@@ -181,7 +211,7 @@ upsert_secret signops-database-url "$DATABASE_URL"
 
 FILESTORE_IP="$(gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" --format='value(networks[0].ipAddresses[0])' --project "$PROJECT")"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-bash "${SCRIPT_DIR}/prepare-share.sh" "$PROJECT" "${REGION}-a" "$FILESTORE_IP"
+bash "${SCRIPT_DIR}/prepare-share.sh" "$PROJECT" "${REGION}-a" "$FILESTORE_IP" "$SUBNET"
 
 gcloud run deploy signops \
   --image="ghcr.io/darrenbell09/signops:${IMAGE_TAG}" \
@@ -194,7 +224,7 @@ gcloud run deploy signops \
   --no-invoker-iam-check \
   --add-cloudsql-instances="$CONN" \
   --network=default \
-  --subnet=default \
+  --subnet="$SUBNET" \
   --add-volume="name=data,type=nfs,location=${FILESTORE_IP}:/signops" \
   --add-volume-mount="volume=data,mount-path=/app/data" \
   --set-secrets="SIGNOPS_SETUP_TOKEN=signops-setup-token:latest,DATABASE_URL=signops-database-url:latest" \

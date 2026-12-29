@@ -36,7 +36,7 @@ This path uses **Open in Cloud Shell** and a guided tutorial. It does not use a 
 
 - SignOps on Cloud Run
 - A Cloud SQL PostgreSQL database
-- File storage for logos
+- File storage for logos, reachable only from the SignOps subnet
 - Secrets in Secret Manager
 - Backups
 - The default `run.app` HTTPS address
