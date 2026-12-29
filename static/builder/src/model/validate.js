@@ -56,7 +56,10 @@ export const visualJsonSchema = z.object({
 
 export function validateVisualJson(doc) {
   const parsed = visualJsonSchema.safeParse(doc);
-  if (!parsed.success) return { ok: false, error: parsed.error.message };
+  if (!parsed.success) {
+    const error = parsed.error.issues.map((issue) => issue.message).join("; ");
+    return { ok: false, error };
+  }
   const err = validateGraph(parsed.data);
   if (err) return { ok: false, error: err };
   return { ok: true, data: parsed.data };
