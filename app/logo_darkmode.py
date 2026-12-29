@@ -13,8 +13,9 @@ import zlib
 from app.images import detect_image_type, read_image_size
 from app.upload_limit import MAX_UPLOAD_BYTES
 
-# Header dimensions above this are treated as a decompression bomb and skipped.
-MAX_PIXELS = 4_000_000
+# Header dimensions above this skip analysis. Logos are small; a lower cap keeps
+# template preview cheap because unfilter is pure Python and runs before downsample.
+MAX_PIXELS = 512 * 512
 # Analyse at most this many samples on the long edge.
 SAMPLE_EDGE = 64
 # Alpha below this is treated as transparent.

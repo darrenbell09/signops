@@ -6,7 +6,7 @@ import struct
 import zlib
 
 from app.deliverability import check_deliverability
-from app.logo_darkmode import MAX_PIXELS, png_dark_on_transparent
+from app.logo_darkmode import png_dark_on_transparent
 from tests.image_fixtures import png
 from tests.png_rgba import dark_transparent_png, light_transparent_png, opaque_dark_on_light_png
 from tests.rules_fixtures import AUTH, seed_world
@@ -61,7 +61,7 @@ def test_idat_inflate_larger_than_ihdr_is_skipped():
 
 
 def test_oversize_ihdr_is_skipped_without_decode():
-    width = height = int(MAX_PIXELS**0.5) + 10
+    width = height = 513
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
 
     def chunk(tag: bytes, data: bytes) -> bytes:

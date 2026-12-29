@@ -165,9 +165,9 @@ def _dark_logo_warning(local_images: dict[str, bytes] | None, img_srcs: list[str
                 code="dark_logo_dark_mode",
                 severity="warn",
                 message=(
-                    "A locally stored logo is dark on a transparent background and may "
+                    "A locally stored image is dark on a transparent background and may "
                     "disappear when mail clients render in dark mode. Add a thin light "
-                    "or white outline, or place the logo on a solid light background."
+                    "or white outline, or place the image on a solid light background."
                 ),
             )
     return None

@@ -266,7 +266,7 @@ Goal: IT designs locked signatures visually without hand-writing HTML, while kee
 - Structured `visual_json` + compiled Outlook-safe table HTML; Visual → Raw HTML detach retains `visual_snapshot_json`; restore / fresh starter for Raw → Visual
 - Live preview with same-org licensed user or sample employee (external/internal, new/reply, desktop/narrow); sandboxed `srcdoc` iframes only
 - Fail-closed security invariants S1–S12 (sanitize on save/preview/render, CSP `'self'`, same-org isolation, external_only stripping, compact_html for replies, Gmail hash stability, bundle CI)
-- Advisory **Deliverability Check** on template preview (`deliverability_warnings`): HTML size, link count, URL shorteners, visible URL mismatch, off-domain images, images without compact reply — local/deterministic, never blocks save. **v0.4.1:** dark-mode warning when a locally stored PNG logo is dark on a transparent background (no remote fetches).
+- Advisory **Deliverability Check** on template preview (`deliverability_warnings`): HTML size, link count, URL shorteners, visible URL mismatch, off-domain images, images without compact reply — local/deterministic, never blocks save
 
 **Phase gates:**
 
