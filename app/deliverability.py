@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from app.links import https_link_or_empty
+from app.logo_darkmode import png_dark_on_transparent
 
 GMAIL_SIGNATURE_WARN_BYTES = 10_000
 MAX_HTTPS_LINKS_WARN = 5
@@ -132,12 +133,53 @@ class _HtmlScan(HTMLParser):
             self._a_stack[-1][1].append(data)
 
 
+def html_img_srcs(html: str) -> list[str]:
+    """``img src`` values from signature HTML. Empty on parse failure."""
+    scanner = _HtmlScan()
+    try:
+        scanner.feed(html if isinstance(html, str) else "")
+        scanner.close()
+    except Exception:
+        return []
+    return list(scanner.img_srcs)
+
+
+def _dark_logo_warning(local_images: dict[str, bytes] | None, img_srcs: list[str]) -> DeliverabilityWarning | None:
+    """Warn when a locally stored PNG is dark ink on a transparent canvas.
+
+    ``local_images`` maps an ``img src`` already present in the HTML to bytes
+    SignOps read from disk. Remote URLs are ignored here and never fetched.
+    """
+    if not local_images:
+        return None
+    for src in img_srcs:
+        blob = local_images.get(src)
+        if not blob:
+            continue
+        try:
+            flagged = png_dark_on_transparent(blob)
+        except Exception:
+            continue
+        if flagged:
+            return DeliverabilityWarning(
+                code="dark_logo_dark_mode",
+                severity="warn",
+                message=(
+                    "A locally stored image is dark on a transparent background and may "
+                    "disappear when mail clients render in dark mode. Add a thin light "
+                    "or white outline, or place the image on a solid light background."
+                ),
+            )
+    return None
+
+
 def check_deliverability(
     html: str,
     *,
     website_url: str | None = None,
     internal_domains: list[str] | None = None,
     compact_reply_enabled: bool = False,
+    local_images: dict[str, bytes] | None = None,
 ) -> list[dict]:
     """Return advisory warnings for compiled/merged signature HTML. Never raises for content."""
     warnings: list[DeliverabilityWarning] = []
@@ -240,5 +282,10 @@ def check_deliverability(
                 "Enable compact replies so reply threads stay small and image-light."
             ),
         ))
+
+    # 7. Dark logo on transparency (local PNG bytes only; never fetches remote URLs)
+    dark = _dark_logo_warning(local_images, scanner.img_srcs)
+    if dark is not None:
+        warnings.append(dark)
 
     return [w.as_dict() for w in warnings]

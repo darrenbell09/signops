@@ -390,6 +390,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 ### Post-launch v0.4.1 backlog (planned — not shipped)
 
+- **Dark-mode logo warning (Deliverability Check):** on template preview, inspect locally stored PNG assets already on disk. If a logo has meaningful transparency and the visible pixels are predominantly dark, add an advisory `dark_logo_dark_mode` warning recommending a thin light/white outline or a solid light background. Remote image URLs are not fetched. Never blocks save. Target: **v0.4.1**.
 - **Admin "Update available" notice (opt-in / disableable):** when a newer GHCR release exists, show a non-blocking notice in the admin console with links to release notes and a copyable `docker compose pull && docker compose up -d` command. Disable with `SIGNOPS_UPDATE_CHECK=false`. Explicitly **no** `docker.sock` self-update button and **no** silent auto-updates — IT always runs the upgrade command themselves. **Not in the code yet;** do not set or document this env var as available.
 
 ### Tier 3 — Demand-driven (build when users ask)
@@ -404,6 +405,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
+| 2026-12-29 | **v0.4.1 item:** advisory Deliverability Check warning when an uploaded PNG logo is dark on a transparent background (may disappear in client dark mode). Local files only; remote URLs are not fetched; never blocks save. |
 | 2026-12-28 | Docs aligned with **v0.4.0** capabilities; Docker Compose defaults to GHCR `ghcr.io/darrenbell09/signops:latest` (PR #22, `3175d5f`). |
 | 2026-12-27 | **v0.4.0** released (`fff4f85`): Phase 5 Visual Signature Designer + advisory Deliverability Check (PR #21) — additive `editor_mode` / `visual_json` / `html_body` / `compact_html` / `visual_snapshot_json`, fail-closed validation (no `block-html`), merge-token escape, unified render, `static/builder/` MIT bundle + `builder-bundle.yml`, security tests S1–S12. Classic path unchanged. |
 | 2026-12-27 | Phase 5 scoped: Visual Signature Designer (EmailBuilder.js / `@usewaypoint/email-builder`, MIT) — self-hosted static bundle via FastAPI, Node build-time only, constrained block palette, merge chips, JSON + Outlook-safe HTML storage, live employee preview; Raw HTML tab kept. |
