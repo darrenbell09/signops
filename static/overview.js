@@ -16,6 +16,11 @@ export function directoryConnected(dirStatus) {
   return (dirStatus?.providers || []).some((p) => p.configured);
 }
 
+export function deliveryChannels(channels) {
+  const all = channels.filter((c) => c.delivers);
+  return { live: all.filter((c) => c.kind === "ok").length, total: all.length };
+}
+
 // Each item is derived from live data; nothing is stored.
 export function checklist({ state, dirStatus, channels }) {
   const { active } = coverage(state.employees, state.templates);
@@ -25,7 +30,7 @@ export function checklist({ state, dirStatus, channels }) {
     { id: "directory", title: "Connect a directory", done: directoryConnected(dirStatus), href: "/directory", action: "Connect directory" },
     { id: "template", title: "Choose a default signature", done: state.templates.some((t) => t.is_default), route: "signatures", action: "Open signatures" },
     { id: "legal", title: "Publish a legal notice", done: state.legal.some((n) => n.is_active), route: "legal", action: "Open legal notices" },
-    { id: "deliver", title: "Enable a delivery channel", done: channels.some((c) => c.kind === "ok"), route: "rollout", action: "Open deploy" },
+    { id: "deliver", title: "Enable a delivery channel", done: deliveryChannels(channels).live > 0, route: "rollout", action: "Open deploy" },
     { id: "signin", title: "Switch to IT sign-in", done: !!state.sso, route: "access", action: "View sign-in" },
   ];
 }

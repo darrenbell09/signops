@@ -63,8 +63,7 @@ function renderProps(block, blockId, onChange) {
                   onChange(blockId, { props: { ...p, fields: [...set] } });
                 }}
               />
-              <img className="sob-social-icon" src={`/static/builder/social/${f}.png`} width="18" height="18" alt="" />
-              {label}
+              {f}
             </label>
           ))}
         </fieldset>
@@ -80,7 +79,8 @@ function renderProps(block, blockId, onChange) {
                 checked={!!p[f]}
                 onChange={(e) => onChange(blockId, { props: { ...p, [f]: e.target.checked } })}
               />
-              {f}
+              <img className="sob-social-icon" src={`/static/builder/social/${f}.png`} width="18" height="18" alt="" />
+              {label}
             </label>
           ))}
         </fieldset>
@@ -105,26 +105,7 @@ function renderProps(block, blockId, onChange) {
         </>
       );
     case "divider_legal":
-      return (
-        <>
-          <label className="sob-check">
-            <input
-              type="checkbox"
-              checked={p.show_divider !== false}
-              onChange={(e) => onChange(blockId, { props: { ...p, show_divider: e.target.checked } })}
-            />
-            Show divider line
-          </label>
-          <label className="sob-check">
-            <input
-              type="checkbox"
-              checked={!!p.external_only_legal}
-              onChange={(e) => onChange(blockId, { props: { ...p, external_only_legal: e.target.checked } })}
-            />
-            Legal text (compliance block)
-          </label>
-        </>
-      );
+      return <p className="sob-meta">Shows the active legal notice here.</p>;
   case "logo":
       return (
         <label className="sob-field">

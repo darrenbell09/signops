@@ -44,6 +44,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.
 - Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and `/directory` shares the console sidebar.
 - The current designer is restyled, has a layout gallery with a blank template, and shows social icons in its preview.
+- The designer keeps each save tied to the signature it opened, asks before discarding edits, and detaches to HTML built by the server. Every starter layout includes a legal notice block.
 <!-- end console -->
 
 ## Screenshots

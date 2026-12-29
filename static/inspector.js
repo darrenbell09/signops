@@ -1,5 +1,5 @@
 // Employee inspection drawer: stored details and the signature this person gets.
-import { api, badge, button, el, fmt, sandboxFrame } from "./common.js";
+import { api, badge, button, el, fmt, jsonBody, sandboxFrame } from "./common.js";
 import { facts } from "./ui.js";
 
 let open = null;
@@ -20,7 +20,7 @@ export function closeInspector() {
 }
 
 // actions: [[label, run]]; run is called after the drawer closes.
-export async function inspectEmployee(emp, { name, template, assignedBy, brandKit, actions }) {
+export async function inspectEmployee(emp, { name, template, assignedBy, brandKit, actions, onSaved }) {
   closeInspector();
   const dlg = el("dialog", "", "drawer", { "aria-labelledby": "inspectTitle" });
   open = dlg;
@@ -35,7 +35,8 @@ export async function inspectEmployee(emp, { name, template, assignedBy, brandKi
   preview.append(el("p", "Loading signature…", "meta"));
   const foot = el("div", "", "drawer-foot");
   for (const [label, run] of actions) foot.append(button(label, "btn", () => { closeInspector(); run(); }));
-  dlg.append(head, tags, facts(personFacts(emp, { template, assignedBy })), kit, el("h2", "Signature"), preview, foot);
+  const note = el("p", "", "meta", { role: "status" });
+  dlg.append(head, tags, facts(personFacts(emp, { template, assignedBy })), kit, note, el("h2", "Signature"), preview, foot);
   dlg.addEventListener("close", () => {
     dlg.remove();
     if (open === dlg) open = null;
@@ -48,7 +49,23 @@ export async function inspectEmployee(emp, { name, template, assignedBy, brandKi
       if (open === dlg) preview.replaceChildren(el("p", `Signature unavailable: ${err.message}`, "meta err-text"));
     }
   };
-  brandKit.addEventListener("kitsaved", load);
+  brandKit.addEventListener("change", async () => {
+    const brand_kit_id = brandKit.value ? Number(brandKit.value) : null;
+    brandKit.disabled = true;
+    try {
+      Object.assign(emp, await api(`/api/employees/${emp.id}/brand-kit`, jsonBody("PUT", { brand_kit_id })));
+      onSaved?.();
+      note.className = "meta";
+      note.textContent = "Brand kit updated.";
+      await load();
+    } catch (err) {
+      brandKit.value = emp.brand_kit_id ? String(emp.brand_kit_id) : "";
+      note.className = "meta err-text";
+      note.textContent = err.message;
+    } finally {
+      brandKit.disabled = false;
+    }
+  });
   document.body.append(dlg);
   dlg.showModal();
   await load();

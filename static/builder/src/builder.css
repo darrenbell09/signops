@@ -86,7 +86,7 @@
 .sob-email-chrome { padding: 9px 16px; border-bottom: 1px solid var(--line); }
 .sob-email-chrome .sob-meta { margin: 0; }
 .sob-preview-iframe { flex: 1; width: 100%; min-height: 320px; border: 0; background: #FFFFFF; }
-.sob-empty { margin: auto; padding: 24px; color: var(--muted); text-align: center; }
+.sob-empty { margin: 0; padding: 24px 24px 0; color: var(--muted); text-align: center; }
 
 .sob-field, .sob-fieldset { margin: 14px 0; font-size: var(--text-sm); }
 .sob-check { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-weight: 400; color: var(--ink); }
@@ -135,3 +135,4 @@ main:has(.panel.active #builderRoot:not([hidden])) { max-width: 1440px; }
   .sob-left, .sob-right { border: 0; border-bottom: 1px solid var(--line); }
   .sob-top { position: static; }
 }
+.sob-warning { margin: 0; padding: 10px 16px; background: var(--warn-soft); color: #11181C; }

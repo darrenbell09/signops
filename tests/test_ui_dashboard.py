@@ -9,7 +9,7 @@ EMPTY = {"state": {"org": {"logo_asset_id": None}, "employees": [], "templates":
          "dirStatus": None, "channels": [{"kind": ""}]}
 FULL = {"state": {"org": {"logo_asset_id": 1}, "employees": [{"template_id": 1}],
                   "templates": [{"id": 1, "is_default": True}], "legal": [{"is_active": True}], "sso": True},
-        "dirStatus": {"providers": [{"configured": True}]}, "channels": [{"kind": "ok"}]}
+        "dirStatus": {"providers": [{"configured": True}]}, "channels": [{"kind": "ok", "delivers": True}]}
 
 
 def test_dashboard_is_the_landing_screen():

@@ -1,5 +1,5 @@
 /** Curated starter layouts (visual_json v1). */
-export const STARTER_LAYOUTS = [
+const LAYOUTS = [
   {
     id: "classic",
     name: "Classic Logo + Details",
@@ -7,10 +7,9 @@ export const STARTER_LAYOUTS = [
     thumb: "classic",
     doc: {
       version: 1,
-      root: ["logo", "gap", "identity", "contact", "social"],
+      root: ["logo", "identity", "contact", "social"],
       blocks: {
         logo: { type: "logo", external_only: false, props: {} },
-        gap: { type: "divider_legal", external_only: false, props: { show_divider: false, external_only_legal: false } },
         identity: { type: "identity", external_only: false, props: {} },
         contact: { type: "contact", external_only: false, props: { fields: ["email", "phone", "mobile"] } },
         social: { type: "social", external_only: false, props: { linkedin: true, x: false, website: true } },
@@ -79,7 +78,7 @@ export const STARTER_LAYOUTS = [
         identity: { type: "identity", external_only: false, props: {} },
         contact: { type: "contact", external_only: false, props: { fields: ["email", "phone", "mobile"] } },
         social: { type: "social", external_only: false, props: { linkedin: true, x: true, website: true } },
-        cta: { type: "cta", external_only: true, props: { label: "{{cta_label}}", url: "{{cta_url}}" } },
+        cta: { type: "cta", external_only: true, props: { label: "Learn more", url: "{{website_url}}" } },
       },
     },
   },
@@ -89,12 +88,10 @@ export const STARTER_LAYOUTS = [
     thumb: "legal",
     doc: {
       version: 1,
-      root: ["identity", "contact", "divider", "legal"],
+      root: ["identity", "contact"],
       blocks: {
         identity: { type: "identity", external_only: false, props: {} },
         contact: { type: "contact", external_only: false, props: { fields: ["email", "phone", "department"] } },
-        divider: { type: "divider_legal", external_only: false, props: { show_divider: true, external_only_legal: false } },
-        legal: { type: "divider_legal", external_only: false, props: { show_divider: false, external_only_legal: true } },
       },
     },
   },
@@ -117,12 +114,36 @@ export const STARTER_LAYOUTS = [
         identity: { type: "identity", external_only: false, props: {} },
         contact: { type: "contact", external_only: false, props: { fields: ["email", "phone", "mobile", "department"] } },
         social: { type: "social", external_only: false, props: { linkedin: true, x: false, website: true } },
-        cta: { type: "cta", external_only: false, props: { label: "{{cta_label}}", url: "{{cta_url}}" } },
+        cta: { type: "cta", external_only: false, props: { label: "Learn more", url: "{{website_url}}" } },
       },
     },
   },
 ];
 
+// The server places the legal notice only where a divider_legal block sits.
+export function hasLegalBlock(doc) {
+  return Object.values(doc.blocks || {}).some((b) => b.type === "divider_legal");
+}
+
+export const STARTER_LAYOUTS = LAYOUTS.map((layout) => ({
+  ...layout,
+  doc: {
+    ...layout.doc,
+    root: [...layout.doc.root, "legal"],
+    blocks: { ...layout.doc.blocks, legal: { type: "divider_legal", external_only: false, props: { show_divider: true } } },
+  },
+}));
+
 export function blankDocument() {
   return { version: 1, root: [], blocks: {} };
+}
+
+// New CTA blocks reuse the call to action already set on the template.
+export function withTemplateCta(doc, tpl, ids = Object.keys(doc.blocks)) {
+  if (!tpl.cta_label || !tpl.cta_url) return doc;
+  const blocks = { ...doc.blocks };
+  for (const id of ids) {
+    if (blocks[id]?.type === "cta") blocks[id] = { ...blocks[id], props: { ...blocks[id].props, label: "{{cta_label}}", url: "{{cta_url}}" } };
+  }
+  return { ...doc, blocks };
 }

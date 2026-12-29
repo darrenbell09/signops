@@ -78,8 +78,8 @@ export function CenterPreview({
         {editorMode === "visual" && !doc.root.length ? (
           <p className="sob-empty">Blank template. Add a block from the left to begin.</p>
         ) : null}
+        {/* Never hidden: Chrome can leave a sandboxed frame blank after it was hidden. */}
         <iframe
-          hidden={editorMode === "visual" && !doc.root.length}
           ref={iframeRef}
           className="sob-preview-iframe"
           title="Signature preview"

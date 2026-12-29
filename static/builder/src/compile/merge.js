@@ -29,8 +29,8 @@ export function mergeContext(employee, brandKitSummary, templateExtras = {}) {
     font_stack: brand.font_stack || "Arial, Helvetica, sans-serif",
     website_url: brand.website_url || "https://example.com",
     logo_url: brand.logo_url || "/static/logo.svg",
-    cta_label: templateExtras.cta_label || "Book a demo",
-    cta_url: templateExtras.cta_url || "https://example.com/demo",
+    cta_label: brand.cta_label || "",
+    cta_url: brand.cta_url || "",
   };
 }
 
