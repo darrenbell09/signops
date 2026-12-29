@@ -84,6 +84,12 @@ gcloud services enable \
   artifactregistry.googleapis.com \
   --project "$PROJECT"
 
+ZONE="${REGION}-a"
+gcloud compute regions describe "$REGION" --project "$PROJECT" >/dev/null \
+  || die "Region ${REGION} is not available in this project. Choose another region and run the script again."
+gcloud compute zones describe "$ZONE" --project "$PROJECT" >/dev/null \
+  || die "Region ${REGION} has no zone ${ZONE} for file storage. Choose another region and run the script again."
+
 RUNTIME_SA="signops-runtime@${PROJECT}.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$RUNTIME_SA" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud iam service-accounts create signops-runtime --display-name "SignOps runtime" --project "$PROJECT"
@@ -122,8 +128,14 @@ if ! gcloud sql instances describe "$INSTANCE" --project "$PROJECT" >/dev/null 2
     --project "$PROJECT"
   gcloud sql users create "$DB_USER" --instance="$INSTANCE" --password="$DB_PASS" --project "$PROJECT"
   gcloud sql databases create "$DB_NAME" --instance="$INSTANCE" --project "$PROJECT"
+  if gcloud secrets describe signops-db-password --project "$PROJECT" >/dev/null 2>&1; then
+    printf '%s' "$DB_PASS" | gcloud secrets versions add signops-db-password --data-file=- --project "$PROJECT" >/dev/null
+  else
+    printf '%s' "$DB_PASS" | gcloud secrets create signops-db-password --data-file=- --project "$PROJECT" >/dev/null
+  fi
 else
-  DB_PASS="$(gcloud secrets versions access latest --secret=signops-db-password --project "$PROJECT")"
+  DB_PASS="$(gcloud secrets versions access latest --secret=signops-db-password --project "$PROJECT")" \
+    || die "The database exists but its password was not saved. Restore signops-db-password, then run the script again."
 fi
 
 gcloud sql instances patch "$INSTANCE" --backup-start-time=03:00 --enable-point-in-time-recovery --retained-backups-count="$BACKUP_RETENTION" --project "$PROJECT" --quiet

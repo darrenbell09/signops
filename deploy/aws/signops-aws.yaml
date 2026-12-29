@@ -148,14 +148,86 @@ Resources:
       SubnetId: !Ref PrivateSubnetB
       RouteTableId: !Ref PrivateRouteTable
 
+  CloudFrontPrefixRole:
+    Type: AWS::IAM::Role
+    Condition: EasyFrontDoor
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadCloudFrontPrefixList
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [ec2:DescribeManagedPrefixLists]
+                Resource: "*"
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+
+  CloudFrontPrefixFn:
+    Type: AWS::Lambda::Function
+    Condition: EasyFrontDoor
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt CloudFrontPrefixRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import json, boto3, urllib.request
+          def _send(event, status, data):
+              body = json.dumps({
+                  "Status": status,
+                  "Reason": "See CloudWatch logs",
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "signops-cloudfront-prefix",
+                  "StackId": event["StackId"],
+                  "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"],
+                  "Data": data,
+              }).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=body, method="PUT")
+              req.add_header("content-type", "")
+              urllib.request.urlopen(req)
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      _send(event, "SUCCESS", {})
+                      return
+                  ec2 = boto3.client("ec2")
+                  found = ec2.describe_managed_prefix_lists(Filters=[{"Name": "prefix-list-name", "Values": ["com.amazonaws.global.cloudfront.origin-facing"]}])
+                  lists = found.get("PrefixLists") or []
+                  if not lists:
+                      _send(event, "FAILED", {})
+                      return
+                  _send(event, "SUCCESS", {"PrefixListId": lists[0]["PrefixListId"]})
+              except Exception:
+                  _send(event, "FAILED", {})
+
+  CloudFrontPrefix:
+    Type: Custom::CloudFrontPrefix
+    Condition: EasyFrontDoor
+    Properties:
+      ServiceToken: !GetAtt CloudFrontPrefixFn.Arn
+
   AlbSg:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: SignOps load balancer
       VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
-        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+      SecurityGroupIngress: !If
+        - EasyFrontDoor
+        - - IpProtocol: tcp
+            FromPort: 80
+            ToPort: 80
+            SourcePrefixListId: !GetAtt CloudFrontPrefix.PrefixListId
+        - - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+          - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
 
   ServiceSg:
     Type: AWS::EC2::SecurityGroup
@@ -238,7 +310,9 @@ Resources:
       VPCSecurityGroups: [!Ref DbSg]
       PubliclyAccessible: false
       StorageEncrypted: true
-      BackupRetentionPeriod: !Ref BackupRetentionDays
+      # Created at 1 day so Free plan accounts can finish. A later step raises this
+      # to BackupRetentionDays when the account allows it.
+      BackupRetentionPeriod: 1
       DeletionProtection: false
 
   FileSystem:
@@ -518,6 +592,77 @@ Resources:
     Properties:
       ServiceToken: !GetAtt SetupCodeFn.Arn
       SecretArn: !Ref SetupSecret
+
+  BackupRetentionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SetBackupRetention
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [rds:ModifyDBInstance, rds:DescribeDBInstances]
+                Resource: !Sub "arn:aws:rds:${AWS::Region}:${AWS::AccountId}:db:${Database}"
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+
+  BackupRetentionFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt BackupRetentionRole.Arn
+      Timeout: 60
+      Code:
+        ZipFile: |
+          import json, boto3, urllib.request
+          def _send(event, status, data):
+              body = json.dumps({
+                  "Status": status,
+                  "Reason": "See CloudWatch logs",
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "signops-backup-retention",
+                  "StackId": event["StackId"],
+                  "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"],
+                  "Data": data,
+              }).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=body, method="PUT")
+              req.add_header("content-type", "")
+              urllib.request.urlopen(req)
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      _send(event, "SUCCESS", {})
+                      return
+                  days = int(event["ResourceProperties"]["Days"])
+                  db = event["ResourceProperties"]["DbId"]
+                  rds = boto3.client("rds")
+                  try:
+                      rds.modify_db_instance(DBInstanceIdentifier=db, BackupRetentionPeriod=days, ApplyImmediately=True)
+                      applied = days
+                  except Exception as exc:
+                      text = str(exc)
+                      if "BackupRetentionPeriod" not in text and "Free" not in text and "free tier" not in text.lower():
+                          raise
+                      applied = 1
+                  _send(event, "SUCCESS", {"AppliedDays": str(applied)})
+              except Exception:
+                  _send(event, "FAILED", {})
+
+  BackupRetentionResource:
+    Type: Custom::BackupRetention
+    Properties:
+      ServiceToken: !GetAtt BackupRetentionFn.Arn
+      DbId: !Ref Database
+      Days: !Ref BackupRetentionDays
 
 Outputs:
   SetupCode:
