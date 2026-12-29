@@ -11,7 +11,7 @@ include `@usewaypoint/block-html`. esbuild is a build tool only; none of it is i
 | `react` | 18.3.1 | MIT | https://github.com/facebook/react |
 | `react-dom` | 18.3.1 | MIT | https://github.com/facebook/react |
 | `scheduler` (dependency of react-dom) | 0.23.2 | MIT | https://github.com/facebook/react |
-| `zod` | 3.23.8 | MIT | https://github.com/colinhacks/zod |
+| `zod` | 4.6.6 | MIT | https://github.com/colinhacks/zod |
 
 ## react 18.3.1
 
@@ -39,12 +39,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## zod 3.23.8
+## zod 4.6.6
 
 ```
 MIT License
 
-Copyright (c) Colin McDonnell
+Copyright (c) 2025 Colin McDonnell
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

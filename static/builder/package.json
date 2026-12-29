@@ -11,9 +11,12 @@
     "@usewaypoint/email-builder": "0.0.9",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "zod": "3.23.8"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
+  },
+  "overrides": {
+    "zod": "4.6.6"
   }
 }

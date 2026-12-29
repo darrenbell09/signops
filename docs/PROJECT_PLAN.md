@@ -408,6 +408,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
+| 2026-12-29 | Dependency security bumps for v0.5: `pyasn1` 0.6.5, `dnspython` 2.9.2, `opentelemetry-api` 1.45.2, builder `zod` 4.6.6. Visual designer client-side validation keeps Zod 3-style omitted-`props` defaults and short alert strings. `insane` 2.6.2 (via unused `@usewaypoint/block-text`) has no patched release. |
 | 2026-12-29 | **v0.4.1 item:** advisory Deliverability Check warning when an uploaded PNG logo is dark on a transparent background (may disappear in client dark mode). Local files only; remote URLs are not fetched; never blocks save. |
 | 2026-12-29 | Easy-setup plan added (`docs/plans/easy-setup.md`): recommended Deploy to Azure path, in-app first-run wizard, plain-English quick start, threat model, and phased delivery. Planning only; no product change. |
 | 2026-12-29 | Easy-setup plan revised: Azure stays first for Microsoft 365 shops, with equal AWS, Google Cloud, and VPS options; Easy setup and Advanced setup on each deploy path and in the shared in-app wizard; honest Easy step counts; decisions 1, 2, and 7 resolved. Planning only; no product change. |

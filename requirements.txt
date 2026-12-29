@@ -13,7 +13,7 @@ httpx==0.28.1
 cryptography==50.0.2
 google-auth==2.62.0
 requests==2.34.2
-pyasn1==0.6.4
+pyasn1==0.6.5
 pyasn1-modules==0.4.2
 urllib3==2.8.0
 charset-normalizer==3.5.2
@@ -26,12 +26,12 @@ annotated-types==0.8.0
 anyio==4.15.1
 cffi==2.1.1
 click==8.5.0
-dnspython==2.9.0
+dnspython==2.9.2
 h11==0.16.0
 httpcore==1.0.9
 httptools==0.9.0
 idna==3.20
-opentelemetry-api==1.45.1
+opentelemetry-api==1.45.2
 pycparser==3.11
 pydantic_core==2.27.2
 python-dotenv==1.2.4
