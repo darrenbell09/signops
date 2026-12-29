@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import secrets
@@ -269,15 +270,28 @@ def _cookie_secure(request: Request) -> bool:
     return cookie_secure(request)
 
 
-def _rate_limited(ip: str) -> bool:
+def _rate_bucket(ip: str) -> str:
+    """One IPv6 site shares a /64, so rotating addresses cannot reset the limit."""
+    try:
+        addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.IPv6Network((addr, 64), strict=False))
+    return str(addr)
+
+
+def _rate_limited(key: str) -> bool:
     now = time.time()
-    stamps = [t for t in _failures.get(ip, []) if now - t < RATE_WINDOW_SECONDS]
-    _failures[ip] = stamps
+    stamps = [t for t in _failures.get(key, []) if now - t < RATE_WINDOW_SECONDS]
+    _failures[key] = stamps
     return len(stamps) >= RATE_LIMIT
 
 
-def _record_failure(ip: str) -> None:
-    _failures.setdefault(ip, []).append(time.time())
+def _record_failure(key: str) -> None:
+    _failures.setdefault(key, []).append(time.time())
 
 
 def _tokens_match(presented: str, expected: str) -> bool:
@@ -307,7 +321,9 @@ def verify_password(password: str, stored: str) -> bool:
 
 def _write_secret_file(path: Path, value: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(value + "\n", encoding="utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(value + "\n")
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
 
 
@@ -458,7 +474,7 @@ def unlock(body: UnlockBody, request: Request):
         _gone_if_complete(db)
         if setup_token_present_but_short() or not configured_setup_token():
             raise _plain("setup_unavailable", "Setup is not available on this install.", 503)
-        ip = _client_ip(request)
+        ip = _rate_bucket(_client_ip(request))
         if _rate_limited(ip):
             raise _plain("rate_limited", "Too many setup attempts. Wait a few minutes and try again.", 429)
         if not _tokens_match(body.token.strip(), configured_setup_token()):
@@ -637,7 +653,7 @@ def local_login(body: LocalLoginBody, request: Request):
 
     if sso.sso_enabled() and not sso.token_accepted():
         raise HTTPException(401, {"code": "signin_required", "message": "Sign in with your IT account."})
-    ip = _client_ip(request)
+    ip = _rate_bucket(_client_ip(request))
     login_key = f"login:{ip}"
     if _rate_limited(login_key):
         raise _plain("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429)
@@ -648,7 +664,8 @@ def local_login(body: LocalLoginBody, request: Request):
         email = body.email.strip().lower()
         stored_email = _meta(db, META_ADMIN_EMAIL)
         stored_hash = _meta(db, META_ADMIN_HASH)
-        if not stored_email or not hmac.compare_digest(email, stored_email) or not verify_password(body.password, stored_hash):
+        email_ok = email.isascii() and stored_email.isascii() and hmac.compare_digest(email, stored_email)
+        if not stored_email or not email_ok or not verify_password(body.password, stored_hash):
             _record_failure(login_key)
             raise _plain("bad_login", "That email or password is not valid.", 401)
         token = secrets.token_urlsafe(32)

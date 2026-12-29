@@ -292,3 +292,61 @@ def test_login_rate_limit_uses_the_forwarded_client_only_from_the_trusted_proxy(
     )
     assert other.status_code == 200
     assert "secure" in _cookie(other, "signops_local").lower()
+
+
+def test_local_login_groups_ipv6_clients_by_64(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    from app.config import get_settings
+    from app.setup_wizard import reset_runtime_state
+
+    get_settings.cache_clear()
+    reset_runtime_state()
+    for index in range(10):
+        assert client.post(
+            "/api/local-login",
+            json={"email": "it@example.org", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"2001:db8:1:2::{index + 1}"},
+        ).status_code == 401
+    assert client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "wrong-password"},
+        headers={"X-Forwarded-For": "2001:db8:1:2::99"},
+    ).status_code == 429
+    other = client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "wrong-password"},
+        headers={"X-Forwarded-For": "2001:db8:1:3::1"},
+    )
+    assert other.status_code == 401
+
+
+def test_non_ascii_local_login_email_is_rejected(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    refused = client.post("/api/local-login", json={"email": "ité@example.org", "password": "wrong-password"})
+    assert refused.status_code == 401
+
+
+def test_local_session_is_not_accepted_as_an_it_sign_in_cookie(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    ok = client.post("/api/local-login", json={"email": "it@example.org", "password": "correct-horse-battery"})
+    assert ok.status_code == 200
+    token = client.cookies.get("signops_local")
+    assert token
+    monkeypatch.setenv("SSO_PROVIDERS", "entra")
+    monkeypatch.setenv("SSO_ENTRA_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("SSO_ENTRA_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    monkeypatch.setenv("SSO_ENTRA_CLIENT_SECRET", "entra-test-secret")
+    monkeypatch.setenv("SSO_ADMIN_EMAILS", "it@example.org")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://testserver")
+    monkeypatch.setenv("ALLOWED_HOSTS", "testserver")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    client.cookies.clear()
+    refused = client.get("/api/org", cookies={"__Host-signops_session": token})
+    assert refused.status_code == 401
+    assert refused.json()["detail"]["code"] == "signin_required"

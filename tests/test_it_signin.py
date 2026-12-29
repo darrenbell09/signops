@@ -1184,6 +1184,22 @@ def test_a_wide_flood_no_longer_locks_out_new_addresses(sso_client, idp, monkeyp
 # ---- client IPs with brackets or a port (Devin #35 follow-up) -----------------------------------
 
 
+def test_client_ip_uses_the_forwarded_address_only_from_a_trusted_proxy(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import sso
+    from app.config import get_settings
+
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="testclient"),
+        headers={"x-forwarded-for": "203.0.113.9"},
+    )
+    assert sso._client_ip(request) == "testclient"
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    get_settings.cache_clear()
+    assert sso._client_ip(request) == "203.0.113.9"
+
+
 @pytest.mark.parametrize("host,bucket", [
     ("198.51.100.7:4000", "198.51.100.7"),
     ("198.51.100.7:65535", "198.51.100.7"),

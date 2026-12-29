@@ -637,6 +637,13 @@ def _client_ip(request: Request) -> str:
     so the port never splits one client into many buckets. Anything that doesn't parse is used
     as-is."""
     host = (request.client.host if request.client else "") or "unknown"
+    # Real requests carry headers. Behind a configured proxy, use the browser address
+    # from app.proxy instead of the proxy's own address. Test doubles without headers
+    # keep the direct peer, including a port, so the parsing below still applies.
+    if getattr(request, "headers", None) is not None:
+        from app.proxy import client_ip
+
+        host = client_ip(request) or host
     try:
         addr = ipaddress.ip_address(_strip_port(host).split("%", 1)[0])
     except ValueError:
@@ -884,6 +891,9 @@ def load_session(db: Session, request: Request) -> tuple[models.ConsoleSession, 
         raise HTTPException(403, {"code": "cross_site", "message": "Request refused: it came from another site."})
     row = db.get(models.ConsoleSession, _sha256(raw))
     if row is None:
+        raise _signin_error("signin_required", "Sign in with your IT account.")
+    # A first-admin session is accepted only from its own cookie, and only while IT sign-in is off.
+    if row.provider == "local":
         raise _signin_error("signin_required", "Sign in with your IT account.")
     now = time.time()
     if now >= row.expires_at or now - row.last_seen_at >= idle_seconds():
