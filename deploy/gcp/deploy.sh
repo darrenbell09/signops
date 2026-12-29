@@ -78,6 +78,10 @@ gcloud services enable \
   secretmanager.googleapis.com \
   vpcaccess.googleapis.com \
   compute.googleapis.com \
+  cloudscheduler.googleapis.com \
+  cloudfunctions.googleapis.com \
+  cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com \
   --project "$PROJECT"
 
 RUNTIME_SA="signops-runtime@${PROJECT}.iam.gserviceaccount.com"
@@ -118,6 +122,7 @@ if ! gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" -
     --location="${REGION}-a" \
     --tier=ZONAL \
     --file-share=name=signops,capacity=100GiB \
+    --performance=max-iops=2000 \
     --network=name=default \
     --project "$PROJECT"
 fi
@@ -148,35 +153,8 @@ upsert_secret signops-db-password "$DB_PASS"
 upsert_secret signops-database-url "$DATABASE_URL"
 
 FILESTORE_IP="$(gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" --format='value(networks[0].ipAddresses[0])' --project "$PROJECT")"
-if command -v sudo >/dev/null 2>&1; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq nfs-common
-  sudo mkdir -p /tmp/signops-nfs
-  sudo mount -o nolock "${FILESTORE_IP}:/signops" /tmp/signops-nfs
-  sudo chown 10001:10001 /tmp/signops-nfs
-  sudo chmod 750 /tmp/signops-nfs
-  sudo umount /tmp/signops-nfs
-fi
-BACKUP_NAME="signops-$(date +%Y%m%d)"
-if ! gcloud filestore backups describe "$BACKUP_NAME" --region="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
-  gcloud filestore backups create "$BACKUP_NAME" \
-    --instance="$FILESTORE" \
-    --file-share=signops \
-    --instance-location="${REGION}-a" \
-    --region="$REGION" \
-    --project "$PROJECT" || true
-fi
-gcloud services enable cloudscheduler.googleapis.com --project "$PROJECT"
-if ! gcloud scheduler jobs describe signops-filestore-backup --location="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
-  gcloud scheduler jobs create http signops-filestore-backup \
-    --location="$REGION" \
-    --schedule="0 4 * * *" \
-    --uri="https://file.googleapis.com/v1/projects/${PROJECT}/locations/${REGION}/backups?backupId=signops-daily" \
-    --http-method=POST \
-    --oauth-service-account-email="$RUNTIME_SA" \
-    --message-body="{\"sourceInstance\":\"projects/${PROJECT}/locations/${REGION}-a/instances/${FILESTORE}\",\"sourceFileShare\":\"signops\"}" \
-    --project "$PROJECT" || true
-fi
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+bash "${SCRIPT_DIR}/prepare-share.sh" "$PROJECT" "${REGION}-a" "$FILESTORE_IP"
 
 gcloud run deploy signops \
   --image="ghcr.io/darrenbell09/signops:${IMAGE_TAG}" \
@@ -197,6 +175,58 @@ gcloud run deploy signops \
 
 URL="$(gcloud run services describe signops --region="$REGION" --format='value(status.url)' --project "$PROJECT")"
 gcloud run services update signops --region="$REGION" --update-env-vars="PUBLIC_BASE_URL=${URL}" --project "$PROJECT" >/dev/null
+
+BACKUP_SA="signops-backup@${PROJECT}.iam.gserviceaccount.com"
+if ! gcloud iam service-accounts describe "$BACKUP_SA" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud iam service-accounts create signops-backup --display-name "SignOps Filestore backup" --project "$PROJECT"
+fi
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${BACKUP_SA}" \
+  --role="roles/file.editor" \
+  --condition=None >/dev/null
+
+SCHEDULER_SA="signops-scheduler@${PROJECT}.iam.gserviceaccount.com"
+if ! gcloud iam service-accounts describe "$SCHEDULER_SA" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud iam service-accounts create signops-scheduler --display-name "SignOps backup scheduler" --project "$PROJECT"
+fi
+
+gcloud functions deploy signops-filestore-backup \
+  --gen2 \
+  --runtime=python312 \
+  --region="$REGION" \
+  --source="${SCRIPT_DIR}/filestore-backup" \
+  --entry-point=create_backup \
+  --trigger-http \
+  --no-allow-unauthenticated \
+  --service-account="$BACKUP_SA" \
+  --set-env-vars="PROJECT_ID=${PROJECT},BACKUP_REGION=${REGION},INSTANCE_LOCATION=${REGION}-a,INSTANCE_NAME=${FILESTORE},SHARE_NAME=signops" \
+  --project "$PROJECT"
+
+gcloud run services add-iam-policy-binding signops-filestore-backup \
+  --region="$REGION" \
+  --member="serviceAccount:${SCHEDULER_SA}" \
+  --role="roles/run.invoker" \
+  --project "$PROJECT" >/dev/null
+
+FUNCTION_URL="$(gcloud functions describe signops-filestore-backup --region="$REGION" --gen2 --format='value(serviceConfig.uri)' --project "$PROJECT")"
+if ! gcloud scheduler jobs describe signops-filestore-backup --location="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud scheduler jobs create http signops-filestore-backup \
+    --location="$REGION" \
+    --schedule="0 4 * * *" \
+    --uri="$FUNCTION_URL" \
+    --http-method=POST \
+    --oidc-service-account-email="$SCHEDULER_SA" \
+    --oidc-token-audience="$FUNCTION_URL" \
+    --project "$PROJECT"
+fi
+
+BACKUP_NAME="signops-$(date +%Y%m%d-%H%M%S)"
+gcloud filestore backups create "$BACKUP_NAME" \
+  --instance="$FILESTORE" \
+  --file-share=signops \
+  --instance-location="${REGION}-a" \
+  --region="$REGION" \
+  --project "$PROJECT"
 
 echo "Filestore address for assets: ${FILESTORE_IP}:/signops"
 echo "HTTPS address: ${URL}"

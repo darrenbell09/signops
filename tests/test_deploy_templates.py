@@ -46,6 +46,8 @@ def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
     assert "AWS::EFS::AccessPoint" in text
     assert "AWS::CloudFront::Distribution" in text
     assert "PUBLIC_BASE_URL" in text
+    assert "CustomDomain" in text
+    assert "EasyFrontDoor" in text
     assert "0.5.0" in text
 
 
@@ -63,8 +65,17 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "signops-runtime" in text
     assert "--edition=enterprise" in text
     assert "roles/cloudsql.client" in text
-    assert "chown 10001:10001" in text
+    assert "chown 10001:10001" in (ROOT / "deploy" / "gcp" / "prepare-share.sh").read_text(encoding="utf-8")
+    assert "--performance=max-iops=2000" in text
+    assert "prepare-share.sh" in text
+    assert "roles/file.editor" in text
+    assert "signops-filestore-backup" in text
+    assert "backupId=signops-daily" not in text
+    assert "filestore backups create" in text
     assert "0.5.0" in text
+    backup = (ROOT / "deploy" / "gcp" / "filestore-backup" / "main.py").read_text(encoding="utf-8")
+    assert "signops-" in backup
+    assert "%Y%m%d-%H%M%S" in backup
 
 
 def test_optional_template_linters_if_installed():

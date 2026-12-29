@@ -34,11 +34,11 @@ You do not edit a `.env` file on the Easy path.
 - Backups
 - A load balancer address
 
-The first address may be the load balancer name. A custom domain is Advanced setup, or a later step. Production use with real mail needs a trusted HTTPS certificate.
+The first address is the CloudFront HTTPS name. A custom domain is Advanced setup, or a later step. Production use with real mail needs a trusted HTTPS certificate.
 
 ## Advanced setup
 
-Advanced setup lets you choose database size, compute size, region, custom domain, backup retention, and Multi-AZ if offered.
+Advanced setup lets you choose database size, compute size, region, custom domain, backup retention, and Multi-AZ if offered. A custom domain needs both the ACM certificate and the DNS name. Point that DNS name at the load balancer, then open the custom-domain HTTPS address from Outputs.
 
 ## After setup
 

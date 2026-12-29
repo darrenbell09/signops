@@ -31,9 +31,27 @@ Parameters:
     Type: String
     Default: ""
     Description: Advanced only. ACM certificate ARN for HTTPS on a custom domain.
+  CustomDomain:
+    Type: String
+    Default: ""
+    Description: Advanced only. DNS name that matches the ACM certificate.
 
 Conditions:
   HasCertificate: !Not [!Equals [!Ref AcmCertificateArn, ""]]
+  HasCustomDomain: !Not [!Equals [!Ref CustomDomain, ""]]
+  EasyFrontDoor: !Not [!Condition HasCertificate]
+
+Rules:
+  CertificateAndDomainTogether:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref AcmCertificateArn, ""]
+            - !Equals [!Ref CustomDomain, ""]
+          - !And
+            - !Not [!Equals [!Ref AcmCertificateArn, ""]]
+            - !Not [!Equals [!Ref CustomDomain, ""]]
+        AssertDescription: Set both AcmCertificateArn and CustomDomain, or leave both empty.
 
 Resources:
   Vpc:
@@ -332,9 +350,15 @@ Resources:
               ValueFrom: !Ref DatabaseUrlSecret
           Environment:
             - Name: PUBLIC_BASE_URL
-              Value: !Sub "https://${Distribution.DomainName}"
+              Value: !If
+                - HasCustomDomain
+                - !Sub "https://${CustomDomain}"
+                - !Sub "https://${Distribution.DomainName}"
             - Name: ALLOWED_HOSTS
-              Value: !GetAtt Distribution.DomainName
+              Value: !If
+                - HasCustomDomain
+                - !Ref CustomDomain
+                - !GetAtt Distribution.DomainName
           LogConfiguration:
             LogDriver: awslogs
             Options:
@@ -377,6 +401,7 @@ Resources:
 
   Distribution:
     Type: AWS::CloudFront::Distribution
+    Condition: EasyFrontDoor
     Properties:
       DistributionConfig:
         Enabled: true
@@ -500,6 +525,9 @@ Outputs:
     Value: !GetAtt SetupCodeResource.Token
   Url:
     Description: HTTPS address for first-run setup.
-    Value: !Sub "https://${Distribution.DomainName}"
+    Value: !If
+      - HasCustomDomain
+      - !Sub "https://${CustomDomain}"
+      - !Sub "https://${Distribution.DomainName}"
   Mode:
     Value: !Ref SetupMode
