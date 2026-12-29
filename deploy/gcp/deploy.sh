@@ -15,7 +15,7 @@ RUN_MEMORY="512Mi"
 BACKUP_RETENTION="7"
 MIN_INSTANCES="1"
 CUSTOM_DOMAIN=""
-IMAGE_TAG="v0.5.0"
+IMAGE_TAG="0.5.0"
 
 usage() {
   cat <<'USAGE'
@@ -84,6 +84,10 @@ RUNTIME_SA="signops-runtime@${PROJECT}.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$RUNTIME_SA" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud iam service-accounts create signops-runtime --display-name "SignOps runtime" --project "$PROJECT"
 fi
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${RUNTIME_SA}" \
+  --role="roles/cloudsql.client" \
+  --condition=None >/dev/null
 
 INSTANCE="signops-sql"
 DB_NAME="signops"
@@ -92,6 +96,7 @@ if ! gcloud sql instances describe "$INSTANCE" --project "$PROJECT" >/dev/null 2
   DB_PASS="$(openssl rand -hex 24)"
   gcloud sql instances create "$INSTANCE" \
     --database-version=POSTGRES_16 \
+    --edition=enterprise \
     --tier="$SQL_TIER" \
     --region="$REGION" \
     --storage-size="$SQL_DISK_GB" \
@@ -108,7 +113,7 @@ fi
 gcloud sql instances patch "$INSTANCE" --backup-start-time=03:00 --enable-point-in-time-recovery --retained-backups-count="$BACKUP_RETENTION" --project "$PROJECT" --quiet
 
 FILESTORE="signops-files"
-if ! gcloud filestore instances describe "$FILESTORE" --location="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+if ! gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud filestore instances create "$FILESTORE" \
     --location="${REGION}-a" \
     --tier=ZONAL \
@@ -143,6 +148,35 @@ upsert_secret signops-db-password "$DB_PASS"
 upsert_secret signops-database-url "$DATABASE_URL"
 
 FILESTORE_IP="$(gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" --format='value(networks[0].ipAddresses[0])' --project "$PROJECT")"
+if command -v sudo >/dev/null 2>&1; then
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq nfs-common
+  sudo mkdir -p /tmp/signops-nfs
+  sudo mount -o nolock "${FILESTORE_IP}:/signops" /tmp/signops-nfs
+  sudo chown 10001:10001 /tmp/signops-nfs
+  sudo chmod 750 /tmp/signops-nfs
+  sudo umount /tmp/signops-nfs
+fi
+BACKUP_NAME="signops-$(date +%Y%m%d)"
+if ! gcloud filestore backups describe "$BACKUP_NAME" --region="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud filestore backups create "$BACKUP_NAME" \
+    --instance="$FILESTORE" \
+    --file-share=signops \
+    --instance-location="${REGION}-a" \
+    --region="$REGION" \
+    --project "$PROJECT" || true
+fi
+gcloud services enable cloudscheduler.googleapis.com --project "$PROJECT"
+if ! gcloud scheduler jobs describe signops-filestore-backup --location="$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud scheduler jobs create http signops-filestore-backup \
+    --location="$REGION" \
+    --schedule="0 4 * * *" \
+    --uri="https://file.googleapis.com/v1/projects/${PROJECT}/locations/${REGION}/backups?backupId=signops-daily" \
+    --http-method=POST \
+    --oauth-service-account-email="$RUNTIME_SA" \
+    --message-body="{\"sourceInstance\":\"projects/${PROJECT}/locations/${REGION}-a/instances/${FILESTORE}\",\"sourceFileShare\":\"signops\"}" \
+    --project "$PROJECT" || true
+fi
 
 gcloud run deploy signops \
   --image="ghcr.io/darrenbell09/signops:${IMAGE_TAG}" \

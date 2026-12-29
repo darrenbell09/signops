@@ -26,6 +26,15 @@ def allowed_hosts() -> set[str]:
     return hosts
 
 
+def _is_ip_host(hostname: str) -> bool:
+    if not hostname:
+        return False
+    parts = hostname.split(".")
+    if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+        return True
+    return ":" in hostname
+
+
 def _hostname(header: str) -> str:
     header = header.strip().lower()
     if header.startswith("["):  # [::1]:8742
@@ -46,7 +55,12 @@ class HostAllowlistMiddleware:
             if key == b"host":
                 host = value.decode("latin-1")
                 break
-        if _hostname(host) not in allowed_hosts():
+        hostname = _hostname(host)
+        path = scope.get("path", "")
+        if path == "/api/health" and _is_ip_host(hostname):
+            await self.app(scope, receive, send)
+            return
+        if hostname not in allowed_hosts():
             response = PlainTextResponse("Invalid host header", status_code=400)
             await response(scope, receive, send)
             return

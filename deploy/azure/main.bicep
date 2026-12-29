@@ -21,7 +21,7 @@ param containerCpu string = '0.5'
 param containerMemory string = '1Gi'
 
 @description('Published SignOps image tag.')
-param imageTag string = 'v0.5.0'
+param imageTag string = '0.5.0'
 
 @description('Optional custom hostname. Leave empty for Easy setup.')
 param customDomain string = ''
@@ -117,6 +117,37 @@ resource postgresFirewall 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRul
   }
 }
 
+resource backupVault 'Microsoft.RecoveryServices/vaults@2023-04-01' = {
+  name: '${namePrefix}-backup'
+  location: location
+  sku: { name: 'Standard' }
+  properties: {}
+}
+
+resource backupPolicy 'Microsoft.RecoveryServices/vaults/backupPolicies@2023-04-01' = {
+  parent: backupVault
+  name: 'signops-files'
+  properties: {
+    backupManagementType: 'AzureStorage'
+    workLoadType: 'AzureFileShare'
+    schedulePolicy: {
+      schedulePolicyType: 'SimpleSchedulePolicy'
+      scheduleRunFrequency: 'Daily'
+      scheduleRunTimes: [ '2026-01-01T02:00:00Z' ]
+    }
+    retentionPolicy: {
+      retentionPolicyType: 'LongTermRetentionPolicy'
+      dailySchedule: {
+        retentionTimes: [ '2026-01-01T02:00:00Z' ]
+        retentionDuration: {
+          count: backupRetentionDays
+          durationType: 'Days'
+        }
+      }
+    }
+  }
+}
+
 resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: envName
   location: location
@@ -185,9 +216,28 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'data'
           storageType: 'AzureFile'
           storageName: envStorage.name
+          mountOptions: 'uid=10001,gid=10001,file_mode=0600,dir_mode=0700,nobrl'
         }
       ]
     }
+  }
+}
+
+resource backupContainer 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers@2023-04-01' = {
+  name: '${backupVault.name}/Azure/storagecontainer;Storage;${resourceGroup().name};${storage.name}'
+  properties: {
+    backupManagementType: 'AzureStorage'
+    containerType: 'StorageContainer'
+    sourceResourceId: storage.id
+  }
+}
+
+resource backupItem 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems@2023-04-01' = {
+  name: '${backupContainer.name}/azurefileshare;${share.name}'
+  properties: {
+    protectedItemType: 'AzureFileShareProtectedItem'
+    policyId: backupPolicy.id
+    sourceResourceId: storage.id
   }
 }
 

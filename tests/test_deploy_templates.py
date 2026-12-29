@@ -21,6 +21,9 @@ def test_azure_template_keeps_sqlite_off_azure_files():
     assert "backupRetentionDays" in text
     assert "minReplicas: 1" in text
     assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "uid=10001" in text
+    assert "AzureFileShare" in text or "backupVault" in text
+    assert "0.5.0" in text
     assert compiled["outputs"]["setupCode"]
     assert compiled["outputs"]["httpsUrl"]
     dumped = json.dumps(compiled)
@@ -40,6 +43,10 @@ def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
     assert "AWS::RDS::DBInstance" in text
     assert "SIGNOPS_SETUP_TOKEN" in text
     assert "MinValue: 7" in text
+    assert "AWS::EFS::AccessPoint" in text
+    assert "AWS::CloudFront::Distribution" in text
+    assert "PUBLIC_BASE_URL" in text
+    assert "0.5.0" in text
 
 
 def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
@@ -54,6 +61,10 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "postgresql://" in text
     assert "min-instances" in text
     assert "signops-runtime" in text
+    assert "--edition=enterprise" in text
+    assert "roles/cloudsql.client" in text
+    assert "chown 10001:10001" in text
+    assert "0.5.0" in text
 
 
 def test_optional_template_linters_if_installed():

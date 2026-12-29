@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.50.24.23643",
-      "templateHash": "13391485944647988117"
+      "templateHash": "6027468007824105947"
     }
   },
   "parameters": {
@@ -57,7 +57,7 @@
     },
     "imageTag": {
       "type": "string",
-      "defaultValue": "v0.5.0",
+      "defaultValue": "0.5.0",
       "metadata": {
         "description": "Published SignOps image tag."
       }
@@ -186,6 +186,47 @@
       ]
     },
     {
+      "type": "Microsoft.RecoveryServices/vaults",
+      "apiVersion": "2023-04-01",
+      "name": "[format('{0}-backup', parameters('namePrefix'))]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard"
+      },
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.RecoveryServices/vaults/backupPolicies",
+      "apiVersion": "2023-04-01",
+      "name": "[format('{0}/{1}', format('{0}-backup', parameters('namePrefix')), 'signops-files')]",
+      "properties": {
+        "backupManagementType": "AzureStorage",
+        "workLoadType": "AzureFileShare",
+        "schedulePolicy": {
+          "schedulePolicyType": "SimpleSchedulePolicy",
+          "scheduleRunFrequency": "Daily",
+          "scheduleRunTimes": [
+            "2026-01-01T02:00:00Z"
+          ]
+        },
+        "retentionPolicy": {
+          "retentionPolicyType": "LongTermRetentionPolicy",
+          "dailySchedule": {
+            "retentionTimes": [
+              "2026-01-01T02:00:00Z"
+            ],
+            "retentionDuration": {
+              "count": "[parameters('backupRetentionDays')]",
+              "durationType": "Days"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.RecoveryServices/vaults', format('{0}-backup', parameters('namePrefix')))]"
+      ]
+    },
+    {
       "type": "Microsoft.App/managedEnvironments",
       "apiVersion": "2024-03-01",
       "name": "[variables('envName')]",
@@ -278,7 +319,8 @@
             {
               "name": "data",
               "storageType": "AzureFile",
-              "storageName": "signopsdata"
+              "storageName": "signopsdata",
+              "mountOptions": "uid=10001,gid=10001,file_mode=0600,dir_mode=0700,nobrl"
             }
           ]
         }
@@ -287,6 +329,36 @@
         "[resourceId('Microsoft.App/managedEnvironments', variables('envName'))]",
         "[resourceId('Microsoft.App/managedEnvironments/storages', variables('envName'), 'signopsdata')]",
         "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers",
+      "apiVersion": "2023-04-01",
+      "name": "[format('{0}/Azure/storagecontainer;Storage;{1};{2}', format('{0}-backup', parameters('namePrefix')), resourceGroup().name, take(variables('storageName'), 24))]",
+      "properties": {
+        "backupManagementType": "AzureStorage",
+        "containerType": "StorageContainer",
+        "sourceResourceId": "[resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.RecoveryServices/vaults', format('{0}-backup', parameters('namePrefix')))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24))]"
+      ]
+    },
+    {
+      "type": "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems",
+      "apiVersion": "2023-04-01",
+      "name": "[format('{0}/azurefileshare;{1}', format('{0}/Azure/storagecontainer;Storage;{1};{2}', format('{0}-backup', parameters('namePrefix')), resourceGroup().name, take(variables('storageName'), 24)), variables('shareName'))]",
+      "properties": {
+        "protectedItemType": "AzureFileShareProtectedItem",
+        "policyId": "[resourceId('Microsoft.RecoveryServices/vaults/backupPolicies', format('{0}-backup', parameters('namePrefix')), 'signops-files')]",
+        "sourceResourceId": "[resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers', split(format('{0}/Azure/storagecontainer;Storage;{1};{2}', format('{0}-backup', parameters('namePrefix')), resourceGroup().name, take(variables('storageName'), 24)), '/')[0], split(format('{0}/Azure/storagecontainer;Storage;{1};{2}', format('{0}-backup', parameters('namePrefix')), resourceGroup().name, take(variables('storageName'), 24)), '/')[1], split(format('{0}/Azure/storagecontainer;Storage;{1};{2}', format('{0}-backup', parameters('namePrefix')), resourceGroup().name, take(variables('storageName'), 24)), '/')[2])]",
+        "[resourceId('Microsoft.RecoveryServices/vaults/backupPolicies', format('{0}-backup', parameters('namePrefix')), 'signops-files')]",
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', take(variables('storageName'), 24), 'default', variables('shareName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', take(variables('storageName'), 24))]"
       ]
     }
   ],

@@ -8,7 +8,7 @@ Parameters:
     AllowedValues: [easy, advanced]
   ImageTag:
     Type: String
-    Default: v0.5.0
+    Default: "0.5.0"
   DbInstanceClass:
     Type: String
     Default: db.t4g.micro
@@ -232,6 +232,20 @@ Resources:
       FileSystemTags:
         - { Key: Name, Value: signops-data }
 
+  AccessPoint:
+    Type: AWS::EFS::AccessPoint
+    Properties:
+      FileSystemId: !Ref FileSystem
+      PosixUser:
+        Uid: "10001"
+        Gid: "10001"
+      RootDirectory:
+        Path: /signops
+        CreationInfo:
+          OwnerUid: "10001"
+          OwnerGid: "10001"
+          Permissions: "750"
+
   MountA:
     Type: AWS::EFS::MountTarget
     Properties:
@@ -301,6 +315,8 @@ Resources:
           EFSVolumeConfiguration:
             FilesystemId: !Ref FileSystem
             TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref AccessPoint
       ContainerDefinitions:
         - Name: signops
           Image: !Sub "ghcr.io/darrenbell09/signops:${ImageTag}"
@@ -314,6 +330,11 @@ Resources:
               ValueFrom: !Sub "${SetupSecret}:token::"
             - Name: DATABASE_URL
               ValueFrom: !Ref DatabaseUrlSecret
+          Environment:
+            - Name: PUBLIC_BASE_URL
+              Value: !Sub "https://${Distribution.DomainName}"
+            - Name: ALLOWED_HOSTS
+              Value: !GetAtt Distribution.DomainName
           LogConfiguration:
             LogDriver: awslogs
             Options:
@@ -344,8 +365,42 @@ Resources:
       Port: 80
       Protocol: HTTP
       DefaultActions:
-        - Type: forward
-          TargetGroupArn: !Ref TargetGroup
+        - !If
+          - HasCertificate
+          - Type: redirect
+            RedirectConfig:
+              Protocol: HTTPS
+              Port: "443"
+              StatusCode: HTTP_301
+          - Type: forward
+            TargetGroupArn: !Ref TargetGroup
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: SignOps Easy HTTPS front door
+        Origins:
+          - Id: alb
+            DomainName: !GetAtt LoadBalancer.DNSName
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: http-only
+        DefaultCacheBehavior:
+          TargetOriginId: alb
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          ForwardedValues:
+            QueryString: true
+            Headers: ["*"]
+            Cookies:
+              Forward: all
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
 
   HttpsListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
@@ -378,17 +433,73 @@ Resources:
           ContainerPort: 8742
           TargetGroupArn: !Ref TargetGroup
 
+  SetupCodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadSetupSecret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [secretsmanager:GetSecretValue]
+                Resource: !Ref SetupSecret
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+
+  SetupCodeFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt SetupCodeRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import json, boto3, urllib.request
+          def _send(event, status, data):
+              body = json.dumps({
+                  "Status": status,
+                  "Reason": "See CloudWatch logs",
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "signops-setup-code",
+                  "StackId": event["StackId"],
+                  "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"],
+                  "Data": data,
+              }).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=body, method="PUT")
+              req.add_header("content-type", "")
+              urllib.request.urlopen(req)
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      _send(event, "SUCCESS", {})
+                      return
+                  secret = boto3.client("secretsmanager").get_secret_value(SecretId=event["ResourceProperties"]["SecretArn"])
+                  token = json.loads(secret["SecretString"])["token"]
+                  _send(event, "SUCCESS", {"Token": token})
+              except Exception:
+                  _send(event, "FAILED", {})
+
+  SetupCodeResource:
+    Type: Custom::SetupCode
+    Properties:
+      ServiceToken: !GetAtt SetupCodeFn.Arn
+      SecretArn: !Ref SetupSecret
+
 Outputs:
   SetupCode:
     Description: One-time setup code. Save it in a password manager.
-    Value: !Sub "{{resolve:secretsmanager:${SetupSecret}:SecretString:token}}"
+    Value: !GetAtt SetupCodeResource.Token
   Url:
-    Description: First address. Production mail use needs a trusted HTTPS certificate.
-    Value: !If
-      - HasCertificate
-      - !Sub "https://${LoadBalancer.DNSName}"
-      - !Sub "http://${LoadBalancer.DNSName}"
-  FirstUrlNote:
-    Value: The default load balancer name cannot present a browser-trusted certificate without a custom domain and ACM certificate.
+    Description: HTTPS address for first-run setup.
+    Value: !Sub "https://${Distribution.DomainName}"
   Mode:
     Value: !Ref SetupMode
