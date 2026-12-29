@@ -159,11 +159,19 @@ SUBNET_RANGE="$(gcloud compute networks subnets describe "$SUBNET" --region="$RE
 EXPORT_FLAGS="$(mktemp)"
 trap 'rm -f "$EXPORT_FLAGS"' EXIT
 cat > "$EXPORT_FLAGS" <<EOF
-nfs-export-options:
-- ip-ranges:
-  - ${SUBNET_RANGE}
-  access-mode: READ_WRITE
-  squash-mode: NO_ROOT_SQUASH
+{
+  "--file-share": {
+    "name": "signops",
+    "capacity": "100",
+    "nfs-export-options": [
+      {
+        "ip-ranges": ["${SUBNET_RANGE}"],
+        "access-mode": "READ_WRITE",
+        "squash-mode": "NO_ROOT_SQUASH"
+      }
+    ]
+  }
+}
 EOF
 
 FILESTORE="signops-files"
@@ -171,7 +179,6 @@ if ! gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" -
   gcloud filestore instances create "$FILESTORE" \
     --location="${REGION}-a" \
     --tier=ZONAL \
-    --file-share=name=signops,capacity=100GiB \
     --performance=max-iops=2000 \
     --network=name=default \
     --flags-file="$EXPORT_FLAGS" \
@@ -179,7 +186,6 @@ if ! gcloud filestore instances describe "$FILESTORE" --location="${REGION}-a" -
 else
   gcloud filestore instances update "$FILESTORE" \
     --location="${REGION}-a" \
-    --file-share=name=signops,capacity=100GiB \
     --flags-file="$EXPORT_FLAGS" \
     --project "$PROJECT"
 fi

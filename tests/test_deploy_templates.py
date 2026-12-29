@@ -108,8 +108,9 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "TERMINATED" not in prepare
     assert "--subnet=default" not in text
     assert '--subnet="$SUBNET"' in text
-    assert "nfs-export-options:" in text
-    assert "ip-ranges:" in text
+    assert '"nfs-export-options"' in text
+    assert '"ip-ranges"' in text
+    assert '"--file-share"' in text
     assert "--flags-file=" in text
     assert "10.30.0.0/24" in text
     assert "--no-service-account" in prepare
