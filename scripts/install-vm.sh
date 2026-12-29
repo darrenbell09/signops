@@ -42,6 +42,30 @@ USAGE
 
 die() { echo "$*" >&2; exit 1; }
 
+detect_public_ip() {
+  local token ip
+  # Lightsail Ubuntu 24 and Amazon Linux 2023 require an IMDSv2 token.
+  token="$(curl -fsSL --max-time 2 -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60" 2>/dev/null || true)"
+  if [[ -n "$token" ]]; then
+    ip="$(curl -fsSL --max-time 2 -H "X-aws-ec2-metadata-token: ${token}" http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
+    if [[ -n "$ip" ]]; then
+      echo "$ip"
+      return
+    fi
+  fi
+  ip="$(curl -fsSL --max-time 2 http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
+  if [[ -n "$ip" ]]; then
+    echo "$ip"
+    return
+  fi
+  ip="$(curl -fsSL --max-time 2 -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null || true)"
+  if [[ -n "$ip" ]]; then
+    echo "$ip"
+    return
+  fi
+  curl -fsSL --max-time 2 http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address 2>/dev/null || true
+}
+
 is_release_tag() {
   [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
@@ -112,10 +136,7 @@ if [[ -z "$PUBLIC_HOST" ]]; then
   PUBLIC_HOST="${PUBLIC_IP}"
 fi
 if [[ -z "$PUBLIC_HOST" ]]; then
-  PUBLIC_HOST="$(curl -fsSL --max-time 2 http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
-fi
-if [[ -z "$PUBLIC_HOST" ]]; then
-  PUBLIC_HOST="$(curl -fsSL --max-time 2 -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null || true)"
+  PUBLIC_HOST="$(detect_public_ip)"
 fi
 [[ -n "$PUBLIC_HOST" ]] || die "Pass --public-ip or --domain. The installer could not detect a public address."
 PUBLIC_BASE_URL="https://${PUBLIC_HOST}"

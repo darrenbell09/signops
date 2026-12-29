@@ -30,6 +30,9 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert "umask 077" in text
     assert "0.5.0" in text
     assert 'IMAGE_TAG="${2#v}"' in text
+    assert "X-aws-ec2-metadata-token-ttl-seconds" in text
+    assert "X-aws-ec2-metadata-token:" in text
+    assert "/metadata/v1/interfaces/public/0/ipv4/address" in text
     mode = SCRIPT.stat().st_mode
     assert mode & stat.S_IXUSR
 
@@ -86,6 +89,59 @@ def test_advanced_cannot_disable_backups():
     domain = run_installer("--dry-run", "--domain", "signatures.example.org", "--backup-keep-days", "14")
     assert domain.returncode == 0
     assert "trusted HTTPS certificate" in domain.stdout
+
+
+def test_detect_public_ip_uses_imdsv2_token(tmp_path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    curl = fake_bin / "curl"
+    curl.write_text(
+        """#!/bin/sh
+token=""
+url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -H)
+      case "$2" in
+        X-aws-ec2-metadata-token:*) token="$2" ;;
+      esac
+      shift 2
+      ;;
+    -X) shift 2 ;;
+    --max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+case "$url" in
+  */latest/api/token) printf 'imds-token' ;;
+  */latest/meta-data/public-ipv4)
+    [ -n "$token" ] || exit 22
+    printf '203.0.113.10'
+    ;;
+  *) exit 22 ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    curl.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    extracted = subprocess.run(
+        ["sed", "-n", "/^detect_public_ip()/,/^}/p", str(SCRIPT)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    res = subprocess.run(
+        ["bash", "-c", extracted.stdout + "\ndetect_public_ip\n"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "203.0.113.10"
 
 
 def test_shellcheck_if_installed():
