@@ -1,8 +1,10 @@
 import {
-  $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
+  $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, plural, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
 } from "./common.js";
 import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesAvailable, showRules } from "./rules.js";
-import { activeRoute, initShell, revealConsole, showRoute } from "./shell.js";
+import { activeRoute, initShell, revealConsole, routeCommands, showRoute } from "./shell.js";
+import { closePalette, initPalette } from "./palette.js";
+import { confirmAction } from "./confirm.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
 const SAMPLE_VALUE = "__sample__";
@@ -49,6 +51,35 @@ function activateTab(name, { load = true } = {}) {
 }
 
 initShell((name) => activateTab(name));
+initPalette(paletteCommands);
+
+function paletteCommands() {
+  if (!state.sessionUnlocked || !state.org) return [];
+  return [
+    ...routeCommands(activateTab),
+    ...state.templates.map((t) => ({ label: t.name, group: "Signature", run: () => editTemplate(t.id) })),
+    ...state.employees.map((e) => ({
+      label: fullName(e), group: "Employee", keywords: e.email, searchOnly: true, run: () => findEmployee(e),
+    })),
+  ];
+}
+
+function editTemplate(id) {
+  const tpl = state.templates.find((t) => t.id === id);
+  if (!tpl) return;
+  if (!$("#builderRoot").hidden) closeVisualDesigner();
+  fillTemplateForm(tpl);
+  activateTab("template");
+}
+
+function findEmployee(emp) {
+  const f = $("#peopleFilters");
+  f.reset();
+  f.q.value = emp.email;
+  state.peoplePage = 1;
+  renderEmployees();
+  activateTab("people");
+}
 
 initRules({
   getTemplates: () => state.templates,
@@ -105,6 +136,8 @@ onAuthLost(() => {
 
 function setSessionUnlocked(unlocked) {
   state.sessionUnlocked = !!unlocked;
+  $("#paletteLaunch").hidden = !unlocked;
+  if (!unlocked) closePalette();
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   if (!state.adminRequired) {
@@ -329,6 +362,15 @@ function renderBrandKits() {
       $("#brandKitName").focus();
     }));
     actions.append(button("Delete", "btn ghost small", async () => {
+      const domains = new Set(kit.email_domains || []);
+      const users = state.employees.filter((e) => e.active !== false && domains.has(e.email.split("@").pop().toLowerCase())).length;
+      const confirmed = await confirmAction({
+        title: `Delete ${brandKitLabel(kit)}?`,
+        message: `${plural(users, "licensed user")} on this kit's email domains will use the next matching brand. This can't be undone.`,
+        action: "Delete brand kit",
+        danger: true,
+      });
+      if (!confirmed) return;
       try {
         await api(`/api/brand-kits/${kit.id}`, { method: "DELETE" });
         state.brandKits = await api("/api/brand-kits");

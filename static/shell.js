@@ -1,5 +1,5 @@
 // Console chrome: sidebar, sub-tabs and hash links. Navigation only; access is enforced by the API.
-import { $, $$ } from "./common.js";
+import { $, $$, el } from "./common.js";
 
 // A hash selects a panel only when it names one that exists.
 export function routeFromHash(hash, known) {
@@ -23,6 +23,7 @@ export function showRoute(name) {
     nav.hidden = !inside;
     if (inside) primary = tabs[0].dataset.tab;
     for (const b of tabs) mark(b, b.dataset.tab === name);
+    moveIndicator(nav);
   }
   for (const b of $$(".tab")) mark(b, b.dataset.tab === primary);
   for (const panel of $$(".panel")) panel.classList.toggle("active", panel.id === `panel-${name}`);
@@ -42,6 +43,8 @@ export function initShell(go) {
     if (name && name !== activeRoute()) go(name);
   };
   window.addEventListener("hashchange", follow);
+  window.addEventListener("resize", () => $$(".subnav").forEach(moveIndicator));
+  document.fonts?.ready.then(() => $$(".subnav").forEach(moveIndicator));
   follow();
   showRoute(activeRoute());
 }
@@ -50,5 +53,34 @@ export function initShell(go) {
 export function revealConsole(orgName) {
   document.body.classList.remove("is-locked");
   $(".sidebar").inert = false;
+  $$(".subnav").forEach(moveIndicator);
   $("#orgName").textContent = orgName || "IT-controlled signatures";
+}
+
+// One command per destination; sub-tabs are labelled with their section.
+export function routeCommands(go) {
+  const seen = new Set();
+  const out = [];
+  for (const b of $$("[data-tab]")) {
+    const name = b.dataset.tab;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const section = b.closest(".subnav")?.getAttribute("aria-label");
+    out.push({ label: b.textContent.trim(), group: section || "Go to", run: () => go(name) });
+  }
+  return out;
+}
+
+// Sliding indicator behind the active sub-tab.
+export function moveIndicator(nav) {
+  const active = $(".subtab.active", nav);
+  if (nav.hidden || !active || !active.offsetWidth) return;
+  let ink = $(".subnav-ink", nav);
+  if (!ink) {
+    ink = el("span", "", "subnav-ink", { "aria-hidden": "true" });
+    nav.prepend(ink);
+  }
+  ink.style.width = `${active.offsetWidth}px`;
+  ink.style.transform = `translateX(${active.offsetLeft}px)`;
+  nav.classList.add("has-ink");
 }

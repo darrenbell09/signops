@@ -450,6 +450,24 @@ dialog::backdrop { background: rgba(17, 24, 28, 0.2); backdrop-filter: blur(3px)
 .drawer .field { margin-bottom: var(--space-4); }
 .drawer .inline-form select { flex: 1; width: auto; }
 
+/* ---- Confirm dialog ---- */
+dialog.modal { width: min(440px, calc(100vw - 32px)); padding: var(--space-5); border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--elev-3); }
+.modal h2 { margin: 0 0 var(--space-2); }
+.modal p { margin: 0; color: var(--muted); }
+.modal-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
+.btn.danger.solid { background: var(--err); color: #FFFFFF; box-shadow: none; }
+.btn.danger.solid:hover { background: #9F1239; }
+
+/* ---- Motion ---- */
+.btn:not(:disabled):active, .tab:active, .chip:active { transform: scale(0.98); }
+dialog[open] { animation: enter var(--spring); }
+dialog.drawer[open] { animation-name: slide-in; }
+@keyframes enter { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
 /* Sandboxed previews of stored HTML (sandbox="", srcdoc). */
 .sandbox-frame { width: 100%; border: 0; display: block; background: #fff; border-radius: 6px; }
 .legal-frame { height: 110px; margin-top: var(--space-2); }
