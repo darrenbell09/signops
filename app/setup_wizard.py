@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from dotenv import dotenv_values
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
@@ -217,19 +218,10 @@ def _setting_explicit(name: str) -> bool:
     if not path.is_file():
         return False
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        values = dotenv_values(path)
     except OSError:
         return False
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key = stripped.split("=", 1)[0].strip()
-        if key.lower().startswith("export "):
-            key = key[7:].strip()
-        if key.upper() == upper:
-            return True
-    return False
+    return any(key and key.upper() == upper for key in values)
 
 
 def apply_setup_overlay(settings) -> None:
@@ -358,6 +350,9 @@ def verify_password(password: str, stored: str) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(digest.hex(), digest_hex)
+
+
+_DUMMY_PASSWORD_HASH = _hash_password(secrets.token_urlsafe(16))
 
 
 def _write_secret_file(path: Path, value: str) -> None:
@@ -707,7 +702,9 @@ def local_login(body: LocalLoginBody, request: Request):
         stored_email = _meta(db, META_ADMIN_EMAIL)
         stored_hash = _meta(db, META_ADMIN_HASH)
         email_ok = email.isascii() and stored_email.isascii() and hmac.compare_digest(email, stored_email)
-        if not stored_email or not email_ok or not verify_password(body.password, stored_hash):
+        hash_to_check = stored_hash if email_ok and stored_hash else _DUMMY_PASSWORD_HASH
+        password_ok = verify_password(body.password, hash_to_check)
+        if not stored_email or not email_ok or not password_ok:
             raise _plain("bad_login", "That email or password is not valid.", 401)
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)

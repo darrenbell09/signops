@@ -363,10 +363,30 @@ def test_local_login_limits_an_ipv6_56(client, monkeypatch):
 
 def test_export_env_line_counts_as_an_explicit_setting(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text("export ALLOWED_HOSTS=signatures.example.org\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("export\tALLOWED_HOSTS=signatures.example.org\n", encoding="utf-8")
     from app.setup_wizard import _setting_explicit
 
     assert _setting_explicit("ALLOWED_HOSTS") is True
+    (tmp_path / ".env").write_text("'PUBLIC_BASE_URL'=https://signatures.example.org\n", encoding="utf-8")
+    assert _setting_explicit("PUBLIC_BASE_URL") is True
+
+
+def test_unknown_local_login_email_still_checks_a_password(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    from app import setup_wizard
+
+    checked = []
+    real_verify = setup_wizard.verify_password
+
+    def record(password, stored):
+        checked.append(stored)
+        return real_verify(password, stored)
+
+    monkeypatch.setattr(setup_wizard, "verify_password", record)
+    refused = client.post("/api/local-login", json={"email": "other@example.org", "password": "wrong-password"})
+    assert refused.status_code == 401
+    assert checked == [setup_wizard._DUMMY_PASSWORD_HASH]
 
 
 def test_non_ascii_local_login_email_is_rejected(client, monkeypatch):
