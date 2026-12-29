@@ -58,6 +58,7 @@ router = APIRouter()
 _failures: dict[str, list[float]] = {}
 _setup_sessions: dict[str, float] = {}
 _rate_lock = threading.Lock()
+_password_slots = threading.BoundedSemaphore(2)
 
 
 class UnlockBody(BaseModel):
@@ -693,7 +694,13 @@ def local_login(body: LocalLoginBody, request: Request):
     buckets = _login_buckets(ip)
     if not _reserve_attempts(buckets):
         raise _plain("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429)
-    db = dbmod.SessionLocal()
+    if not _password_slots.acquire(blocking=False):
+        raise _plain("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429)
+    try:
+        db = dbmod.SessionLocal()
+    except Exception:
+        _password_slots.release()
+        raise
     try:
         if setup_status(db) != STATUS_COMPLETE:
             _release_attempts(buckets)
@@ -726,6 +733,7 @@ def local_login(body: LocalLoginBody, request: Request):
         db.commit()
     finally:
         db.close()
+        _password_slots.release()
     _release_attempts(buckets)
     response = JSONResponse({"ok": True, "prompt_sso": True, "csrf_token": csrf})
     response.set_cookie(

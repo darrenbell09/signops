@@ -1,6 +1,9 @@
 """First-run wizard invariants from the easy-setup security review."""
 
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SETUP = "setup-token-for-tests-0123456789abcdef"
@@ -325,8 +328,6 @@ def test_local_login_groups_ipv6_clients_by_64(client, monkeypatch):
 def test_parallel_local_login_cannot_pass_the_attempt_limit(client, monkeypatch):
     _enable(monkeypatch)
     assert _finish_easy(client).status_code == 200
-    from concurrent.futures import ThreadPoolExecutor
-
     def attempt(_index):
         return client.post(
             "/api/local-login",
@@ -335,8 +336,9 @@ def test_parallel_local_login_cannot_pass_the_attempt_limit(client, monkeypatch)
 
     with ThreadPoolExecutor(max_workers=20) as pool:
         codes = list(pool.map(attempt, range(40)))
-    assert codes.count(401) == 10
-    assert codes.count(429) == 30
+    assert codes.count(401) <= 10
+    assert codes.count(401) + codes.count(429) == 40
+    assert codes.count(429) >= 30
 
 
 def test_local_login_limits_an_ipv6_56(client, monkeypatch):
@@ -369,6 +371,50 @@ def test_export_env_line_counts_as_an_explicit_setting(tmp_path, monkeypatch):
     assert _setting_explicit("ALLOWED_HOSTS") is True
     (tmp_path / ".env").write_text("'PUBLIC_BASE_URL'=https://signatures.example.org\n", encoding="utf-8")
     assert _setting_explicit("PUBLIC_BASE_URL") is True
+
+
+def test_local_login_caps_concurrent_password_checks(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    from app import setup_wizard
+
+    active = 0
+    peak = 0
+    guard = threading.Lock()
+    real_verify = setup_wizard.verify_password
+
+    def slow_verify(password, stored):
+        nonlocal active, peak
+        with guard:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.05)
+        try:
+            return real_verify(password, stored)
+        finally:
+            with guard:
+                active -= 1
+
+    monkeypatch.setattr(setup_wizard, "verify_password", slow_verify)
+
+    def attempt(index):
+        return client.post(
+            "/api/local-login",
+            json={"email": f"other{index}@example.org", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"203.0.113.{index}"},
+        ).status_code
+
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    from app.config import get_settings
+    from app.setup_wizard import reset_runtime_state
+
+    get_settings.cache_clear()
+    reset_runtime_state()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        codes = list(pool.map(attempt, range(8)))
+    assert peak <= 2
+    assert 429 in codes
+    assert set(codes) <= {401, 429}
 
 
 def test_unknown_local_login_email_still_checks_a_password(client, monkeypatch):
