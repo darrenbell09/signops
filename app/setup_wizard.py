@@ -258,7 +258,15 @@ def apply_setup_overlay(settings) -> None:
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    from app.proxy import client_ip
+
+    return client_ip(request)
+
+
+def _cookie_secure(request: Request) -> bool:
+    from app.proxy import cookie_secure
+
+    return cookie_secure(request)
 
 
 def _rate_limited(ip: str) -> bool:
@@ -352,6 +360,63 @@ def public_status(db: Session) -> dict:
     }
 
 
+def local_login_available() -> bool:
+    """True after setup when the first admin can still sign in with email and password."""
+    from app import sso
+
+    if wizard_blocks_console():
+        return False
+    if sso.sso_enabled() and not sso.token_accepted():
+        return False
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        return setup_status(db) == STATUS_COMPLETE and bool(_meta(db, META_ADMIN_HASH))
+    except Exception:
+        return False
+    finally:
+        db.close()
+
+
+@router.get("/login")
+def login_page():
+    if not local_login_available():
+        raise HTTPException(404, "Not Found")
+    from app.main import STATIC
+
+    return FileResponse(STATIC / "login.html")
+
+
+@router.get("/api/local-session")
+def local_session(request: Request):
+    auth = authenticate_local_session(request)
+    if auth is None:
+        raise HTTPException(401, {"code": "signin_required", "message": "Sign in with the first admin email and password."})
+    return {"email": auth.email, "csrf_token": auth.csrf_token}
+
+
+@router.post("/api/local-logout")
+def local_logout(request: Request):
+    import app.db as dbmod
+    from app.models import ConsoleSession
+
+    raw = request.cookies.get(LOCAL_COOKIE, "")
+    if raw:
+        authenticate_local_session(request)
+        db = dbmod.SessionLocal()
+        try:
+            row = db.get(ConsoleSession, hashlib.sha256(raw.encode()).hexdigest())
+            if row is not None and row.provider == "local":
+                db.delete(row)
+                db.commit()
+        finally:
+            db.close()
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(LOCAL_COOKIE, secure=_cookie_secure(request))
+    return response
+
+
 @router.get("/setup")
 def setup_page(request: Request):
     import app.db as dbmod
@@ -412,7 +477,7 @@ def unlock(body: UnlockBody, request: Request):
         session,
         httponly=True,
         samesite="strict",
-        secure=request.url.scheme == "https",
+        secure=_cookie_secure(request),
         max_age=SESSION_TTL_SECONDS,
     )
     return response
@@ -553,9 +618,9 @@ def finish(request: Request):
         "setup_complete": True,
         "admin_token": token,
         "prompt_sso": True,
-        "message": "Setup is finished. Save the admin token in a password manager. Then switch to Microsoft or Google IT sign-in.",
+        "message": "Setup is finished. Save the admin token in a password manager. Sign in at /login with the first admin email and password. Then switch to Microsoft or Google IT sign-in.",
     })
-    response.delete_cookie(SETUP_COOKIE)
+    response.delete_cookie(SETUP_COOKIE, secure=_cookie_secure(request))
     return response
 
 
@@ -612,7 +677,7 @@ def local_login(body: LocalLoginBody, request: Request):
         token,
         httponly=True,
         samesite="strict",
-        secure=request.url.scheme == "https",
+        secure=_cookie_secure(request),
         max_age=8 * 3600,
     )
     return response

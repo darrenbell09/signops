@@ -27,7 +27,7 @@ MIN_TOKEN_LENGTH = 24
 # Exact paths and prefixes that never need the admin token.
 # /docs, /redoc and /openapi.json are not public: when ENABLE_API_DOCS=true they still need a
 # valid admin (see app/main.py); otherwise the gate fails closed like every other API route.
-PUBLIC_PATHS = {"/", "/directory", "/setup", "/login", "/api/health", "/api/local-login", "/favicon.ico"}
+PUBLIC_PATHS = {"/", "/directory", "/setup", "/login", "/api/health", "/api/local-login", "/api/local-session", "/api/local-logout", "/favicon.ico"}
 PUBLIC_PREFIXES = ("/static/", "/assets/", "/api/setup/")  # /assets/* are email images recipients must load
 # Slice 2d: the Outlook add-in runtime files and its signature API (which checks its own Entra
 # access token). The add-in manifest is deliberately not public: it stays behind this gate.

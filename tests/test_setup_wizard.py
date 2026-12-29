@@ -165,3 +165,89 @@ def test_saved_url_applies_only_when_env_is_unset(client, monkeypatch):
     assert settings.allowed_hosts == "signatures.example.org"
     assert client.get("/api/health", headers={"Host": "signatures.example.org"}).status_code == 200
     assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 400
+
+
+def _cookie(response, name):
+    for header in response.headers.get_list("set-cookie"):
+        if header.startswith(name + "="):
+            return header
+    return ""
+
+
+def test_login_page_uses_the_first_admin_password(client, monkeypatch):
+    _enable(monkeypatch)
+    assert client.get("/login").status_code == 404
+    assert _finish_easy(client).status_code == 200
+    page = client.get("/login")
+    assert page.status_code == 200
+    assert "loginPassword" in page.text
+    assert client.get("/api/health").json()["local_login"] is True
+    ok = client.post("/api/local-login", json={"email": "it@example.org", "password": "correct-horse-battery"})
+    assert ok.status_code == 200
+    session = client.get("/api/local-session")
+    assert session.status_code == 200
+    assert session.json()["email"] == "it@example.org"
+    csrf = session.json()["csrf_token"]
+    assert client.post("/api/local-logout").status_code == 403
+    assert client.post("/api/local-logout", headers={"X-CSRF-Token": csrf}).status_code == 200
+    assert client.get("/api/local-session").status_code == 401
+    assert client.get("/api/org").status_code == 401
+
+
+def test_forwarded_headers_are_ignored_unless_the_proxy_is_trusted(client, monkeypatch):
+    _enable(monkeypatch)
+    spoofed = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.9"}
+    unlocked = client.post("/api/setup/unlock", json={"token": SETUP}, headers=spoofed)
+    assert unlocked.status_code == 200
+    assert "secure" not in _cookie(unlocked, "signops_setup").lower()
+
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    https = client.post("/api/setup/unlock", json={"token": SETUP}, headers=spoofed)
+    assert https.status_code == 200
+    assert "secure" in _cookie(https, "signops_setup").lower()
+
+
+def test_login_rate_limit_uses_the_forwarded_client_only_from_the_trusted_proxy(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    for _ in range(10):
+        assert client.post(
+            "/api/local-login",
+            json={"email": "it@example.org", "password": "wrong-password"},
+            headers={"X-Forwarded-For": "203.0.113.9"},
+        ).status_code == 401
+    # Untrusted forwarded addresses share the direct peer's bucket.
+    assert client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "wrong-password"},
+        headers={"X-Forwarded-For": "198.51.100.4"},
+    ).status_code == 429
+
+    from app.setup_wizard import reset_runtime_state
+
+    reset_runtime_state()
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    for _ in range(10):
+        assert client.post(
+            "/api/local-login",
+            json={"email": "it@example.org", "password": "wrong-password"},
+            headers={"X-Forwarded-For": "203.0.113.9"},
+        ).status_code == 401
+    assert client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "wrong-password"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    ).status_code == 429
+    other = client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "correct-horse-battery"},
+        headers={"X-Forwarded-For": "198.51.100.4", "X-Forwarded-Proto": "https"},
+    )
+    assert other.status_code == 200
+    assert "secure" in _cookie(other, "signops_local").lower()

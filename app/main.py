@@ -159,6 +159,7 @@ def health() -> dict:
         # Slice 2d: "off", "on" or "misconfigured". Never IDs.
         "outlook_addin": outlook_addin.status(),
         "setup_required": setup_wizard.wizard_blocks_console(),
+        "local_login": setup_wizard.local_login_available(),
     }
 
 

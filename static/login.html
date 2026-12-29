@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in to SignOps</title>
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="shell" style="max-width: 40rem; margin: 2rem auto;">
+    <h1>Sign in</h1>
+    <p>Use the first admin email and password from setup. Switch to Microsoft or Google IT sign-in before production use.</p>
+    <p id="loginError" hidden></p>
+    <form id="loginForm">
+      <label>Email <input id="loginEmail" type="email" autocomplete="username" required /></label>
+      <label>Password <input id="loginPassword" type="password" autocomplete="current-password" required /></label>
+      <button type="submit" class="btn primary">Sign in</button>
+    </form>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>

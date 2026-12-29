@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     public_base_url: str = "http://127.0.0.1:8742"
     # Extra Host header values to accept (comma-separated), e.g. a reverse-proxy hostname.
     allowed_hosts: str = ""
+    # Reverse-proxy addresses or CIDRs whose X-Forwarded-For and X-Forwarded-Proto are trusted.
+    # Empty (the default) ignores those headers. The VM installer sets 127.0.0.1.
+    signops_trusted_proxies: str = ""
     # Interactive API docs (/docs, /redoc, /openapi.json). Off by default; when enabled they
     # still require a valid admin token or IT sign-in session (same gate as other API routes).
     enable_api_docs: bool = False
