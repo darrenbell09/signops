@@ -17,7 +17,7 @@ The rest of this page is the detailed click path.
 multi-brand kits, Outlook internal vs. external rules). Those console features need no extra
 env vars; see [setup.md](setup.md) and [architecture.md](architecture.md). Docker installs pull
 `ghcr.io/darrenbell09/signops:latest` by default (`docker compose pull && docker compose up -d`
-to upgrade; pin a tag such as `:v0.4.0` if you prefer).
+to upgrade; pin a tag such as `:0.4.0` if you prefer).
 
 Phase 2a is **read-only**. It reads licensed users (name, title, department, office, phones,
 email, company) plus group/OU membership so IT can assign locked templates later. It does not

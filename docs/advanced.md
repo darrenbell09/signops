@@ -8,7 +8,7 @@ Docker Compose is an Advanced option: [Docker Compose](getting-started-today.md)
 
 Default image: `ghcr.io/darrenbell09/signops:latest`.
 
-To pin a release, set `image: ghcr.io/darrenbell09/signops:v0.4.0` (or another published tag) in `docker-compose.yml`.
+To pin a release, set `image: ghcr.io/darrenbell09/signops:0.4.0` (or another published tag) in `docker-compose.yml`.
 
 To build from local source, uncomment `build: .` or run `docker compose build`.
 

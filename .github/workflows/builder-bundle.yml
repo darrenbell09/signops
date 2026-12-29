@@ -1,14 +1,13 @@
 # Phase 5: the committed Visual Signature Designer bundle must match a clean rebuild
 # from the pinned lockfile. Rebuilds static/builder/dist/ (npm ci, npm run build) and
 # fails on any difference. Runs on PRs and pushes to main that touch static/builder/
-# or this file. Read-only token, no secrets, no deployment.
+# or this file. Every pull request still runs the job so the required rebuild-and-diff
+# check reports; a pull request that does not touch the builder exits successfully.
+# Read-only token, no secrets, no deployment.
 name: builder-bundle
 
 on:
   pull_request:
-    paths:
-      - "static/builder/**"
-      - ".github/workflows/builder-bundle.yml"
   push:
     branches: [main]
     paths:
@@ -30,12 +29,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Skip the rebuild when the builder did not change
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags origin "${{ github.base_ref }}"
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -Eq '^(static/builder/|\.github/workflows/builder-bundle\.yml$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Builder unchanged. Required rebuild-and-diff check passes."
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.scope.outputs.code == 'true'
         with:
           node-version: "20"
       - name: Rebuild the builder bundle from the lockfile
+        if: steps.scope.outputs.code == 'true'
         run: bash static/builder/build.sh
       - name: Forbid block-html imports in source
+        if: steps.scope.outputs.code == 'true'
         working-directory: static/builder
         run: |
           if grep -R --fixed-strings "from \"@usewaypoint/block-html\"" src/ >/dev/null 2>&1 \
@@ -46,6 +63,7 @@ jobs:
           test -f src/stubs/block-html.js \
             || { echo "::error::Missing block-html stub"; exit 1; }
       - name: Committed dist matches the rebuild
+        if: steps.scope.outputs.code == 'true'
         run: |
           if ! git diff --exit-code --stat -- static/builder/dist/; then
             echo "::error file=static/builder/dist::Bundle differs from a clean rebuild. Run bash static/builder/build.sh and commit the result."

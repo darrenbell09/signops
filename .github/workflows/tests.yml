@@ -3,10 +3,11 @@
 # twice). A newer push to the same PR cancels the run in progress; a main run already in progress
 # is never cancelled (a queued one can be superseded by a newer push to main).
 #
-# Docs-only changes (docs/**, README.md) skip this workflow. To make that safe, the suite runs with
+# Every pull request runs this workflow so the required pytest checks always report. A docs-only
+# pull request still reports success and skips the suite. To make that safe, the suite runs with
 # docs/ and README.md deleted from the checkout, so any test that needs them fails here instead of
-# being silently skipped on a docs-only PR. (addin/outlook/THIRD_PARTY_NOTICES.md is read by a test,
-# so *.md as a whole isn't ignored.)
+# being silently skipped. (addin/outlook/THIRD_PARTY_NOTICES.md is read by a test,
+# so *.md as a whole isn't ignored.) Pushes to main still skip docs-only commits.
 #
 # PowerShell 7 ships on the ubuntu-24.04 image. The suite needs it: a step checks it is there, and
 # SIGNOPS_REQUIRE_PWSH=1 turns a missing pwsh into a failure instead of a skip, so the server-rule
@@ -17,9 +18,6 @@ name: tests
 
 on:
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "README.md"
   push:
     branches: [main]
     paths-ignore:
@@ -45,10 +43,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Docs-only pull requests still report this check
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags origin "${{ github.base_ref }}"
+          changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          code=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              docs/*|README.md) ;;
+              *) code=true ;;
+            esac
+          done <<< "$changed"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = "false" ]; then
+            echo "Docs-only change. Required pytest check passes without running the suite."
+          fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.scope.outputs.code == 'true'
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install (pinned, hashed)
+        if: steps.scope.outputs.code == 'true'
         run: |
           python -m venv .venv
           .venv/bin/pip install --quiet --require-hashes -r requirements-dev.lock
@@ -58,13 +80,16 @@ jobs:
       # shell: pwsh runs the script as pwsh -command ". '{0}'" (docs.github.com workflow syntax,
       # "shell", checked 2026-10-24), so with no pwsh the step fails, and so does a version below 7.
       - name: Check PowerShell 7 is present
+        if: steps.scope.outputs.code == 'true'
         shell: pwsh
         run: |
           if ($PSVersionTable.PSVersion.Major -lt 7) { exit 1 }
           $PSVersionTable.PSVersion.ToString()
       - name: Hide docs/ and README.md (docs-only changes skip this workflow)
+        if: steps.scope.outputs.code == 'true'
         run: rm -rf docs README.md
       - name: Full suite
+        if: steps.scope.outputs.code == 'true'
         env:
           SIGNOPS_REQUIRE_PWSH: "1"
         run: .venv/bin/python -m pytest -q

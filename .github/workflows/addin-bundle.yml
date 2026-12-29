@@ -2,14 +2,13 @@
 # lockfile produce. Rebuilds it (npm ci --ignore-scripts, esbuild) and fails on any difference.
 # Also runs the add-in's behavioural tests (node:test, no npm deps).
 # Runs on pull requests and pushes to main that touch addin/ or this file; a newer push to the same
-# PR cancels the run in progress. Read-only token, no secrets, no deployment.
+# PR cancels the run in progress. Every pull request still runs the job so the required
+# rebuild-and-diff check reports; a pull request that does not touch the add-in exits successfully.
+# Read-only token, no secrets, no deployment.
 name: addin-bundle
 
 on:
   pull_request:
-    paths:
-      - "addin/**"
-      - ".github/workflows/addin-bundle.yml"
   push:
     branches: [main]
     paths:
@@ -31,18 +30,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Skip the rebuild when the add-in did not change
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags origin "${{ github.base_ref }}"
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -Eq '^(addin/|\.github/workflows/addin-bundle\.yml$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Add-in unchanged. Required rebuild-and-diff check passes."
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.scope.outputs.code == 'true'
         with:
           node-version: "20"
       - name: Behavioural tests (src/launchevent.js)
+        if: steps.scope.outputs.code == 'true'
         working-directory: addin/outlook
         run: node --test test/launchevent.test.js
       - name: Rebuild the bundle from the lockfile
+        if: steps.scope.outputs.code == 'true'
         run: bash addin/outlook/build.sh
       - name: Bundle smoke test (Office.onReady before nested app auth)
+        if: steps.scope.outputs.code == 'true'
         working-directory: addin/outlook
         run: node --test test/bundle-naa.test.js
       - name: Committed bundle matches the rebuild
+        if: steps.scope.outputs.code == 'true'
         run: |
           if ! git diff --exit-code --stat -- addin/outlook/launchevent.bundle.js; then
             echo "::error file=addin/outlook/launchevent.bundle.js::Bundle differs from a clean rebuild. Run bash addin/outlook/build.sh and commit the result."
