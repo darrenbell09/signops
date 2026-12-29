@@ -8,9 +8,11 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 | Guide | Read it for |
 |---|---|
-| [Setup guide](docs/setup.md) | Local quickstart, optional PostgreSQL, production with IT sign-in (Entra ID / Google), Outlook add-in deployment |
+| [Getting started](docs/getting-started.md) | Choose where to run SignOps. Plain-English first steps |
+| [Setup hub](docs/setup.md) | Links for first run, directory connect, and Advanced setup |
+| [Advanced setup](docs/advanced.md) | Docker Compose, Python, `.env`, PostgreSQL, production HTTPS, IT sign-in |
 | [How SignOps works](docs/architecture.md) | Architecture, stack, repo layout, and the end-to-end flow from IT setup to a delivered signature |
-| [Troubleshooting](docs/troubleshooting.md) | Admin auth errors, host and URL mismatches, Outlook add-in problems, database issues, logos and duplicate signatures |
+| [Troubleshooting](docs/troubleshooting.md) | What you see, what it means, and what to do |
 | [Self-hosted setup](docs/self-hosted-setup.md) | Directory sync, Gmail signature push, IT sign-in and the server-side legal notice, in detail |
 | [Outlook add-in](docs/phase2d-outlook-addin.md) | Add-in design, client support, settings and setup |
 | [Google Workspace setup](docs/google-setup.md) | Keyless Google connection |
@@ -45,59 +47,20 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ![SignOps Centralized IT Rollout](docs/images/rollout.png)
 
-## Quick start
+## Quick start: choose where to run SignOps
 
-Requires Python 3.11 or newer, or Docker. **Recommended:** run the setup wizard first — it writes a private `.env`, generates a strong admin token, and prints the exact start commands.
+| Choice | Easy setup | Guide |
+|---|---|---|
+| Azure (start here for Microsoft 365) | 4 steps | [docs/getting-started-azure.md](docs/getting-started-azure.md) |
+| AWS | 5 steps | [docs/getting-started-aws.md](docs/getting-started-aws.md) |
+| Google Cloud | 6 steps | [docs/getting-started-google-cloud.md](docs/getting-started-google-cloud.md) |
+| A VPS, for example AWS Lightsail | 7 steps | [docs/getting-started-vps.md](docs/getting-started-vps.md) |
 
-### Option A — Docker Compose (self-hosted)
+After deploy, open the HTTPS address, enter the setup code, and finish the in-app wizard.
 
-Fresh installs pull the prebuilt image `ghcr.io/darrenbell09/signops:latest` by default (no local build required). To pin a release, set `image: ghcr.io/darrenbell09/signops:v0.4.0` (or another published tag) in `docker-compose.yml` instead of `:latest`.
+Docker Compose, Python, manual `.env`, PostgreSQL, and production HTTPS: [docs/advanced.md](docs/advanced.md).
 
-```bash
-git clone https://github.com/darrenbell09/signops.git
-cd signops
-./scripts/setup.sh --defaults    # writes .env + admin token (Python, Docker, or native fallback)
-mkdir -p data/assets && sudo chown -R 10001:10001 data   # container user UID/GID 10001
-docker compose up -d             # pulls GHCR image; binds http://127.0.0.1:8742 (loopback only)
-```
-
-**Upgrade** (zero rebuild): `docker compose pull && docker compose up -d`.
-
-To build from local source instead, uncomment `build: .` in `docker-compose.yml` (or run `docker compose build`).
-
-Optional PostgreSQL: set `DATABASE_URL` and the Compose `POSTGRES_*` vars in `.env` (see [`.env.example`](.env.example)), then
-`docker compose --profile postgres up -d`. Details: [docs/setup.md](docs/setup.md).
-
-### Option B — local Python
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-
-# Any one of these (same wizard; shell wrappers fall back to Docker or a native .env if Python is missing):
-python scripts/setup.py            # or: python scripts/setup.py --defaults
-./scripts/setup.sh                 # Linux / macOS
-.\scripts\setup.ps1                # Windows PowerShell
-
-uvicorn app.main:app --host 127.0.0.1 --port 8742
-```
-
-Open [http://127.0.0.1:8742](http://127.0.0.1:8742) and enter the admin token the wizard printed (save it in a password manager). Keep SignOps bound to `127.0.0.1`, or put it behind an IT-only TLS reverse proxy. Production HTTPS, PostgreSQL, and `--print-env` for managed hosts: [docs/setup.md](docs/setup.md).
-
-### Manual `.env` (optional)
-
-There is no unauthenticated local mode. Management routes fail closed (HTTP 503) until `SIGNOPS_ADMIN_TOKEN` (at least 24 characters) or IT sign-in is configured. If you prefer not to use the wizard:
-
-```bash
-export SIGNOPS_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-# or put SIGNOPS_ADMIN_TOKEN=… in a git-ignored .env (see .env.example)
-```
-
-- **Dependencies** are pinned in `requirements.txt` (production) and `requirements-dev.txt` (adds test-only packages). The hashed locks `requirements.lock` and `requirements-dev.lock` cover Linux, Windows and macOS on Apple Silicon (arm64), on CPython 3.11 to 3.13. Install with hash checking: `pip install --require-hashes -r requirements.lock`. Intel Macs aren't covered by the hashed locks (cryptography 50.0.2 publishes no Intel macOS wheel). Linux is the recommended platform for self-hosting.
-- **Admin access:** every management API route requires `SIGNOPS_ADMIN_TOKEN` or IT sign-in (`SSO_PROVIDERS`). API docs stay off unless `ENABLE_API_DOCS=true`, and even then they need a valid admin.
-- **Database:** SQLite is the default. Set `DATABASE_URL` to a `postgres://` / `postgresql://` URL for optional PostgreSQL.
-- **Settings:** SignOps reads a `.env` file in the working directory if present (git-ignored). All variables: [`.env.example`](.env.example).
+There is no open console. Management routes stay closed until setup finishes, or until an admin token (at least 24 characters) or IT sign-in is configured.
 
 ### Tests
 

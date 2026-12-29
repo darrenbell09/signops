@@ -1,8 +1,18 @@
 # Connect SignOps to Google Workspace
 
+**Start here if SignOps is not running yet:** [Getting started](getting-started.md). Docker Compose is an Advanced option. The Easy path shows the Cloud Shell command in the in-app wizard.
+
 About 10 minutes, done once by a Google Workspace **super admin**. You run one script in
 Google Cloud Shell and make one paste in the Google Admin console. No passwords or keys are
 shared with anyone, and by default no key file is created at all.
+
+In plain language:
+
+1. **Cloud Shell** is a terminal inside the Google Cloud website.
+2. The script creates a SignOps robot account in **your** Google Cloud project.
+3. You give that account read-only directory access.
+4. If you want Gmail signature push, you paste one permission. That permission is powerful. Read [Protect the signing permission](#protect-the-signing-permission) before you paste it.
+5. Do not create a key file unless keyless setup is impossible.
 
 > **Status (2026-10-21):** SignOps reads the keyless credentials described here from slice
 > **2g** on (`GOOGLE_AUTH_MODE=keyless`, see [Step 4](#step-4-connect-signops)). Keyless has

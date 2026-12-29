@@ -35,6 +35,11 @@ def test_tests_workflow_is_locked_down():
     assert 'python-version: ["3.11", "3.12", "3.13"]' in wf
     assert "--require-hashes -r requirements-dev.lock" in wf
     assert "installs pwsh" not in wf and "Tests that need pwsh skip here" not in wf
+    assert "git diff --no-renames --name-only" in wf
+    for name in ("addin-bundle.yml", "builder-bundle.yml"):
+        bundle = (ROOT / ".github/workflows" / name).read_text()
+        assert "git diff --no-renames --name-only" in bundle
+        assert "Could not compare this pull request with its base." in bundle
 
 
 CI_WORKFLOWS = ["tests.yml", "addin-bundle.yml", "builder-bundle.yml"]
@@ -47,9 +52,12 @@ def test_workflows_run_once_per_change_and_are_bounded(name):
     wf = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
     on = wf[True]  # PyYAML reads the bare key `on` as True
     assert set(on) == {"pull_request", "push"}
-    assert on["push"]["branches"] == ["main"] and "branches" not in on["pull_request"]
-    filters = {k: v for k, v in on["pull_request"].items() if k in ("paths", "paths-ignore")}
-    assert filters and filters == {k: v for k, v in on["push"].items() if k != "branches"}
+    assert on["push"]["branches"] == ["main"]
+    # Pull requests always run so required checks report on docs-only PRs. Pushes to main may skip.
+    pr = on["pull_request"] or {}
+    assert "branches" not in pr and "paths" not in pr and "paths-ignore" not in pr
+    push_filters = {k: v for k, v in on["push"].items() if k in ("paths", "paths-ignore")}
+    assert push_filters
     assert wf["permissions"] == {"contents": "read"}
     assert wf["concurrency"] == {"group": "${{ github.workflow }}-${{ github.ref }}",
                                  "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
@@ -63,7 +71,8 @@ def test_the_suite_runs_with_pwsh_required_and_without_docs():
     docs/ and README.md deleted, which is what makes skipping docs-only changes safe: a test that
     needs those files fails in CI rather than going unrun on a docs-only PR."""
     wf = yaml.safe_load((ROOT / ".github/workflows/tests.yml").read_text())
-    assert wf[True]["pull_request"] == {"paths-ignore": ["docs/**", "README.md"]}
+    assert wf[True]["pull_request"] is None
+    assert wf[True]["push"]["paths-ignore"] == ["docs/**", "README.md"]
     assert not (ROOT / ".github/workflows/server-rule-pwsh.yml").exists()  # folded in here
     (job,) = wf["jobs"].values()
     steps = job["steps"]
@@ -71,18 +80,22 @@ def test_the_suite_runs_with_pwsh_required_and_without_docs():
     suite = names.index("Full suite")
     check = names.index("Check PowerShell 7 is present")
     hide = names.index("Hide docs/ and README.md (docs-only changes skip this workflow)")
-    assert check < suite and hide < suite
+    scope = names.index("Docs-only pull requests still report this check")
+    assert scope < check < suite and hide < suite
     assert steps[check]["shell"] == "pwsh"  # run by PowerShell itself: no pwsh, the step fails
     assert "if ($PSVersionTable.PSVersion.Major -lt 7) { exit 1 }" in steps[check]["run"]
-    assert "continue-on-error" not in steps[check] and "if" not in steps[check]
+    assert "continue-on-error" not in steps[check]
+    assert steps[check]["if"] == "steps.scope.outputs.code == 'true'"
     assert steps[hide]["run"] == "rm -rf docs README.md"
     assert steps[suite]["env"] == {"SIGNOPS_REQUIRE_PWSH": "1"}
     assert steps[suite]["run"] == ".venv/bin/python -m pytest -q"
     assert all("continue-on-error" not in s for s in steps)
-    addin = yaml.safe_load((ROOT / ".github/workflows/addin-bundle.yml").read_text())[True]["pull_request"]
-    assert addin == {"paths": ["addin/**", ".github/workflows/addin-bundle.yml"]}
-    builder = yaml.safe_load((ROOT / ".github/workflows/builder-bundle.yml").read_text())[True]["pull_request"]
-    assert builder == {"paths": ["static/builder/**", ".github/workflows/builder-bundle.yml"]}
+    addin = yaml.safe_load((ROOT / ".github/workflows/addin-bundle.yml").read_text())
+    builder = yaml.safe_load((ROOT / ".github/workflows/builder-bundle.yml").read_text())
+    assert addin[True]["pull_request"] is None
+    assert builder[True]["pull_request"] is None
+    assert addin["jobs"]["rebuild-and-diff"]
+    assert builder["jobs"]["rebuild-and-diff"]
 
 
 def test_a_missing_pwsh_fails_when_required(tmp_path):

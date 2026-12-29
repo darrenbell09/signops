@@ -1,15 +1,23 @@
 # SignOps self-hosted setup: directory sync, Gmail push, IT sign-in, and server-side legal notice
 
-This guide is for the customer's IT team. SignOps runs on your infrastructure and reads your
-directory with credentials **you** own: an Entra app registration in your Microsoft 365 tenant
-and/or a service account in your own Google Cloud organization. SignOps vendors never hold
-these credentials.
+**Start here if SignOps is not running yet:** [Getting started](getting-started.md). Docker Compose is an Advanced option. The Easy path uses the in-app wizard script. The steps below are the Advanced click path.
+
+This guide is for the customer's IT team. Use it after the console opens.
+
+In plain language:
+
+1. SignOps reads names and job details from Microsoft 365 or Google Workspace. It does not write to the directory.
+2. You create the Microsoft or Google connection in **your** tenant. SignOps vendors never hold those credentials.
+3. A Microsoft 365 admin must approve two read-only permissions. SignOps never asks for mail read or send rights.
+4. Do not use a device code. Sign in with a normal browser window.
+
+The rest of this page is the detailed click path.
 
 **Current release:** public **v0.4.0** (Visual Signature Designer + advisory Deliverability Check,
 multi-brand kits, Outlook internal vs. external rules). Those console features need no extra
 env vars; see [setup.md](setup.md) and [architecture.md](architecture.md). Docker installs pull
 `ghcr.io/darrenbell09/signops:latest` by default (`docker compose pull && docker compose up -d`
-to upgrade; pin a tag such as `:v0.4.0` if you prefer).
+to upgrade; pin a tag such as `:0.4.0` if you prefer).
 
 Phase 2a is **read-only**. It reads licensed users (name, title, department, office, phones,
 email, company) plus group/OU membership so IT can assign locked templates later. It does not

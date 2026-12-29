@@ -67,5 +67,5 @@ For questions about SignOps security or this policy:
 Security updates will be released as patches to affected versions. We recommend:
 
 - Subscribe to GitHub notifications for this repository
-- Keep your SignOps installation up to date (Docker: `docker compose pull && docker compose up -d`, or pin a release tag such as `ghcr.io/darrenbell09/signops:v0.4.0`)
+- Keep your SignOps installation up to date (Docker: `docker compose pull && docker compose up -d`, or pin a release tag such as `ghcr.io/darrenbell09/signops:0.4.0`)
 - Review [GitHub Releases](https://github.com/darrenbell09/signops/releases) and the changelog table in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for security-related updates
