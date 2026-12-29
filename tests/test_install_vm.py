@@ -30,6 +30,10 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert "umask 077" in text
     assert "0.5.0" in text
     assert 'IMAGE_TAG="${2#v}"' in text
+    assert "sqlite3" in text
+    assert ".backup" in text
+    assert "tar -C /var/lib/signops" not in text
+    assert "SIGNOPS_TRUSTED_PROXIES" in text
     assert "X-aws-ec2-metadata-token-ttl-seconds" in text
     assert "X-aws-ec2-metadata-token:" in text
     assert "/metadata/v1/interfaces/public/0/ipv4/address" in text
@@ -46,6 +50,15 @@ def test_installer_reexecs_under_bash_when_started_with_sh():
     )
     assert res.returncode == 0
     assert "ghcr.io/darrenbell09/signops:0.5.0" in res.stdout
+
+
+def test_sqlite_online_backup_copies_a_live_database(tmp_path):
+    db = tmp_path / "signops.db"
+    copy = tmp_path / "copy.db"
+    subprocess.run(["sqlite3", str(db), "create table t(x); insert into t values (1);"], check=True)
+    subprocess.run(["sqlite3", str(db), f".backup '{copy}'"], check=True)
+    rows = subprocess.run(["sqlite3", str(copy), "select x from t;"], check=True, capture_output=True, text=True)
+    assert rows.stdout.strip() == "1"
 
 
 def test_dry_run_keeps_backups_on_and_pins_release():

@@ -65,6 +65,6 @@ Advanced setup lets you choose plan size, region, SSH keys, custom domain, an op
 
 ## After setup
 
-Turn backups on if the provider did not. A lost server without backups loses SignOps data.
+Turn backups on if the provider did not. The installer writes a daily database backup under `/var/backups/signops`. Copy those files off the server, for example with `scp`. A backup that stays only on this disk is lost with the disk. A lost server without an off-server copy loses SignOps data.
 
 Connect Microsoft 365 or Google Workspace. Switch from the first local admin to IT sign-in before production use.

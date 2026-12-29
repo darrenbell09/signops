@@ -117,6 +117,14 @@ if ! command -v docker >/dev/null 2>&1; then
   fi
 fi
 command -v openssl >/dev/null || die "openssl is required to generate secrets on the server."
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y -qq sqlite3
+  else
+    die "Install sqlite3, then run the installer again. Backups use sqlite3 .backup."
+  fi
+fi
 
 id signops >/dev/null 2>&1 || useradd --system --home /var/lib/signops --shell /usr/sbin/nologin signops
 umask 077
@@ -141,12 +149,16 @@ fi
 [[ -n "$PUBLIC_HOST" ]] || die "Pass --public-ip or --domain. The installer could not detect a public address."
 PUBLIC_BASE_URL="https://${PUBLIC_HOST}"
 
+PROXY_IP="$(docker network inspect bridge --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}')"
+[[ -n "$PROXY_IP" ]] || die "Could not detect the local HTTPS proxy address."
+
 umask 077
 cat > "$ENV_FILE" <<EOF
 DATABASE_URL=sqlite:////app/data/signops.db
 PUBLIC_BASE_URL=${PUBLIC_BASE_URL}
 ALLOWED_HOSTS=${PUBLIC_HOST}
 SIGNOPS_SETUP_TOKEN=${SETUP_TOKEN}
+SIGNOPS_TRUSTED_PROXIES=${PROXY_IP}
 EOF
 chmod 600 "$ENV_FILE"
 
@@ -190,8 +202,17 @@ umask 077
 stamp=\$(date +%Y%m%d)
 mkdir -p "${BACKUP_DIR}"
 chmod 700 "${BACKUP_DIR}"
-tar -C /var/lib/signops -czf "${BACKUP_DIR}/signops-\${stamp}.tar.gz" data
+stage=\$(mktemp -d)
+sqlite3 /var/lib/signops/data/signops.db ".backup '\${stage}/signops.db'"
+if [ -d /var/lib/signops/data/assets ]; then
+  cp -a /var/lib/signops/data/assets "\${stage}/assets"
+fi
+if [ -d /var/lib/signops/data/signops-secrets ]; then
+  cp -a /var/lib/signops/data/signops-secrets "\${stage}/signops-secrets"
+fi
+tar -C "\${stage}" -czf "${BACKUP_DIR}/signops-\${stamp}.tar.gz" .
 chmod 600 "${BACKUP_DIR}/signops-\${stamp}.tar.gz"
+rm -rf "\${stage}"
 find "${BACKUP_DIR}" -name 'signops-*.tar.gz' -mtime +${BACKUP_KEEP_DAYS} -delete
 EOF
 chmod 700 /etc/cron.daily/signops-backup
@@ -200,3 +221,4 @@ echo "HTTPS address: ${PUBLIC_BASE_URL}"
 echo "Setup code: ${SETUP_TOKEN}"
 echo "Save the setup code in a password manager. It is also stored in ${TOKEN_FILE}."
 echo "Turn on provider snapshots or backups for this VM if they are not already on."
+echo "Copy ${BACKUP_DIR} off this server. A backup that stays only on this disk is lost with the disk."
