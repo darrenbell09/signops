@@ -114,3 +114,21 @@ def test_wizard_connect_requires_setup_session(client, monkeypatch):
     res = client.post("/api/connect/m365/prepare")
     assert res.status_code == 200
     assert "PRIVATE KEY" not in res.text
+
+
+def test_finish_keeps_saved_directory_settings(client, monkeypatch):
+    _wizard(monkeypatch)
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
+    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    assert client.post("/api/connect/m365/prepare").status_code == 200
+    assert client.post("/api/connect/m365/save", json={
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "client_id": "22222222-2222-2222-2222-222222222222",
+    }).status_code == 200
+    assert client.post("/api/setup/finish", json={}).status_code == 200
+    from app.config import get_settings
+
+    settings = get_settings()
+    assert settings.m365_tenant_id == "11111111-1111-1111-1111-111111111111"
+    assert settings.m365_client_id == "22222222-2222-2222-2222-222222222222"
