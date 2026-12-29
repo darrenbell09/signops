@@ -313,6 +313,7 @@ addin/outlook/          Outlook add-in source, committed bundle, tests
 tests/                  pytest
 docs/PROJECT_PLAN.md    This document
 docs/setup.md           Local and production setup
+docs/plans/easy-setup.md  Easy deploy and first-run plan (planning only)
 docs/architecture.md    How SignOps works
 docs/self-hosted-setup.md  Directory sync, Gmail push, IT sign-in, server-side notice
 docs/phase2d-outlook-addin.md  Outlook add-in
@@ -328,6 +329,7 @@ README.md               How to run; feature overview
 - ~~Hosting / auth model for customers (self-hosted vs hosted multi-tenant)?~~ Decided 2026-10-21: both eventually, starting self-hosted by each customer's IT (their own Entra app registration / Google service account in their tenant); hosted multi-tenant later.
 - ~~Scheduled campaign banners / CTAs: open core or paid?~~ Decided 2026-12-25: scheduled campaign banners/CTAs stay on the paid commercial side, alongside click analytics, hosted SaaS, MSP multi-tenant, SAML/advanced RBAC and commercial support. Google Workspace server-side legal enforcement (3b) and compact reply/forward signatures stay in the open core (both shipped in v0.3.0).
 - Hosting provider for hosted SignOps: not decided. Research (2026-10-22) recommends DigitalOcean App Platform with Managed PostgreSQL early on (about $20/month for 1 customer, about $61/month for 5), then Fly.io with Managed Postgres at 20+ customers (about $372/month at 20).
+- Easy setup path (2026-12-29, partially resolved): Azure, AWS, Google Cloud, and a VPS are planned as equal self-host options, each with Easy setup and Advanced setup. Remaining open defaults: Microsoft 365 connect ships first as a generated script; first run may use the provider-generated HTTPS hostname; local admin for first run, then prompt for IT SSO; no SignOps-owned multi-tenant app for now. Details: [`docs/plans/easy-setup.md`](plans/easy-setup.md) section 9.
 - ~~Shared and delegated mailboxes in the Outlook add-in?~~ Decided 2026-10-22 (Darren): deferred. Not planned now; it stays a later Phase 2 item, to be taken up when a customer needs it (`docs/phase2d-outlook-addin.md` section 11.2). Until then the add-in fails closed (no signature) when the compose From isn't the signed-in user. On 2026-12-25 this was implemented and live-verified for `v0.2.0` (PR #11, `eda754f`) with fail-closed `is_shared_mailbox` + `shared_mailbox_delegates` authorization.
 - ~~Public HTTPS host for the live add-in test?~~ Resolved 2026-10-22: a temporary Azure Container Apps test deployment (consumption plan, within the free grants), torn down after each run; Vercel wasn't used. This is separate from the hosting provider for hosted SignOps above, which is still open.
 - ~~Launch decision, not decided yet (Darren): Open source at public launch (after a separate side project ships): leaning open core under FSL (source-available, not OSI open source; converts to Apache 2.0 after 2 years), with a CLA and a SignOps trademark. Open: everything one org needs to self-host. Paid: hosted, MSP multi-tenant, advanced roles and audit log, support. Keep admin SSO free. Before going public: secret and tenant-name history scan plus a history squash, SECURITY.md with private vulnerability reporting.~~ Superseded 2026-10-24 by the open-core decision below, and its earlier timing superseded 2026-10-27 (kept as history).
@@ -387,6 +389,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 ### Remaining open-core work
 
 4. **Live client verification pass** — End-to-end live verification on Outlook for Mac, Outlook for iOS, New Outlook for Windows desktop, and Google Workspace Admin console Phase 3b Append footer paste; live verification of Outlook internal vs. external rules.
+5. **Easy setup (planning)** — Current docs assume Linux, Docker, and `.env` editing. Plan: [`docs/plans/easy-setup.md`](plans/easy-setup.md). Choose where to run SignOps (Azure listed first for Microsoft 365 shops; also AWS, Google Cloud, and a VPS). Each host and the in-app wizard have Easy setup (secure defaults, fewest steps) and Advanced setup (granular choices). Planning only; not implemented.
 
 ### Post-launch v0.4.1 backlog (planned — not shipped)
 
@@ -406,6 +409,8 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 | Date | Event |
 |---|---|
 | 2026-12-29 | **v0.4.1 item:** advisory Deliverability Check warning when an uploaded PNG logo is dark on a transparent background (may disappear in client dark mode). Local files only; remote URLs are not fetched; never blocks save. |
+| 2026-12-29 | Easy-setup plan added (`docs/plans/easy-setup.md`): recommended Deploy to Azure path, in-app first-run wizard, plain-English quick start, threat model, and phased delivery. Planning only; no product change. |
+| 2026-12-29 | Easy-setup plan revised: Azure stays first for Microsoft 365 shops, with equal AWS, Google Cloud, and VPS options; Easy setup and Advanced setup on each deploy path and in the shared in-app wizard; honest Easy step counts; decisions 1, 2, and 7 resolved. Planning only; no product change. |
 | 2026-12-28 | Docs aligned with **v0.4.0** capabilities; Docker Compose defaults to GHCR `ghcr.io/darrenbell09/signops:latest` (PR #22, `3175d5f`). |
 | 2026-12-27 | **v0.4.0** released (`fff4f85`): Phase 5 Visual Signature Designer + advisory Deliverability Check (PR #21) — additive `editor_mode` / `visual_json` / `html_body` / `compact_html` / `visual_snapshot_json`, fail-closed validation (no `block-html`), merge-token escape, unified render, `static/builder/` MIT bundle + `builder-bundle.yml`, security tests S1–S12. Classic path unchanged. |
 | 2026-12-27 | Phase 5 scoped: Visual Signature Designer (EmailBuilder.js / `@usewaypoint/email-builder`, MIT) — self-hosted static bundle via FastAPI, Node build-time only, constrained block palette, merge chips, JSON + Outlook-safe HTML storage, live employee preview; Raw HTML tab kept. |
