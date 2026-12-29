@@ -121,7 +121,7 @@ $certPem = @"
 $b64 = ($certPem -replace '-----BEGIN CERTIFICATE-----','' -replace '-----END CERTIFICATE-----','' -replace '\\s','')
 $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(,[Convert]::FromBase64String($b64))
 # Upload only the public certificate. The private key stays on the SignOps server.
-$app = New-MgApplication -DisplayName 'SignOps Directory Read' -SignInAudience 'AzureADMyOrg' -KeyCredentials @({{
+$app = New-MgApplication -DisplayName 'SignOps Directory Read' -SignInAudience 'AzureADMyOrg' -KeyCredentials @(@{{
   Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $cert.RawData
 }})
 $sp = New-MgServicePrincipal -AppId $app.AppId

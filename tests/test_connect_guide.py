@@ -36,6 +36,8 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
     assert "usedevicecode" not in script.lower()
     assert "openssl" not in script.lower()
     assert "Connect-MgGraph" in script
+    assert "-KeyCredentials @(@{" in script
+    assert "-KeyCredentials @({" not in script
     assert "Mail." not in script
     assert "Directory.ReadWrite" not in script
     assert "PRIVATE KEY" not in script
