@@ -12,7 +12,7 @@ Start with the host you chose in [Getting started](getting-started.md). Docker C
 
 **What it means.** SignOps needs the one-time setup code from the deploy output. Knowing the web address is not enough.
 
-**What to do.** Copy the setup code from Azure Outputs, CloudFormation Outputs, Cloud Shell, or the VM installer output. Paste it with no extra spaces. If setup already finished, `/setup` is closed.
+**What to do.** Copy the setup code from Azure Outputs, CloudFormation Outputs, Cloud Shell, or the VM installer output. On a VPS, open browser SSH and run `sudo cat /root/signops-setup-code`. Paste it with no extra spaces. If setup already finished, `/setup` is closed.
 
 ## Microsoft 365 has not approved SignOps
 

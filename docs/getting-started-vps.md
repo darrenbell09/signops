@@ -23,7 +23,7 @@ No provider currently offers a SignOps marketplace image. Easy setup on a VPS is
 
 ```bash
 #!/bin/bash
-set -euo pipefail
+set -eu
 apt-get update -y
 apt-get install -y curl ca-certificates
 curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
@@ -38,7 +38,7 @@ bash install-vm.sh --release v0.5.0 --source-url https://raw.githubusercontent.c
 5. Open the instance **Networking** tab. Add an **HTTPS** rule for TCP port 443 on the IPv4 firewall and the IPv6 firewall. A new Lightsail Linux instance opens SSH and HTTP only. SignOps first-run uses HTTPS.  
    Screenshot placeholder: Lightsail HTTPS firewall rule.
 
-6. Copy the setup code from the instance launch-script output. Open the printed HTTPS address.  
+6. Open the instance and use the browser SSH button. Run `sudo cat /root/signops-setup-code` and copy the setup code. The installer also prints the HTTPS address. Those lines are in `/var/log/cloud-init-output.log`. Open the HTTPS address.  
    Screenshot placeholder: setup code and address.
 
 7. Enter the setup code and finish the in-app wizard.  
