@@ -100,10 +100,17 @@ def ensure_m365_certificate() -> None:
     pem_path, cer_path = cert_paths()
     if pem_path.is_file():
         if not cer_path.is_file():
-            cer_path.write_bytes(_public_certificate_pem_from_private(pem_path.read_bytes()))
-            os.chmod(cer_path, stat.S_IRUSR | stat.S_IWUSR)
+            _write_owner_only(cer_path, _public_certificate_pem_from_private(pem_path.read_bytes()))
         return
     generate_m365_certificate()
+
+
+def _write_owner_only(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
 
 
 def generate_m365_certificate() -> Path:
@@ -127,10 +134,8 @@ def generate_m365_certificate() -> Path:
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     ) + cert.public_bytes(serialization.Encoding.PEM)
-    pem_path.write_bytes(pem)
-    cer_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    os.chmod(pem_path, stat.S_IRUSR | stat.S_IWUSR)
-    os.chmod(cer_path, stat.S_IRUSR | stat.S_IWUSR)
+    _write_owner_only(pem_path, pem)
+    _write_owner_only(cer_path, cert.public_bytes(serialization.Encoding.PEM))
     return pem_path
 
 
@@ -157,11 +162,13 @@ if ($env:WSL_DISTRO_NAME -or $env:WSL_INTEROP) {{
 if (-not [Environment]::UserInteractive) {{
   throw 'Run this script in an interactive PowerShell window on your own computer so the browser sign-in can open.'
 }}
-$onWindows = $env:OS -eq 'Windows_NT'
+$onWindows = $false
 $isMac = $false
 try {{
+  $onWindows = [bool]([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows))
   $isMac = [bool]([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX))
 }} catch {{
+  $onWindows = $false
   $isMac = $false
 }}
 if (-not $onWindows -and -not $isMac) {{
@@ -242,20 +249,20 @@ def apply_connect_overlay(settings) -> None:
         tenant = _meta(db, META_M365_TENANT)
         client = _meta(db, META_M365_CLIENT)
         cert = _meta(db, META_M365_CERT)
-        if tenant:
+        if tenant and not setup_wizard._setting_explicit("M365_TENANT_ID"):
             settings.m365_tenant_id = tenant
-        if client:
+        if client and not setup_wizard._setting_explicit("M365_CLIENT_ID"):
             settings.m365_client_id = client
-        if cert:
+        if cert and not setup_wizard._setting_explicit("M365_CLIENT_CERT_PATH"):
             settings.m365_client_cert_path = cert
         email = _meta(db, META_GOOGLE_EMAIL)
         customer = _meta(db, META_GOOGLE_CUSTOMER)
         mode = _meta(db, META_GOOGLE_MODE)
-        if mode:
+        if mode and not setup_wizard._setting_explicit("GOOGLE_AUTH_MODE"):
             settings.google_auth_mode = mode
-        if email:
+        if email and not setup_wizard._setting_explicit("GOOGLE_SERVICE_ACCOUNT_EMAIL"):
             settings.google_service_account_email = email
-        if customer:
+        if customer and not setup_wizard._setting_explicit("GOOGLE_CUSTOMER_ID"):
             settings.google_customer_id = customer
     except Exception:
         return

@@ -43,6 +43,8 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
     assert "InteractiveBrowser" in script
     assert "Linux cannot be used" in script
     assert "WSL_DISTRO_NAME" in script
+    assert "OSPlatform]::Windows" in script
+    assert "$env:OS -eq 'Windows_NT'" not in script
     assert "-KeyCredentials @(@{" in script
     assert "-KeyCredentials @({" not in script
     assert "Mail." not in script
@@ -169,3 +171,24 @@ def test_finish_keeps_saved_directory_settings(client, monkeypatch):
     settings = get_settings()
     assert settings.m365_tenant_id == "11111111-1111-1111-1111-111111111111"
     assert settings.m365_client_id == "22222222-2222-2222-2222-222222222222"
+
+
+def test_explicit_directory_env_overrides_saved_connect_settings(client, monkeypatch):
+    _wizard(monkeypatch)
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
+    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    assert client.post("/api/connect/m365/prepare").status_code == 200
+    assert client.post("/api/connect/m365/save", json={
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "client_id": "22222222-2222-2222-2222-222222222222",
+    }).status_code == 200
+    assert client.post("/api/setup/finish", json={}).status_code == 200
+    monkeypatch.setenv("M365_TENANT_ID", "33333333-3333-3333-3333-333333333333")
+    from app.config import get_settings
+    from app.connect_guide import apply_connect_overlay
+
+    get_settings.cache_clear()
+    settings = get_settings()
+    apply_connect_overlay(settings)
+    assert settings.m365_tenant_id == "33333333-3333-3333-3333-333333333333"
