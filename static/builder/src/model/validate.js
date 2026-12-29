@@ -4,39 +4,39 @@ const blockBase = {
   external_only: z.boolean().default(false),
 };
 
-const identityProps = z.object({}).default({});
-const logoProps = z.object({ max_width: z.number().int().min(80).max(240).optional() }).default({});
+const identityProps = z.object({}).prefault({});
+const logoProps = z.object({ max_width: z.number().int().min(80).max(240).optional() }).prefault({});
 const contactProps = z
   .object({
     fields: z.array(z.enum(["email", "phone", "mobile", "department"])).default(["email", "phone"]),
   })
-  .default({});
+  .prefault({});
 const socialProps = z
   .object({
     linkedin: z.boolean().default(true),
     x: z.boolean().default(false),
     website: z.boolean().default(true),
   })
-  .default({});
+  .prefault({});
 const ctaProps = z
   .object({
     label: z.string().default("{{cta_label}}"),
     url: z.string().default("{{cta_url}}"),
   })
-  .default({});
+  .prefault({});
 const dividerProps = z
   .object({
     external_only_legal: z.boolean().default(false),
     show_divider: z.boolean().default(true),
   })
-  .default({});
+  .prefault({});
 
 const columnChild = z.object({ children: z.array(z.string()).max(12) });
 const columnsProps = z
   .object({
     columns: z.tuple([columnChild, columnChild]),
   })
-  .default({ columns: [{ children: [] }, { children: [] }] });
+  .prefault({ columns: [{ children: [] }, { children: [] }] });
 
 const blockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("identity"), ...blockBase, props: identityProps }),
