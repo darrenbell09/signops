@@ -114,8 +114,15 @@ done
 INSTANCE="signops-sql"
 DB_NAME="signops"
 DB_USER="signops"
-if ! gcloud sql instances describe "$INSTANCE" --project "$PROJECT" >/dev/null 2>&1; then
+# Save the password before the instance exists, so a failed create can be retried.
+if gcloud secrets describe signops-db-password --project "$PROJECT" >/dev/null 2>&1; then
+  DB_PASS="$(gcloud secrets versions access latest --secret=signops-db-password --project "$PROJECT")" \
+    || die "The database password secret exists but could not be read. Restore signops-db-password, then run the script again."
+else
   DB_PASS="$(openssl rand -hex 24)"
+  printf '%s' "$DB_PASS" | gcloud secrets create signops-db-password --data-file=- --project "$PROJECT" >/dev/null
+fi
+if ! gcloud sql instances describe "$INSTANCE" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud sql instances create "$INSTANCE" \
     --database-version=POSTGRES_16 \
     --edition=enterprise \
@@ -126,16 +133,12 @@ if ! gcloud sql instances describe "$INSTANCE" --project "$PROJECT" >/dev/null 2
     --enable-point-in-time-recovery \
     --retained-backups-count="$BACKUP_RETENTION" \
     --project "$PROJECT"
+fi
+if ! gcloud sql users list --instance="$INSTANCE" --project "$PROJECT" --format='value(name)' | grep -qx "$DB_USER"; then
   gcloud sql users create "$DB_USER" --instance="$INSTANCE" --password="$DB_PASS" --project "$PROJECT"
+fi
+if ! gcloud sql databases list --instance="$INSTANCE" --project "$PROJECT" --format='value(name)' | grep -qx "$DB_NAME"; then
   gcloud sql databases create "$DB_NAME" --instance="$INSTANCE" --project "$PROJECT"
-  if gcloud secrets describe signops-db-password --project "$PROJECT" >/dev/null 2>&1; then
-    printf '%s' "$DB_PASS" | gcloud secrets versions add signops-db-password --data-file=- --project "$PROJECT" >/dev/null
-  else
-    printf '%s' "$DB_PASS" | gcloud secrets create signops-db-password --data-file=- --project "$PROJECT" >/dev/null
-  fi
-else
-  DB_PASS="$(gcloud secrets versions access latest --secret=signops-db-password --project "$PROJECT")" \
-    || die "The database exists but its password was not saved. Restore signops-db-password, then run the script again."
 fi
 
 gcloud sql instances patch "$INSTANCE" --backup-start-time=03:00 --enable-point-in-time-recovery --retained-backups-count="$BACKUP_RETENTION" --project "$PROJECT" --quiet
@@ -195,10 +198,11 @@ gcloud run deploy signops \
   --add-volume="name=data,type=nfs,location=${FILESTORE_IP}:/signops" \
   --add-volume-mount="volume=data,mount-path=/app/data" \
   --set-secrets="SIGNOPS_SETUP_TOKEN=signops-setup-token:latest,DATABASE_URL=signops-database-url:latest" \
+  --set-env-vars="SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" \
   --project "$PROJECT"
 
 URL="$(gcloud run services describe signops --region="$REGION" --format='value(status.url)' --project "$PROJECT")"
-gcloud run services update signops --region="$REGION" --update-env-vars="PUBLIC_BASE_URL=${URL}" --project "$PROJECT" >/dev/null
+gcloud run services update signops --region="$REGION" --update-env-vars="PUBLIC_BASE_URL=${URL},SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" --project "$PROJECT" >/dev/null
 echo "HTTPS address: ${URL}"
 echo "Setup code: ${SETUP_TOKEN}"
 

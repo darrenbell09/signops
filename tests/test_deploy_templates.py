@@ -33,6 +33,9 @@ def test_azure_template_keeps_sqlite_off_azure_files():
     assert "publicNetworkAccess: 'Disabled'" in text
     assert "Microsoft.DBforPostgreSQL/flexibleServers" in text
     assert "infrastructureSubnetId" in text
+    assert "workloadProfileType: 'Consumption'" in text
+    assert "SIGNOPS_TRUSTED_PROXIES" in text
+    assert "100.100.0.0/16" in text
 
 
 def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
@@ -55,6 +58,9 @@ def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
     assert "com.amazonaws.global.cloudfront.origin-facing" in text
     assert "SourcePrefixListId" in text
     assert "BackupRetentionPeriod: 1" in text
+    assert "SIGNOPS_TRUSTED_PROXIES" in text
+    assert "SIGNOPS_TRUSTED_PROXY_HOPS" in text
+    assert "10.42.0.0/16" in text
     assert "Custom::BackupRetention" in text
     assert "0.5.0" in text
 
@@ -84,7 +90,9 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "--performance=max-iops=2000" in text
     assert "prepare-share.sh" in text
     assert "gcloud compute zones describe" in text
+    assert text.index("signops-db-password") < text.index("sql instances create")
     assert text.index("signops-db-password") < text.index("filestore instances create")
+    assert "SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" in text
     assert "roles/file.editor" in text
     assert "signops-filestore-backup" in text
     assert "backupId=signops-daily" not in text

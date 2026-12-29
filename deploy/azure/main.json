@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.50.24.23643",
-      "templateHash": "15611429889614432019"
+      "templateHash": "9458871298816790913"
     }
   },
   "parameters": {
@@ -298,7 +298,13 @@
         "vnetConfiguration": {
           "infrastructureSubnetId": "[reference(resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('namePrefix'))), '2023-11-01').subnets[0].id]",
           "internal": false
-        }
+        },
+        "workloadProfiles": [
+          {
+            "name": "Consumption",
+            "workloadProfileType": "Consumption"
+          }
+        ]
       },
       "dependsOn": [
         "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('namePrefix')))]"
@@ -329,6 +335,7 @@
       "location": "[parameters('location')]",
       "properties": {
         "managedEnvironmentId": "[resourceId('Microsoft.App/managedEnvironments', variables('envName'))]",
+        "workloadProfileName": "Consumption",
         "configuration": {
           "ingress": {
             "external": true,
@@ -372,6 +379,10 @@
                 {
                   "name": "PUBLIC_BASE_URL",
                   "value": "[format('https://{0}.{1}', variables('appName'), reference(resourceId('Microsoft.App/managedEnvironments', variables('envName')), '2024-03-01').defaultDomain)]"
+                },
+                {
+                  "name": "SIGNOPS_TRUSTED_PROXIES",
+                  "value": "100.100.0.0/16,10.20.0.0/23"
                 }
               ],
               "volumeMounts": [

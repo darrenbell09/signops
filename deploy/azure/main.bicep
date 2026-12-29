@@ -205,6 +205,12 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
       infrastructureSubnetId: vnet.properties.subnets[0].id
       internal: false
     }
+    workloadProfiles: [
+      {
+        name: 'Consumption'
+        workloadProfileType: 'Consumption'
+      }
+    ]
   }
 }
 
@@ -226,6 +232,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
   location: location
   properties: {
     managedEnvironmentId: env.id
+    workloadProfileName: 'Consumption'
     configuration: {
       ingress: {
         external: true
@@ -252,6 +259,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'SIGNOPS_SETUP_TOKEN', secretRef: 'setup-token' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'PUBLIC_BASE_URL', value: 'https://${appName}.${env.properties.defaultDomain}' }
+            { name: 'SIGNOPS_TRUSTED_PROXIES', value: '100.100.0.0/16,10.20.0.0/23' }
           ]
           volumeMounts: [
             {

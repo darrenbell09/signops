@@ -40,6 +40,7 @@ This path uses **Open in Cloud Shell** and a guided tutorial. It does not use a 
 - Secrets in Secret Manager
 - Backups
 - The default `run.app` HTTPS address
+- Sign-in limits use the visitor address from Cloud Run
 
 A production custom domain needs DNS and a load balancer. That is Advanced setup, or a later step.
 

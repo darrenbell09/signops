@@ -35,6 +35,7 @@ You do not edit a `.env` file on the Easy path.
 - Generated secrets
 - Backups
 - An HTTPS address from Azure
+- Sign-in limits use the visitor address from the Container Apps proxy
 
 A custom domain is Advanced setup, or a later step.
 

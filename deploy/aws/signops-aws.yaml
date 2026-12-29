@@ -433,6 +433,13 @@ Resources:
                 - HasCustomDomain
                 - !Ref CustomDomain
                 - !GetAtt Distribution.DomainName
+            - Name: SIGNOPS_TRUSTED_PROXIES
+              Value: 10.42.0.0/16
+            - Name: SIGNOPS_TRUSTED_PROXY_HOPS
+              Value: !If
+                - EasyFrontDoor
+                - "2"
+                - "1"
           LogConfiguration:
             LogDriver: awslogs
             Options:
