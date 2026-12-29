@@ -41,6 +41,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - The console opens on a dashboard with coverage, pending drift, delivery channels, a setup checklist and recent activity.
 - Setup offers an Easy or Advanced guided path through brand, licensed users, signatures and delivery.
 - Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
+- Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.
 <!-- end console -->
 
 ## Screenshots

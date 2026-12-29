@@ -83,8 +83,11 @@
       </nav>
       <nav class="subnav" aria-label="Settings and brand" hidden>
         <button type="button" class="subtab" data-tab="org">Organization</button>
+        <button type="button" class="subtab" data-tab="kits">Brand kits</button>
+        <button type="button" class="subtab" data-tab="internal">Internal domains</button>
         <button type="button" class="subtab" data-tab="assets">Assets</button>
         <button type="button" class="subtab" data-tab="legal">Legal notices</button>
+        <button type="button" class="subtab" data-tab="access">Sign-in &amp; hosting</button>
       </nav>
 
       <section class="panel active" id="panel-dashboard"></section>
@@ -92,7 +95,7 @@
       <section class="panel" id="panel-signatures"></section>
 
       <section class="panel" id="panel-org">
-        <h1>Organization brand kit</h1>
+        <h1>Organization</h1>
         <p class="lede">IT-owned colors and identity. Employees cannot change these.</p>
         <form id="orgForm" class="grid-form">
           <label>Company name <input name="name" required /></label>
@@ -116,26 +119,14 @@
             <button type="button" class="chip" data-font="Tahoma, Verdana, sans-serif">Tahoma</button>
             <button type="button" class="chip" data-font="Verdana, Geneva, sans-serif">Verdana</button>
           </div>
-          <fieldset class="checks full internal-rules-toggles">
-            <legend>Internal vs. external rules (Outlook add-in)</legend>
-            <label class="full">Internal signature mode
-              <select name="internal_signature_mode" id="internalSignatureMode">
-                <option value="same">Same as external (default)</option>
-                <option value="compact">Compact signature</option>
-                <option value="none">No signature</option>
-              </select>
-            </label>
-            <label class="full">Internal domains
-              <textarea name="internal_domains" id="internalDomainsInput" rows="3" spellcheck="false" placeholder="acme.com, subsidiary.example" maxlength="13000"></textarea>
-            </label>
-            <p class="meta" id="internalRulesHelp">Applies only in the Outlook add-in when every To, Cc and Bcc recipient is on one of these exact domains (no suffix match). Leave empty or choose “Same as external” to keep today’s behavior. Gmail signatures are per-mailbox and cannot vary by recipient.</p>
-          </fieldset>
           <button type="submit" class="btn primary">Save organization brand</button>
         </form>
+      </section>
 
+      <section class="panel" id="panel-kits">
         <section class="brand-kits-section" aria-labelledby="brandKitsTitle">
-          <h2 id="brandKitsTitle">Brand kits</h2>
-          <p class="lede">Optional kits for subsidiaries or email domains inside this tenant. With no kits, signatures use the organization brand above.</p>
+          <h1 id="brandKitsTitle">Brand kits</h1>
+          <p class="lede">Optional kits for subsidiaries or email domains inside this tenant. With no kits, signatures use the organization brand.</p>
           <div id="brandKitList" class="brand-kit-list"></div>
           <form id="brandKitForm" class="grid-form brand-kit-form">
             <input type="hidden" name="id" id="brandKitId" />
@@ -170,6 +161,28 @@
             </div>
           </form>
         </section>
+      </section>
+
+      <section class="panel" id="panel-internal">
+        <h1>Internal domains</h1>
+        <p class="lede">Choose what recipients inside your organization see.</p>
+        <form id="internalForm" class="grid-form">
+          <fieldset class="checks full internal-rules-toggles">
+            <legend>Internal vs. external rules (Outlook add-in)</legend>
+            <label class="full">Internal signature mode
+              <select name="internal_signature_mode" id="internalSignatureMode">
+                <option value="same">Same as external (default)</option>
+                <option value="compact">Compact signature</option>
+                <option value="none">No signature</option>
+              </select>
+            </label>
+            <label class="full">Internal domains
+              <textarea name="internal_domains" id="internalDomainsInput" rows="3" spellcheck="false" placeholder="acme.com, subsidiary.example" maxlength="13000"></textarea>
+            </label>
+            <p class="meta" id="internalRulesHelp">Applies only in the Outlook add-in when every To, Cc and Bcc recipient is on one of these exact domains (no suffix match). Leave empty or choose “Same as external” to keep today’s behavior. Gmail signatures are per-mailbox and cannot vary by recipient.</p>
+          </fieldset>
+          <button type="submit" class="btn primary">Save internal domains</button>
+        </form>
       </section>
 
       <section class="panel" id="panel-assets">
@@ -218,7 +231,7 @@
       </section>
 
       <section class="panel" id="panel-legal">
-        <h1>Legal notice</h1>
+        <h1>Legal notices</h1>
         <p class="lede">Versioned disclaimer appended under every IT-owned signature. Dedup marker prevents stacking in threads.</p>
         <form id="legalForm" class="stack-form">
           <label>Title <input name="title" value="Confidentiality notice" /></label>
@@ -234,6 +247,8 @@
         </form>
         <div id="legalHistory" class="card-list"></div>
       </section>
+
+      <section class="panel" id="panel-access"></section>
 
       <section class="panel" id="panel-template">
         <h1>Signature template</h1>

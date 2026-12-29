@@ -142,3 +142,9 @@ dialog.palette {
   .sig-body { padding: var(--space-3); }
   .menu-list { right: auto; left: 0; }
 }
+
+/* Settings */
+#panel-access .block { max-width: 760px; }
+#panel-access .row { padding-block: var(--space-3); }
+#legalForm textarea { font-family: var(--mono); font-size: var(--text-sm); }
+#legalHistory { margin-top: 48px; max-width: 760px; }

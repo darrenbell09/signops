@@ -194,10 +194,8 @@ function stepContent(id, facts, { state, channels }) {
       list.append(r);
     }
     out.push(list, links(open("Open deploy", "rollout"), open("Export manually", "preview")));
-  } else if (id === "signin") {
-    out.push(el("p", "IT sign-in is configured on the server with SSO_PROVIDERS. See docs/setup.md.", "meta"));
   } else {
-    const [label, route] = { legal: ["Open legal notices", "legal"], rules: ["Open assignment rules", "rules"], internal: ["Open internal mail settings", "org"] }[id];
+    const [label, route] = { legal: ["Open legal notices", "legal"], rules: ["Open assignment rules", "rules"], internal: ["Open internal mail settings", "internal"], signin: ["View sign-in", "access"] }[id];
     out.push(links(open(label, route)));
   }
   return out;
