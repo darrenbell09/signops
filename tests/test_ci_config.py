@@ -36,13 +36,13 @@ def test_tests_workflow_is_locked_down():
     assert "--require-hashes -r requirements-dev.lock" in wf
     assert "installs pwsh" not in wf and "Tests that need pwsh skip here" not in wf
     assert "git diff --no-renames --name-only" in wf
-    for name in ("addin-bundle.yml", "builder-bundle.yml"):
+    for name in ("addin-bundle.yml", "designer-bundle.yml"):
         bundle = (ROOT / ".github/workflows" / name).read_text()
         assert "git diff --no-renames --name-only" in bundle
         assert "Could not compare this pull request with its base." in bundle
 
 
-CI_WORKFLOWS = ["tests.yml", "addin-bundle.yml", "builder-bundle.yml"]
+CI_WORKFLOWS = ["tests.yml", "addin-bundle.yml", "designer-bundle.yml"]
 
 
 @pytest.mark.parametrize("name", CI_WORKFLOWS)
@@ -91,11 +91,11 @@ def test_the_suite_runs_with_pwsh_required_and_without_docs():
     assert steps[suite]["run"] == ".venv/bin/python -m pytest -q"
     assert all("continue-on-error" not in s for s in steps)
     addin = yaml.safe_load((ROOT / ".github/workflows/addin-bundle.yml").read_text())
-    builder = yaml.safe_load((ROOT / ".github/workflows/builder-bundle.yml").read_text())
+    designer = yaml.safe_load((ROOT / ".github/workflows/designer-bundle.yml").read_text())
     assert addin[True]["pull_request"] is None
-    assert builder[True]["pull_request"] is None
+    assert designer[True]["pull_request"] is None
     assert addin["jobs"]["rebuild-and-diff"]
-    assert builder["jobs"]["rebuild-and-diff"]
+    assert designer["jobs"]["rebuild-and-diff"]
 
 
 def test_a_missing_pwsh_fails_when_required(tmp_path):

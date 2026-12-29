@@ -1,5 +1,6 @@
 // Signatures list: one card per template with a sandboxed preview.
 import { $, $$, button, el, plural, setStatus } from "./common.js";
+import { blankSchema2 } from "./designer-model.js";
 import { allRules } from "./overview.js";
 import { moveIndicator } from "./shell.js";
 import { facts, pageHead } from "./ui.js";
@@ -19,7 +20,7 @@ export function modeLabel(tpl) {
 }
 
 export function blankDocument() {
-  return JSON.stringify({ version: 1, root: [], blocks: {} });
+  return JSON.stringify(blankSchema2());
 }
 
 // Usage per template, default first.

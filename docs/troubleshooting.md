@@ -171,9 +171,25 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What you see.** Open Visual Designer does nothing, or the pane stays empty.
 
-**What it means.** The designer files are missing, or a proxy blocks `/static/builder/`.
+**What it means.** The designer files are missing, or a proxy blocks `/static/designer/`.
 
-**What to do.** Confirm `static/builder/dist/builder.js` is present. If you use a proxy, allow `/static/builder/`.
+**What to do.** In a checkout, run `bash static/designer/build.sh` to check the files. If you use a proxy, allow `/static/designer/`.
+
+## Social icons are text links or broken images
+
+**What you see.** Social icons in email show up as text links or broken images.
+
+**What it means.** `PUBLIC_BASE_URL` is not a public `https://` address, or outside visitors cannot reach `/static/designer/social/`.
+
+**What to do.** Set `PUBLIC_BASE_URL` to your public `https://` address. Let recipients open `/static/designer/social/` without signing in.
+
+## Design not saved because of a link
+
+**What you see.** The Visual Designer says **Design not saved** and points to a link.
+
+**What it means.** Visual designs accept only `https://` links or a link field such as `{{website_url}}`.
+
+**What to do.** Correct the link in the inspector and save again.
 
 ## Deliverability warnings on preview
 

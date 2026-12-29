@@ -259,6 +259,8 @@ Goal: IT designs locked signatures visually without hand-writing HTML, while kee
 
 **Architecture:** Use `@usewaypoint/email-builder` (EmailBuilder.js, MIT license, commercial-friendly for both Apache 2.0 open core and proprietary `signops-pro`) compiled into a self-hosted static bundle at `static/builder/dist/` served by FastAPI. Runtime stays pure Python (`python:3.12-slim` Docker image; Node is build-time / CI only). Keep Classic parameter-driven templates byte-identical. Additive SQLite columns on `signature_templates`: `editor_mode`, `visual_json`, `visual_snapshot_json`, `html_body`, `compact_html`. Unified render entrypoint (`services.render_employee`) for classic / visual / raw_html across employee signature API, Outlook add-in, Gmail push, and export. CI workflow `builder-bundle.yml` fails if committed dist drifts.
 
+**Designer swap (PR #45, in review):** a pinned `signops-designer` build in `static/designer/` replaces EmailBuilder.js and its `insane` dependency. Python validates and compiles schema-2 documents, migrates v1 documents on read, and uses self-hosted social PNGs. See `docs/plans/ui-redesign.md` sections 7 and 12.
+
 **Features (implemented):**
 
 - 7 curated starter signature layouts + Start Blank (Raw HTML), with constrained 7-block palette (`identity`, `columns`, `logo`, `contact`, `social`, `cta`, `divider_legal`); `block-html` forbidden client- and server-side
@@ -308,7 +310,7 @@ Goal: IT designs locked signatures visually without hand-writing HTML, while kee
 app/                    FastAPI app, models, render, services, visual, deliverability
 app/providers/          Directory / Asset / Deploy adapters
 static/                 IT admin console (HTML/JS/CSS)
-static/builder/         Visual Signature Designer (MIT bundle; committed dist/)
+static/designer/        Visual Signature Designer (pinned signops-designer build)
 addin/outlook/          Outlook add-in source, committed bundle, tests
 tests/                  pytest
 docs/PROJECT_PLAN.md    This document
@@ -411,6 +413,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
+| 2026-12-29 | Admin UI redesign stack (PRs #33–#45, in review): `signops-designer` tokens and a pinned designer build replace EmailBuilder.js, removing `insane`. See `docs/plans/ui-redesign.md`. |
 | 2026-12-29 | Dependency security bumps for v0.5: `pyasn1` 0.6.5, `dnspython` 2.9.2, `opentelemetry-api` 1.45.2, builder `zod` 4.6.6. Visual designer client-side validation keeps Zod 3-style omitted-`props` defaults and short alert strings. `insane` 2.6.2 (via unused `@usewaypoint/block-text`) has no patched release. |
 | 2026-12-29 | Easy-setup Phase 0 security review (`docs/plans/easy-setup-security-review.md`) and Phase 1 plain-English docs: Getting started, per-target guides, Docker Compose kept as an Advanced option, Advanced setup, troubleshooting rewrite. No product change. |
 | 2026-12-29 | **v0.4.1 item:** advisory Deliverability Check warning when an uploaded PNG logo is dark on a transparent background (may disappear in client dark mode). Local files only; remote URLs are not fetched; never blocks save. |

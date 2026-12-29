@@ -25,6 +25,8 @@ def test_list_is_the_signatures_landing_screen():
     src = code("signatures.js")
     assert "ctx.fillPreview(preview, tpl.id)" in src and "iframe" not in src
     assert src.count('"Start blank"') == 2  # header and empty state
+    for label in ("New Signature", "Edit Signature", "Edit Rules"):
+        assert f'button("{label}"' in src
 
 
 @needs_node
@@ -64,7 +66,9 @@ def test_blank_document_is_valid(env):
     seed_world()
     r = env.post("/api/templates", headers=AUTH, json={"name": "Blank", "editor_mode": "visual", "visual_json": js("m.blankDocument()")})
     assert r.status_code == 200, r.text
-    assert json.loads(r.json()["visual_json"])["root"] == []
+    doc = json.loads(r.json()["visual_json"])
+    assert doc["schemaVersion"] == 2
+    assert doc["newMessage"][0]["columns"][0]["blocks"] == []
 
 
 def test_raw_html_preview_drops_scripts(env):

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StrictI
 from app.links import https_link_or_empty
 from app.server_rule import valid_font_stack
 from app.signature_html import sanitize_signature
+from app.visual import normalized_visual_json
 
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 HEX_COLOR_ERROR = "must be a 6-digit hex color (for example #0B3D2E)"
@@ -415,6 +416,11 @@ class TemplateOut(BaseModel):
     html_body: str | None = None
     compact_html: str | None = None
     created_at: datetime
+
+    @field_validator("visual_json", "visual_snapshot_json")
+    @classmethod
+    def _schema2(cls, value):
+        return normalized_visual_json(value)
 
 
 class TemplateDraftPreview(BaseModel):

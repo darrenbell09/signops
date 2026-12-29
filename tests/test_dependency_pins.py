@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,15 +31,20 @@ def test_python_security_pins_match_lockfiles():
         assert "opentelemetry-api==1.45.1" not in text
 
 
-def test_builder_zod_is_patched_and_overridden():
-    pkg = json.loads((ROOT / "static/builder/package.json").read_text())
-    lock = json.loads((ROOT / "static/builder/package-lock.json").read_text())
-    assert pkg["dependencies"]["zod"] == "4.6.6"
-    assert pkg["overrides"]["zod"] == "4.6.6"
-    assert lock["packages"][""]["dependencies"]["zod"] == "4.6.6"
-    assert lock["packages"]["node_modules/zod"]["version"] == "4.6.6"
-    notices = (ROOT / "static/builder/THIRD_PARTY_NOTICES.md").read_text()
-    assert "`zod` | 4.6.6" in notices
-    bundle = (ROOT / "static/builder/dist/builder.js").read_text()
-    assert "insane" not in bundle
-    assert "@usewaypoint" not in bundle
+def test_designer_bundle_drops_usewaypoint_and_insane():
+    """R11: vendored signops-designer replaces static/builder (and transitive insane)."""
+    assert not (ROOT / "static" / "builder").exists()
+    assert not (ROOT / ".github" / "workflows" / "builder-bundle.yml").exists()
+    pin = (ROOT / "static" / "designer" / "PIN.txt").read_text()
+    assert "signops-designer e604329" in pin
+    js = (ROOT / "static" / "designer" / "designer.js").read_text()
+    css = (ROOT / "static" / "designer" / "designer.css").read_text()
+    assert "SignOpsDesigner" in js
+    assert "insane" not in js
+    assert "@usewaypoint" not in js
+    assert "email-builder" not in js.lower()
+    assert "/static/designer/social/" in js
+    assert "./assets/social/" not in js
+    assert css.strip()
+    for net in ("linkedin", "x", "website", "github"):
+        assert (ROOT / "static" / "designer" / "social" / "brand" / f"{net}.png").is_file()

@@ -34,6 +34,21 @@ def test_event_handlers_and_unknown_attributes_removed():
     assert "removed_event_handler" in r.warnings
 
 
+def test_data_collapse_and_sep_survive_for_merge():
+    html = (
+        '<span data-collapse="linkedin_url" style="color:red">'
+        '<a data-collapse="x_url" href="https://x.example">x</a></span>'
+        '<span data-sep="1">|</span>'
+    )
+    r = sanitize_signature(html, allow_merge_tokens=True)
+    assert r.ok
+    assert 'data-collapse="linkedin_url"' in r.html
+    assert 'data-collapse="x_url"' in r.html
+    assert 'data-sep="1"' in r.html
+    bad = sanitize_signature('<span data-collapse="linkedin_url onerror=x">x</span>')
+    assert "data-collapse" not in bad.html
+
+
 def test_unsafe_links_removed_obfuscated_schemes_included():
     for href in ["javascript:alert(1)", " java\tscript:alert(1)", "data:text/html,x", "vbscript:x"]:
         r = sanitize_signature(f'<a href="{href}">x</a>')

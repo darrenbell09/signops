@@ -39,6 +39,9 @@ TAG_ATTRS = {
     "img": {"src", "alt"},
     "font": {"color", "face", "size"},
 }
+# Template bodies only: merge_tokens uses these to drop empty fields. Sent HTML never has them.
+_MERGE_ATTRS = {"data-collapse", "data-sep"}
+_MERGE_TAGS = {"a", "span", "table", "tr", "td"}
 _SAFE_A_TARGETS = {"_blank", "_self"}
 _SAFE_A_REL = {"noopener", "noreferrer", "nofollow"}
 LINK_SCHEMES = {"https", "mailto", "tel"}
@@ -63,8 +66,9 @@ class SanitizeResult:
 
 
 class _Sanitizer(HTMLParser):
-    def __init__(self, block_http_links: bool = False) -> None:
+    def __init__(self, block_http_links: bool = False, keep_merge_attrs: bool = False) -> None:
         super().__init__(convert_charrefs=True)
+        self.keep_merge_attrs = keep_merge_attrs
         self.block_http_links = block_http_links
         self.out: list[str] = []
         self.stack: list[str] = []
@@ -156,7 +160,8 @@ class _Sanitizer(HTMLParser):
         if name.startswith("on"):
             self.warnings.add("removed_event_handler")
             return None
-        if name not in GLOBAL_ATTRS and name not in TAG_ATTRS.get(tag, set()):
+        merge_attr = self.keep_merge_attrs and name in _MERGE_ATTRS and tag in _MERGE_TAGS
+        if not merge_attr and name not in GLOBAL_ATTRS and name not in TAG_ATTRS.get(tag, set()):
             return None
         value = (value or "").strip()
         if name == "hidden":
@@ -176,6 +181,17 @@ class _Sanitizer(HTMLParser):
                 self.warnings.add("removed_unsafe_link")
                 return None
             return name, " ".join(sorted(tokens))
+        if name == "data-collapse":
+            # Merge-token field names only (e.g. linkedin_url or phone,mobile); refuse anything else.
+            if not re.fullmatch(r"[a-z_][a-z0-9_]{0,63}(?:,[a-z_][a-z0-9_]{0,63}){0,15}", value):
+                self.warnings.add("removed_unsafe_attr")
+                return None
+            return name, value
+        if name == "data-sep":
+            if value != "1":
+                self.warnings.add("removed_unsafe_attr")
+                return None
+            return name, value
         if name == "href":
             scheme = _scheme(value)
             if scheme == "http":
@@ -271,7 +287,7 @@ def sanitize_signature(
     source = html or ""
     if allow_merge_tokens:
         source, saved = _protect_merge_tokens(source)
-    parser = _Sanitizer(block_http_links=block_http_links)
+    parser = _Sanitizer(block_http_links=block_http_links, keep_merge_attrs=allow_merge_tokens)
     parser.feed(source)
     parser.close()
     clean = parser.result().strip()

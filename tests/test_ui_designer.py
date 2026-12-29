@@ -1,90 +1,110 @@
-"""Interim designer: gallery, blank template, social icons and styling."""
+"""Console host for the vendored signops-designer package."""
+
+from __future__ import annotations
 
 import json
-import re
-import struct
 import subprocess
-import zlib
 
 import pytest
 
-from app.security_headers import CSP
+from app.visual import compile_visual_html, parse_visual_json, starter_layout
 from tests.rules_fixtures import AUTH, seed_world
-from tests.ui_helpers import NODE, STATIC, code, needs_node, read
-
-B = STATIC / "builder"
+from tests.ui_helpers import NODE, STATIC, code, needs_node, read, run_js
 
 
-def src(name):
-    return (B / "src" / name).read_text()
+def bundle(expr):
+    """Evaluate expr with the vendored designer bound to `d`."""
+    script = (
+        'const vm = require("vm"); const c = { console, URL, structuredClone, crypto: require("crypto").webcrypto };'
+        "vm.createContext(c);"
+        f'vm.runInContext(require("fs").readFileSync({json.dumps(str(STATIC / "designer" / "designer.js"))}, "utf8"), c);'
+        f"const d = c.SignOpsDesigner; console.log(JSON.stringify({expr}));"
+    )
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
 
 
-def run(tmp_path, expr):
-    for f in (B / "src").rglob("*.js"):
-        out = tmp_path / f.relative_to(B / "src").with_suffix(".mjs")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(re.sub(r'(from "\.{1,2}/[\w/]+)\.js"', r'\1.mjs"', f.read_text()))
-    imports = "".join(f'import * as {n} from "{(tmp_path / p).as_uri()}";\n' for n, p in
-                      [("s", "model/starters.mjs"), ("h", "compile/html.mjs"), ("p", "model/payload.mjs")])
-    res = subprocess.run([NODE, "--input-type=module", "-e", f"{imports}console.log(JSON.stringify({expr}));"],
-                         capture_output=True, text=True, timeout=30)
-    assert res.returncode == 0, res.stderr
-    return json.loads(res.stdout)
+def test_designer_bundle_is_self_hosted():
+    js = read("designer/designer.js")
+    css = read("designer/designer.css")
+    assert "SignOpsDesigner" in js
+    assert "/static/designer/social/" in js
+    assert "./assets/social/" not in js
+    assert "@import" not in css
+    pin = read("designer/PIN.txt")
+    assert "e604329" in pin
+    for net in ("linkedin", "x", "website", "github"):
+        assert (STATIC / "designer" / "social" / "brand" / f"{net}.png").is_file()
 
 
-@pytest.mark.parametrize("name", ["linkedin", "x", "website"])
-def test_social_icons_are_valid_pngs(client, name):
-    r = client.get(f"/static/builder/social/{name}.png")
-    assert r.status_code == 200 and r.headers["content-security-policy"] == CSP
-    data = r.content
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    pos, idat = 8, b""
-    while pos < len(data):
-        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
-        body = data[pos + 8:pos + 8 + size]
-        assert zlib.crc32(kind + body) == struct.unpack(">I", data[pos + 8 + size:pos + 12 + size])[0]
-        if kind == b"IDAT":
-            idat += body
-        pos += size + 12
-    assert zlib.decompress(idat)
-    assert f"${{SOCIAL_BASE}}/{name}.png" in src("compile/html.js")
-
-
-def test_gallery_is_reachable_and_always_offers_blank():
-    app = src("BuilderApp.jsx")
-    assert '(fromRaw ? setModal({ type: "r2v" }) : setShowGallery(true))' in app and "opts.startWithGallery" in app
-    assert "[BLANK, ...layouts]" in src("components/Gallery.jsx")
-    assert "startWithGallery: true" in code("app.js")
-
-
-def test_builder_previews_stay_sandboxed():
-    for f in (B / "src").rglob("*.jsx"):
-        text = f.read_text()
-        assert "dangerouslySetInnerHTML" not in text and "allow-" not in text, f.name
-        assert text.count("<iframe") == text.count('sandbox=""'), f.name
-
-
-def test_builder_styles_use_console_tokens():
-    css = src("builder.css")
-    assert css == (B / "dist/builder.css").read_text()
-    defined = set(re.findall(r"(--[\w-]+)\s*:", read("styles.css")))
-    assert set(re.findall(r"var\((--[\w-]+)\)", css)) <= defined
-    assert "url(" not in css and not re.search(r"border-radius:\s*(?:9{2,}|[1-9]\d{2,})px", css)
-    assert re.search(r"\.sob-badge\s*\{[^}]*color: #11181C", css)
+def test_pages_load_designer_css_not_builder():
+    html = read("index.html")
+    assert '/static/designer/designer.css' in html
+    assert "builder/dist" not in html
+    assert "usewaypoint" not in read("app.js").lower()
 
 
 @needs_node
-def test_every_gallery_layout_saves(env, tmp_path):
+def test_blank_document_is_schema_2():
+    doc = json.loads(run_js("signatures.js", "m.blankDocument()"))
+    assert doc["schemaVersion"] == 2
+    assert doc["newMessage"] and doc["reply"]
+
+
+@needs_node
+def test_migrated_designs_survive_the_designer_round_trip():
+    for name in ("classic_logo_details", "headshot_brand_rail", "social_cta", "executive_multi_office"):
+        doc = starter_layout(name)
+        doc["newMessage"][0]["external_only"] = True
+        back = json.loads(bundle(f"d.saveDocument(d.loadDocument({json.dumps(doc)}))"))
+        again = parse_visual_json(back)
+        assert again["newMessage"][0]["external_only"] is True
+        assert compile_visual_html(again, include_legal_html="N") == compile_visual_html(doc, include_legal_html="N"), name
+
+
+@needs_node
+@pytest.mark.parametrize("use_cta", [False, True])
+def test_every_gallery_layout_saves_and_keeps_the_legal_notice(env, use_cta):
     seed_world()
-    docs = run(tmp_path, "[s.blankDocument(), ...s.STARTER_LAYOUTS.map((l) => l.doc)]")
-    assert docs[0]["root"] == []
-    for doc in docs:
-        r = env.post("/api/templates", headers=AUTH, json={"name": "L", "editor_mode": "visual", "visual_json": json.dumps(doc)})
-        assert r.status_code == 200, r.text
+    docs = bundle(f"d.galleryDocuments({{ useTemplateCta: {json.dumps(use_cta)} }})")
+    assert len(docs) >= 5
+    for i, doc in enumerate(docs):
+        r = env.post("/api/templates", headers=AUTH, json={
+            "name": f"G{i}", "editor_mode": "visual", "visual_json": json.dumps(doc),
+            "compact_reply_enabled": True, "compact_include_legal": True,
+            "cta_label": "Book", "cta_url": "https://example.com/book",
+        })
+        assert r.status_code == 200, (doc["name"], r.text)
+        for key in ("html_body", "compact_html"):
+            assert "SIGNOPS" in r.json()[key], (doc["name"], key)
 
 
-@needs_node
-def test_client_preview_escapes_values(tmp_path):
-    html = run(tmp_path, 'h.compileVisualHtml(s.STARTER_LAYOUTS[0].doc, {employee: {first_name: "<script>x</script>", email: "a@b.c"},'
-                         ' brandKitSummary: {name: \'"><img src=y>\', logo_url: "/assets/1/a.png"}})')
-    assert "<script" not in html and "<img src=y>" not in html and "&lt;script&gt;" in html
+def test_vendored_files_match_their_hashes():
+    out = subprocess.run(["bash", str(STATIC / "designer" / "build.sh")], capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin"})
+    assert out.returncode == 0, out.stderr
+    assert "Apache License" in read("designer/LICENSE")
+
+
+def test_app_mounts_signops_designer():
+    app, host = code("app.js"), code("designer-host.js")
+    assert "openDesigner(root, lib" in app
+    assert "mountDesigner" in host and "/static/designer/designer.js" in host
+    assert "SignOpsBuilder" not in app + host
+
+
+def test_email_builder_package_is_gone():
+    root = STATIC.parent
+    assert not (STATIC / "builder").exists()
+    assert not (root / ".github" / "workflows" / "builder-bundle.yml").exists()
+    assert not list(root.glob("**/node_modules/@usewaypoint/**"))
+
+
+def test_social_icons_are_public_static(client):
+    seed_world()
+    for net in ("linkedin", "x", "website", "github"):
+        r = client.get(f"/static/designer/social/brand/{net}.png")
+        assert r.status_code == 200, net
+        assert r.headers["content-type"].startswith("image/")
+        assert "script-src 'self'" in r.headers["content-security-policy"]

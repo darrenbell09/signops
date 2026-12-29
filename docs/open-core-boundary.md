@@ -22,7 +22,7 @@ This document defines the boundary between SignOps' **open core** (Apache 2.0, p
 Everything currently in the repository stays in the open core:
 
 #### Core Control Plane
-- **Signature templates:** Locked templates with IT control — Classic toggles, **Visual Signature Designer** (`@usewaypoint/email-builder`, self-hosted), and Raw HTML; advisory **Deliverability Check** on preview (never blocks save)
+- **Signature templates:** Locked templates with IT control — Classic toggles, **Visual Signature Designer** (`signops-designer`, self-hosted), and Raw HTML; advisory **Deliverability Check** on preview (never blocks save)
 - **Multi-brand kits:** Optional brand kits per subsidiary or email domain inside one tenant (employee → exact sender domain → template → organization fallback)
 - **Legal notices:** Versioned legal text with dedup markers
 - **Rendering engine:** HTML and plain-text signature generation (full and optional compact reply/forward)
@@ -62,7 +62,7 @@ Everything currently in the repository stays in the open core:
 - **Health checks:** Basic monitoring endpoints
 
 #### Developer Tools
-- **Full test suite:** pytest (Python 3.11–3.13) plus Node tests for the Outlook add-in and builder bundle drift checks
+- **Full test suite:** pytest (Python 3.11–3.13) plus Node tests for the Outlook add-in and designer bundle integrity checks
 - **Documentation:** Setup guides, architecture, troubleshooting, runbooks
 - **Development environment:** Local SQLite, no external dependencies required
 
