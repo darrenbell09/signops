@@ -29,6 +29,7 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert "caddy:2.10.2" in text
     assert "umask 077" in text
     assert "0.5.0" in text
+    assert 'IMAGE_TAG="${2#v}"' in text
     mode = SCRIPT.stat().st_mode
     assert mode & stat.S_IXUSR
 
@@ -37,6 +38,8 @@ def test_dry_run_keeps_backups_on_and_pins_release():
     ok = run_installer("--dry-run", "--release", "v0.5.0")
     assert ok.returncode == 0
     assert "Would keep backups" in ok.stdout
+    assert "ghcr.io/darrenbell09/signops:0.5.0" in ok.stdout
+    assert "signops:v0.5.0" not in ok.stdout
     bad = run_installer("--dry-run", "--release", "main")
     assert bad.returncode != 0
     assert "release tag" in bad.stderr

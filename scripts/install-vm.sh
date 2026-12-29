@@ -40,7 +40,7 @@ is_release_tag() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --release) RELEASE="$2"; IMAGE_TAG="$2"; shift 2 ;;
+    --release) RELEASE="$2"; IMAGE_TAG="${2#v}"; shift 2 ;;
     --domain) DOMAIN="$2"; shift 2 ;;
     --public-ip) PUBLIC_IP="$2"; shift 2 ;;
     --backup-dir) BACKUP_DIR="$2"; shift 2 ;;
@@ -63,6 +63,7 @@ fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "Would install SignOps ${RELEASE} with local data in ${DATA_DIR}."
+  echo "Would pull ghcr.io/darrenbell09/signops:${IMAGE_TAG}."
   echo "Would keep backups in ${BACKUP_DIR} for ${BACKUP_KEEP_DAYS} days."
   if [[ -n "$DOMAIN" ]]; then
     echo "Would request a trusted HTTPS certificate for ${DOMAIN}."
