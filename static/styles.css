@@ -35,47 +35,92 @@
   src: url("/static/fonts/ibm-plex-mono-latin-500.woff2") format("woff2");
 }
 
-/* tokens:start — keep identical to static/tokens.json (tests/test_ui_shell.py). */
+/* tokens:start — published signops-designer tokens; keep identical to static/tokens.json. */
 :root {
-  --bg: #F7F7F8;
-  --bg-tint: #F4F4F5;
-  --surface: #FFFFFF;
-  --surface2: #FAFAFA;
-  --ink: #11181C;
-  --muted: #52525B;
-  --line: rgba(17, 24, 28, 0.08);
-  --accent: #0F766E;
-  --accent-hover: #115E59;
-  --accent-soft: #F4F7F6;
-  --ok: #166534;
-  --ok-soft: #F0FDF4;
-  --warn: #B45309;
-  --warn-soft: #FFFBEB;
-  --err: #BE123C;
-  --err-soft: #FFF1F2;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 24px;
-  --elev-0: none;
-  --elev-1: 0 0 0 1px rgba(17, 24, 28, 0.08), 0 1px 2px rgba(17, 24, 28, 0.04);
-  --elev-2: 0 0 0 1px rgba(17, 24, 28, 0.08), 0 2px 4px rgba(17, 24, 28, 0.03), 0 8px 24px rgba(17, 24, 28, 0.05);
-  --elev-3: 0 0 0 1px rgba(17, 24, 28, 0.08), 0 4px 8px rgba(17, 24, 28, 0.04), 0 16px 40px rgba(17, 24, 28, 0.08);
-  --ease: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --spring: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --so-bg: #F7F7F8;
+  --so-bg-tint: #F4F4F5;
+  --so-surface: #FFFFFF;
+  --so-surface-2: #FAFAFA;
+  --so-ink: #11181C;
+  --so-muted: #52525B;
+  --so-faint: #71717A;
+  --so-line: rgba(17, 24, 28, 0.08);
+  --so-line-strong: rgba(17, 24, 28, 0.12);
+  --so-accent: #0F766E;
+  --so-accent-hover: #115E59;
+  --so-accent-soft: #F4F7F6;
+  --so-ok: #166534;
+  --so-ok-soft: #F0FDF4;
+  --so-warn: #B45309;
+  --so-warn-soft: #FFFBEB;
+  --so-err: #BE123C;
+  --so-err-soft: #FFF1F2;
+  --so-font: "IBM Plex Sans", system-ui, sans-serif;
+  --so-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --so-text-xs: 12px;
+  --so-text-sm: 13px;
+  --so-text-md: 14px;
+  --so-text-lg: 16px;
+  --so-text-xl: 24px;
+  --so-tracking-tight: -0.03em;
+  --so-leading: 1.45;
+  --so-space-1: 4px;
+  --so-space-2: 8px;
+  --so-space-3: 12px;
+  --so-space-4: 16px;
+  --so-space-5: 24px;
+  --so-space-6: 32px;
+  --so-space-7: 48px;
+  --so-radius-sm: 4px;
+  --so-radius-md: 6px;
+  --so-radius-lg: 10px;
+  --so-radius-xl: 12px;
+  --so-shadow-0: none;
+  --so-shadow-1: 0 0 0 1px var(--so-line);
+  --so-shadow-2: 0 0 0 1px var(--so-line), 0 8px 24px rgba(17, 24, 28, 0.05);
+  --so-shadow-3: 0 0 0 1px var(--so-line), 0 16px 40px rgba(17, 24, 28, 0.08);
+  --so-frost: rgba(255, 255, 255, 0.82);
+  --so-ease: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --so-spring: 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* tokens:end */
 
-/* Console-only aliases and layout constants. */
+/* Console aliases: existing styles keep working until they move to --so-*. */
 :root {
-  --surface-2: var(--bg-tint);
+  --bg: var(--so-bg);
+  --bg-tint: var(--so-bg-tint);
+  --surface: var(--so-surface);
+  --surface2: var(--so-surface-2);
+  --surface-2: var(--so-bg-tint);
+  --ink: var(--so-ink);
+  --muted: var(--so-muted);
+  --line: var(--so-line);
+  --accent: var(--so-accent);
+  --accent-hover: var(--so-accent-hover);
+  --accent-soft: var(--so-accent-soft);
+  --ok: var(--so-ok);
+  --ok-soft: var(--so-ok-soft);
+  --warn: var(--so-warn);
+  --warn-soft: var(--so-warn-soft);
+  --err: var(--so-err);
+  --err-soft: var(--so-err-soft);
+  --space-1: var(--so-space-1);
+  --space-2: var(--so-space-2);
+  --space-3: var(--so-space-3);
+  --space-4: var(--so-space-4);
+  --space-5: var(--so-space-5);
+  --space-6: var(--so-space-6);
+  --text-xs: var(--so-text-xs);
+  --text-sm: var(--so-text-sm);
+  --text-md: var(--so-text-md);
+  --text-lg: var(--so-text-lg);
+  --text-xl: var(--so-text-xl);
+  --elev-0: var(--so-shadow-0);
+  --elev-1: 0 0 0 1px rgba(17, 24, 28, 0.08), 0 1px 2px rgba(17, 24, 28, 0.04);
+  --elev-2: 0 0 0 1px rgba(17, 24, 28, 0.08), 0 2px 4px rgba(17, 24, 28, 0.03), 0 8px 24px rgba(17, 24, 28, 0.05);
+  --elev-3: 0 0 0 1px rgba(17, 24, 28, 0.08), 0 4px 8px rgba(17, 24, 28, 0.04), 0 16px 40px rgba(17, 24, 28, 0.08);
+  --ease: var(--so-ease);
+  --spring: var(--so-spring);
   --shadow: var(--elev-2);
   --label: #3F3F46;
   --line-strong: rgba(17, 24, 28, 0.14);
@@ -84,13 +129,13 @@
   --badge-warn: #FEF3C7;
   --badge-err: #FFE4E6;
   --badge-neutral: #ECECEE;
-  --frost: rgba(255, 255, 255, 0.82);
-  --radius: 10px;
+  --frost: var(--so-frost);
+  --radius: var(--so-radius-lg);
   --control: 34px;
   --top-h: 60px;
   --sidebar-w: 236px;
-  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font: var(--so-font);
+  --mono: var(--so-font-mono);
 }
 
 * { box-sizing: border-box; }

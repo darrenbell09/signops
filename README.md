@@ -36,7 +36,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Admin console
 
-- Sidebar navigation groups Signatures, Assignment rules, Employees, Deploy & rollout, Settings & brand and Audit log. Design tokens live in `static/styles.css` and `static/tokens.json`.
+- Sidebar navigation groups Signatures, Assignment rules, Employees, Deploy & rollout, Settings & brand and Audit log. Design tokens come from `signops-designer` (`--so-*` in `static/styles.css` / `static/tokens.json`), with short aliases for existing console styles.
 - Press ⌘K or Ctrl+K to jump to any screen, signature or licensed user.
 - The console opens on a dashboard with coverage, pending drift, delivery channels, a setup checklist and recent activity.
 - Setup offers an Easy or Advanced guided path through brand, licensed users, signatures and delivery.
@@ -45,6 +45,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and `/directory` shares the console sidebar.
 - The current designer is restyled, has a layout gallery with a blank template, and shows social icons in its preview.
 - The designer keeps each save tied to the signature it opened, asks before discarding edits, and detaches to HTML built by the server. Every starter layout includes a legal notice block.
+- Design tokens come from `signops-designer` (`tokens/signops.tokens.css`). The console keeps short aliases for existing styles.
 <!-- end console -->
 
 ## Screenshots
