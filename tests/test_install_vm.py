@@ -25,6 +25,10 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert "chmod 600" in text
     assert "sqlite:////app/data/signops.db" in text
     assert "PasswordAuthentication" not in text
+    assert "get.docker.com" not in text
+    assert "caddy:2.10.2" in text
+    assert "umask 077" in text
+    assert "0.5.0" in text
     mode = SCRIPT.stat().st_mode
     assert mode & stat.S_IXUSR
 

@@ -6,8 +6,10 @@
 set -euo pipefail
 
 RELEASE="v0.5.0"
-IMAGE_TAG="v0.5.0"
+IMAGE_TAG="0.5.0"
+CADDY_IMAGE="caddy:2.10.2"
 DOMAIN=""
+PUBLIC_IP=""
 BACKUP_DIR="/var/backups/signops"
 BACKUP_KEEP_DAYS="7"
 DATA_DIR="/var/lib/signops/data"
@@ -22,6 +24,7 @@ Usage: sudo bash install-vm.sh [options]
 
   --release TAG          Release tag to install (default: v0.5.0). Branches are refused.
   --domain HOST          Advanced: DNS name for a trusted HTTPS certificate.
+  --public-ip ADDRESS    Public address to print when no domain is set.
   --backup-dir PATH      Advanced: backup directory. Backups stay on.
   --backup-keep-days N   Advanced: keep at least 7 days of backups.
   --source-url URL       The HTTPS URL this script was downloaded from. HTTP and unpinned refs are refused.
@@ -39,6 +42,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --release) RELEASE="$2"; IMAGE_TAG="$2"; shift 2 ;;
     --domain) DOMAIN="$2"; shift 2 ;;
+    --public-ip) PUBLIC_IP="$2"; shift 2 ;;
     --backup-dir) BACKUP_DIR="$2"; shift 2 ;;
     --backup-keep-days) BACKUP_KEEP_DAYS="$2"; shift 2 ;;
     --source-url) SOURCE_URL="$2"; shift 2 ;;
@@ -71,12 +75,20 @@ fi
 [[ "$(id -u)" -eq 0 ]] || die "Run the installer with sudo."
 
 if ! command -v docker >/dev/null 2>&1; then
-  curl -fsSL https://get.docker.com | sh
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y -qq docker.io
+    systemctl enable --now docker
+  else
+    die "Install Docker from your distribution packages, then run the installer again."
+  fi
 fi
 command -v openssl >/dev/null || die "openssl is required to generate secrets on the server."
 
 id signops >/dev/null 2>&1 || useradd --system --home /var/lib/signops --shell /usr/sbin/nologin signops
-mkdir -p "$DATA_DIR/assets" /etc/signops "$BACKUP_DIR"
+umask 077
+mkdir -p "$DATA_DIR/assets" /etc/signops /etc/caddy "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 chown -R 10001:10001 "$DATA_DIR"
 chmod 750 "$DATA_DIR"
 
@@ -88,9 +100,15 @@ SETUP_TOKEN="$(tr -d '\n' < "$TOKEN_FILE")"
 
 PUBLIC_HOST="${DOMAIN}"
 if [[ -z "$PUBLIC_HOST" ]]; then
-  PUBLIC_HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  PUBLIC_HOST="${PUBLIC_HOST:-127.0.0.1}"
+  PUBLIC_HOST="${PUBLIC_IP}"
 fi
+if [[ -z "$PUBLIC_HOST" ]]; then
+  PUBLIC_HOST="$(curl -fsSL --max-time 2 http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
+fi
+if [[ -z "$PUBLIC_HOST" ]]; then
+  PUBLIC_HOST="$(curl -fsSL --max-time 2 -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null || true)"
+fi
+[[ -n "$PUBLIC_HOST" ]] || die "Pass --public-ip or --domain. The installer could not detect a public address."
 PUBLIC_BASE_URL="https://${PUBLIC_HOST}"
 
 umask 077
@@ -103,6 +121,7 @@ EOF
 chmod 600 "$ENV_FILE"
 
 docker pull "ghcr.io/darrenbell09/signops:${IMAGE_TAG}"
+docker pull "$CADDY_IMAGE"
 docker rm -f signops >/dev/null 2>&1 || true
 docker run -d --name signops --restart unless-stopped \
   --env-file "$ENV_FILE" \
@@ -117,7 +136,6 @@ ${DOMAIN} {
 }
 EOF
 else
-  mkdir -p /etc/caddy
   openssl req -x509 -newkey rsa:2048 -sha256 -days 30 -nodes \
     -keyout /etc/caddy/signops-first-run.key \
     -out /etc/caddy/signops-first-run.crt \
@@ -133,14 +151,17 @@ fi
 docker rm -f signops-https >/dev/null 2>&1 || true
 docker run -d --name signops-https --restart unless-stopped --network host \
   -v /etc/caddy:/etc/caddy \
-  caddy:2
+  "$CADDY_IMAGE"
 
 cat > /etc/cron.daily/signops-backup <<EOF
 #!/bin/sh
 set -eu
+umask 077
 stamp=\$(date +%Y%m%d)
 mkdir -p "${BACKUP_DIR}"
+chmod 700 "${BACKUP_DIR}"
 tar -C /var/lib/signops -czf "${BACKUP_DIR}/signops-\${stamp}.tar.gz" data
+chmod 600 "${BACKUP_DIR}/signops-\${stamp}.tar.gz"
 find "${BACKUP_DIR}" -name 'signops-*.tar.gz' -mtime +${BACKUP_KEEP_DAYS} -delete
 EOF
 chmod 700 /etc/cron.daily/signops-backup
