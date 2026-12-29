@@ -76,6 +76,11 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     backup = (ROOT / "deploy" / "gcp" / "filestore-backup" / "main.py").read_text(encoding="utf-8")
     assert "signops-" in backup
     assert "%Y%m%d-%H%M%S" in backup
+    reqs = (ROOT / "deploy" / "gcp" / "filestore-backup" / "requirements.txt").read_text(encoding="utf-8")
+    assert "requests==" in reqs
+    prepare = (ROOT / "deploy" / "gcp" / "prepare-share.sh").read_text(encoding="utf-8")
+    assert "SIGNOPS_SHARE_READY" in prepare
+    assert "TERMINATED" not in prepare
 
 
 def test_optional_template_linters_if_installed():
