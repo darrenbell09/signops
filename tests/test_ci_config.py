@@ -35,6 +35,11 @@ def test_tests_workflow_is_locked_down():
     assert 'python-version: ["3.11", "3.12", "3.13"]' in wf
     assert "--require-hashes -r requirements-dev.lock" in wf
     assert "installs pwsh" not in wf and "Tests that need pwsh skip here" not in wf
+    assert "git diff --no-renames --name-only" in wf
+    for name in ("addin-bundle.yml", "builder-bundle.yml"):
+        bundle = (ROOT / ".github/workflows" / name).read_text()
+        assert "git diff --no-renames --name-only" in bundle
+        assert "Could not compare this pull request with its base." in bundle
 
 
 CI_WORKFLOWS = ["tests.yml", "addin-bundle.yml", "builder-bundle.yml"]

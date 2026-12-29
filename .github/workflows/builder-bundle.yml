@@ -38,7 +38,12 @@ jobs:
             exit 0
           fi
           git fetch --no-tags origin "${{ github.base_ref }}"
-          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -Eq '^(static/builder/|\.github/workflows/builder-bundle\.yml$)'; then
+          # --no-renames lists the old builder path when a file is moved out of static/builder/.
+          if ! changed="$(git diff --no-renames --name-only "origin/${{ github.base_ref }}...HEAD")"; then
+            echo "Could not compare this pull request with its base." >&2
+            exit 1
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '^(static/builder/|\.github/workflows/builder-bundle\.yml$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"

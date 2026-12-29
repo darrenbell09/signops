@@ -52,7 +52,8 @@ jobs:
             exit 0
           fi
           git fetch --no-tags origin "${{ github.base_ref }}"
-          changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          # --no-renames lists both sides of a move, so moving code into docs/ still runs tests.
+          changed="$(git diff --no-renames --name-only "origin/${{ github.base_ref }}...HEAD")"
           code=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
