@@ -16,7 +16,10 @@ import pytest
 from tests.rules_fixtures import AUTH, add_group, apply, audit, preview, seed_world
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
-MODULES = ("app.js", "common.js", "rules.js", "audit.js")
+# Every console module, so a new one is covered by the id, sink and sandbox checks automatically.
+# directory.js, setup.js and login.js belong to their own pages.
+STANDALONE = ("directory.js", "setup.js", "login.js")
+MODULES = tuple(sorted(p.name for p in STATIC.glob("*.js") if p.name not in STANDALONE))
 
 
 # ---- static assets ---------------------------------------------------------------------
@@ -345,20 +348,18 @@ def test_console_ux_critique_structure():
     assert "session-toggle" in css and "session-toggle-thumb" in css
     assert "background: transparent" in css and "box-shadow: none" in css  # no outer toggle frame/halo
     assert "border-radius: 999px" not in css  # enterprise rectangular chrome, no pills
-    assert 'data-tab="assets"' in html.split('data-tab="org"', 1)[1].split("Signatures", 1)[0]
-    assert "Setup" in html and "Signatures" in html and "Deliver" in html
+    assert "Design &amp; Target" in html and "Signatures" in html and "Deliver &amp; Govern" in html
     assert 'id="primaryColorHex"' in html and 'id="accentColorHex"' in html
     assert "font-weight: 400" in css and "accent-color: var(--accent)" in css
     assert "min-height: 100vh" in css
     assert "animation: fade" not in css  # tab switches must not wash out mid-fade
-    assert "flex-wrap: nowrap" in css  # desktop nav keeps Setup/Signatures/Deliver on one row
     assert "@font-face" in css and "IBM Plex Sans" in css and "IBM Plex Mono" in css
     assert "font-display: swap" in css
     assert "ui-serif" not in css and "var(--display)" not in css
-    assert "--accent: #0F766E" in css and "--bg: #F4F6F6" in css
-    assert "--label: #334145" in css  # form labels/legends stay slate; teal is for interactive only
+    assert "--accent: #0F766E" in css and "--bg: #F7F7F8" in css
+    assert "--label: #3F3F46" in css  # form labels stay neutral; teal is for interactive only
     assert "color: var(--label)" in css
-    assert "#E6EBEB" in css  # neutral disabled primary buttons
+    assert "background: var(--badge-neutral); color: #71717A" in css  # neutral disabled buttons
     assert "#f3f0e8" not in css.lower() and "#f6e7dc" not in css.lower() and "#efebe1" not in css.lower()
     assert 'id="assignPinBtn"' in html and "assignPinBtn" in app
     assert "#assignPinBtn" in css  # content-width pin button, not stretched grid cell
@@ -369,7 +370,7 @@ def test_console_ux_critique_structure():
     assert preview_bar.index('id="refreshPreview"') < preview_bar.index('id="bulkExport"') < preview_bar.index('id="copyHtml"')
     assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
     assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
-    assert 'id="peopleEmptyPanel"' in html and "<h1>People</h1>" in html
+    assert 'id="peopleEmptyPanel"' in html and "<h1>Employees</h1>" in html
     assert "Set as company logo" in html and html.count("Set as company logo") >= 2
     assert 'id="uploadedAssetsTitle"' in html
     assert 'placeholder="Book a demo"' in html

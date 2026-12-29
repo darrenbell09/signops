@@ -34,6 +34,11 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - IT sign-in for the console with Microsoft Entra ID or Google (optional; the admin token works otherwise)
 - Audit log of admin actions
 
+## Admin console
+
+- Sidebar navigation groups Signatures, Assignment rules, Employees, Deploy & rollout, Settings & brand and Audit log. Design tokens live in `static/styles.css` and `static/tokens.json`.
+<!-- end console -->
+
 ## Screenshots
 
 **Template Studio:** locked signature templates with Classic toggles, optional Visual Designer, or Raw HTML, plus a live Full / Compact reply preview. End users cannot edit the layout. Compact replies are off by default so existing orgs keep the full signature everywhere.

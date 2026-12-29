@@ -2,6 +2,7 @@ import {
   $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
 } from "./common.js";
 import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesAvailable, showRules } from "./rules.js";
+import { activeRoute, initShell, revealConsole, showRoute } from "./shell.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
 const SAMPLE_VALUE = "__sample__";
@@ -29,8 +30,7 @@ let auditReady = false;
 let templatePreviewTimer = null;
 
 function activateTab(name, { load = true } = {}) {
-  $$(".tab").forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === name));
-  $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.id === `panel-${name}`));
+  showRoute(name);
   if (!load || !state.org) return;
   if (name === "rules") showRules();
   if (name === "audit") {
@@ -48,9 +48,7 @@ function activateTab(name, { load = true } = {}) {
   if (name === "rollout" && state.org) renderRolloutConnectors();
 }
 
-$$(".tab").forEach((btn) => {
-  btn.addEventListener("click", () => activateTab(btn.dataset.tab));
-});
+initShell((name) => activateTab(name));
 
 initRules({
   getTemplates: () => state.templates,
@@ -1125,7 +1123,7 @@ function showPreviewEmpty() {
   pane.replaceChildren();
   const box = el("div", "", "preview-empty");
   box.append(el("p", "No employee selected. Use Sample employee to preview without importing a CSV, or import people first.", "empty"));
-  box.append(button("Go to People", "btn", () => activateTab("people")));
+  box.append(button("Go to Employees", "btn", () => activateTab("people")));
   pane.append(box);
   $("#htmlSource").textContent = "";
   $("#plainSource").textContent = "";
@@ -1144,6 +1142,7 @@ async function loadAll() {
     api("/api/brand-kits"),
   ]);
   state = { ...state, org, templates, employees, legal, assets, brandKits };
+  revealConsole(org.name);
   fillOrgForm(org);
   resetBrandKitForm();
   renderBrandKits();
@@ -1161,6 +1160,7 @@ async function loadAll() {
   fillPreviewEmployeeSelect(employees.length ? String(employees[0].id) : SAMPLE_VALUE);
   await refreshPreview();
   refreshTemplatePreview();
+  if (activeRoute() === "audit") activateTab("audit");
 }
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));
@@ -1187,6 +1187,7 @@ $("#orgForm").addEventListener("submit", async (e) => {
       internal_domains: parseInternalDomainsInput(form.internal_domains.value),
     }, "PATCH");
     fillOrgForm(state.org);
+    revealConsole(state.org.name);
     clearPreviewCache();
     setStatus("Organization brand saved.", "ok");
     refreshTemplatePreview();
@@ -1565,8 +1566,6 @@ async function start() {
       form.hidden = true;
       setSessionUnlocked(true);
       setStatus(""); // session state lives in the header toggle; reserve banners for real feedback
-      const active = $(".tab.active")?.dataset.tab;
-      if (active === "audit") loadAudit();
     } catch (err) {
       setToken("");
       setSessionUnlocked(false);
