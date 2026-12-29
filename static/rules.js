@@ -986,7 +986,7 @@ function openRuleDialog(mode, opts, opener) {
 }
 
 const previewCache = new Map();
-async function fillPreview(card, tid) {
+export async function fillPreview(card, tid) {
   card.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
     let html = previewCache.get(tid);

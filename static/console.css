@@ -76,3 +76,34 @@ dialog.palette {
   .metrics > div:nth-child(3) { padding-left: 0; border-left: 0; }
   #coverageMeta { display: none; }
 }
+
+/* Guided setup */
+.head-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); max-width: 760px; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-5); }
+.choice h2 { margin: 0; }
+.choice p { margin: 0 0 var(--space-3); flex: 1; }
+.guide { display: grid; grid-template-columns: 240px minmax(0, 600px); gap: 64px; align-items: start; }
+.guide-side { position: sticky; top: calc(var(--top-h) + 32px); font-size: var(--text-sm); }
+.guide-side > .link { margin: var(--space-4) 10px 0; }
+.rail { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rail-step { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.rail-step:hover { background: var(--hover); }
+.rail-step[aria-current] { color: var(--ink); font-weight: 600; background: var(--surface); box-shadow: var(--elev-1); }
+.rail-step .badge { margin-left: auto; }
+.rail-num { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: var(--text-xs); }
+.rail-step[aria-current] .rail-num { background: var(--ink); color: #FFFFFF; box-shadow: none; }
+.rail-num.is-done { background: var(--accent); color: #FFFFFF; box-shadow: none; }
+.guide-body > .meta:first-child { margin: 0 0 6px; }
+.guide-body h1:focus { outline: none; }
+.guide-content { display: grid; gap: 20px; }
+.guide-content > * { margin: 0; }
+.guide-content .preview-card iframe { height: 280px; }
+.guide-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.guide-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); }
+.guide-actions { display: flex; gap: var(--space-2); }
+.guide-reason { margin: var(--space-3) 0 0; text-align: right; }
+@media (max-width: 860px) {
+  .choices, .guide { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  .guide-side { position: static; }
+}
