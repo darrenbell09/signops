@@ -93,6 +93,18 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
   --role="roles/cloudsql.client" \
   --condition=None >/dev/null
 
+# New projects may use a default build account that cannot build functions.
+BUILD_SA="signops-build@${PROJECT}.iam.gserviceaccount.com"
+if ! gcloud iam service-accounts describe "$BUILD_SA" --project "$PROJECT" >/dev/null 2>&1; then
+  gcloud iam service-accounts create signops-build --display-name "SignOps function build" --project "$PROJECT"
+fi
+for role in roles/logging.logWriter roles/artifactregistry.writer roles/storage.objectViewer; do
+  gcloud projects add-iam-policy-binding "$PROJECT" \
+    --member="serviceAccount:${BUILD_SA}" \
+    --role="$role" \
+    --condition=None >/dev/null
+done
+
 INSTANCE="signops-sql"
 DB_NAME="signops"
 DB_USER="signops"
@@ -164,7 +176,7 @@ gcloud run deploy signops \
   --cpu="$RUN_CPU" \
   --memory="$RUN_MEMORY" \
   --port=8742 \
-  --allow-unauthenticated \
+  --no-invoker-iam-check \
   --add-cloudsql-instances="$CONN" \
   --network=default \
   --subnet=default \
@@ -175,6 +187,8 @@ gcloud run deploy signops \
 
 URL="$(gcloud run services describe signops --region="$REGION" --format='value(status.url)' --project "$PROJECT")"
 gcloud run services update signops --region="$REGION" --update-env-vars="PUBLIC_BASE_URL=${URL}" --project "$PROJECT" >/dev/null
+echo "HTTPS address: ${URL}"
+echo "Setup code: ${SETUP_TOKEN}"
 
 BACKUP_SA="signops-backup@${PROJECT}.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$BACKUP_SA" --project "$PROJECT" >/dev/null 2>&1; then
@@ -199,6 +213,7 @@ gcloud functions deploy signops-filestore-backup \
   --trigger-http \
   --no-allow-unauthenticated \
   --service-account="$BACKUP_SA" \
+  --build-service-account="projects/${PROJECT}/serviceAccounts/${BUILD_SA}" \
   --set-env-vars="PROJECT_ID=${PROJECT},BACKUP_REGION=${REGION},INSTANCE_LOCATION=${REGION}-a,INSTANCE_NAME=${FILESTORE},SHARE_NAME=signops" \
   --project "$PROJECT"
 

@@ -65,6 +65,13 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "signops-runtime" in text
     assert "--edition=enterprise" in text
     assert "roles/cloudsql.client" in text
+    assert "--no-invoker-iam-check" in text
+    assert "\n  --allow-unauthenticated\n" not in text
+    assert "--no-allow-unauthenticated" in text
+    assert "--build-service-account=" in text
+    assert "roles/logging.logWriter" in text
+    assert "roles/artifactregistry.writer" in text
+    assert "roles/storage.objectViewer" in text
     assert "chown 10001:10001" in (ROOT / "deploy" / "gcp" / "prepare-share.sh").read_text(encoding="utf-8")
     assert "--performance=max-iops=2000" in text
     assert "prepare-share.sh" in text
