@@ -322,6 +322,53 @@ def test_local_login_groups_ipv6_clients_by_64(client, monkeypatch):
     assert other.status_code == 401
 
 
+def test_parallel_local_login_cannot_pass_the_attempt_limit(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    from concurrent.futures import ThreadPoolExecutor
+
+    def attempt(_index):
+        return client.post(
+            "/api/local-login",
+            json={"email": "it@example.org", "password": "wrong-password"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        codes = list(pool.map(attempt, range(40)))
+    assert codes.count(401) == 10
+    assert codes.count(429) == 30
+
+
+def test_local_login_limits_an_ipv6_56(client, monkeypatch):
+    _enable(monkeypatch)
+    assert _finish_easy(client).status_code == 200
+    monkeypatch.setenv("SIGNOPS_TRUSTED_PROXIES", "testclient")
+    from app.config import get_settings
+    from app.setup_wizard import reset_runtime_state
+
+    get_settings.cache_clear()
+    reset_runtime_state()
+    for index in range(20):
+        assert client.post(
+            "/api/local-login",
+            json={"email": "it@example.org", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"2001:db8:1:{index:x}::1"},
+        ).status_code == 401
+    assert client.post(
+        "/api/local-login",
+        json={"email": "it@example.org", "password": "wrong-password"},
+        headers={"X-Forwarded-For": "2001:db8:1:ff::1"},
+    ).status_code == 429
+
+
+def test_export_env_line_counts_as_an_explicit_setting(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("export ALLOWED_HOSTS=signatures.example.org\n", encoding="utf-8")
+    from app.setup_wizard import _setting_explicit
+
+    assert _setting_explicit("ALLOWED_HOSTS") is True
+
+
 def test_non_ascii_local_login_email_is_rejected(client, monkeypatch):
     _enable(monkeypatch)
     assert _finish_easy(client).status_code == 200

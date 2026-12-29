@@ -17,6 +17,7 @@ import os
 import secrets
 import stat
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -55,6 +56,7 @@ STATUS_COMPLETE = "complete"
 router = APIRouter()
 _failures: dict[str, list[float]] = {}
 _setup_sessions: dict[str, float] = {}
+_rate_lock = threading.Lock()
 
 
 class UnlockBody(BaseModel):
@@ -223,6 +225,8 @@ def _setting_explicit(name: str) -> bool:
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key = stripped.split("=", 1)[0].strip()
+        if key.lower().startswith("export "):
+            key = key[7:].strip()
         if key.upper() == upper:
             return True
     return False
@@ -283,15 +287,52 @@ def _rate_bucket(ip: str) -> str:
     return str(addr)
 
 
-def _rate_limited(key: str) -> bool:
+def _rate_limited(key: str, limit: int = RATE_LIMIT) -> bool:
     now = time.time()
     stamps = [t for t in _failures.get(key, []) if now - t < RATE_WINDOW_SECONDS]
     _failures[key] = stamps
-    return len(stamps) >= RATE_LIMIT
+    return len(stamps) >= limit
 
 
 def _record_failure(key: str) -> None:
     _failures.setdefault(key, []).append(time.time())
+
+
+def _login_buckets(ip: str) -> list[tuple[str, int]]:
+    """Local sign-in counts the /64, and for IPv6 also the enclosing /56 and /48."""
+    buckets = [(f"login:{ip}", RATE_LIMIT)]
+    try:
+        net = ipaddress.ip_network(ip, strict=False)
+    except ValueError:
+        return buckets
+    if net.version == 6 and net.prefixlen == 64:
+        buckets.append((f"login:{net.supernet(new_prefix=56)}", RATE_LIMIT * 2))
+        buckets.append((f"login:{net.supernet(new_prefix=48)}", RATE_LIMIT * 8))
+    return buckets
+
+
+def _reserve_attempts(buckets: list[tuple[str, int]]) -> bool:
+    """Count the attempt before the slow password check, so parallel tries cannot pass the limit."""
+    reserved: list[str] = []
+    with _rate_lock:
+        for key, limit in buckets:
+            if _rate_limited(key, limit):
+                for done in reserved:
+                    stamps = _failures.get(done) or []
+                    if stamps:
+                        stamps.pop()
+                return False
+            _record_failure(key)
+            reserved.append(key)
+    return True
+
+
+def _release_attempts(buckets: list[tuple[str, int]]) -> None:
+    with _rate_lock:
+        for key, _limit in buckets:
+            stamps = _failures.get(key) or []
+            if stamps:
+                stamps.pop()
 
 
 def _tokens_match(presented: str, expected: str) -> bool:
@@ -475,11 +516,11 @@ def unlock(body: UnlockBody, request: Request):
         if setup_token_present_but_short() or not configured_setup_token():
             raise _plain("setup_unavailable", "Setup is not available on this install.", 503)
         ip = _rate_bucket(_client_ip(request))
-        if _rate_limited(ip):
+        if not _reserve_attempts([(ip, RATE_LIMIT)]):
             raise _plain("rate_limited", "Too many setup attempts. Wait a few minutes and try again.", 429)
         if not _tokens_match(body.token.strip(), configured_setup_token()):
-            _record_failure(ip)
             raise _plain("bad_token", "That setup code is not valid. Copy it from the deploy output for your host (Azure Outputs, CloudFormation Outputs, Cloud Shell, or the VM installer).", 401)
+        _release_attempts([(ip, RATE_LIMIT)])
         _set_meta(db, META_STATUS, STATUS_UNLOCKED)
         if not _meta(db, META_MODE):
             _set_meta(db, META_MODE, "easy")
@@ -654,19 +695,19 @@ def local_login(body: LocalLoginBody, request: Request):
     if sso.sso_enabled() and not sso.token_accepted():
         raise HTTPException(401, {"code": "signin_required", "message": "Sign in with your IT account."})
     ip = _rate_bucket(_client_ip(request))
-    login_key = f"login:{ip}"
-    if _rate_limited(login_key):
+    buckets = _login_buckets(ip)
+    if not _reserve_attempts(buckets):
         raise _plain("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429)
     db = dbmod.SessionLocal()
     try:
         if setup_status(db) != STATUS_COMPLETE:
+            _release_attempts(buckets)
             raise HTTPException(404, "Not Found")
         email = body.email.strip().lower()
         stored_email = _meta(db, META_ADMIN_EMAIL)
         stored_hash = _meta(db, META_ADMIN_HASH)
         email_ok = email.isascii() and stored_email.isascii() and hmac.compare_digest(email, stored_email)
         if not stored_email or not email_ok or not verify_password(body.password, stored_hash):
-            _record_failure(login_key)
             raise _plain("bad_login", "That email or password is not valid.", 401)
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
@@ -688,6 +729,7 @@ def local_login(body: LocalLoginBody, request: Request):
         db.commit()
     finally:
         db.close()
+    _release_attempts(buckets)
     response = JSONResponse({"ok": True, "prompt_sso": True, "csrf_token": csrf})
     response.set_cookie(
         "signops_local",
