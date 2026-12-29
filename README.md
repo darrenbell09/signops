@@ -43,6 +43,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
 - Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.
 - Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and `/directory` shares the console sidebar.
+- The current designer is restyled, has a layout gallery with a blank template, and shows social icons in its preview.
 <!-- end console -->
 
 ## Screenshots

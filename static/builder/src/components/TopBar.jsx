@@ -12,6 +12,7 @@ export function TopBar({
   onNameChange,
   onModeClick,
   onTemplates,
+  onLayouts,
   onSave,
   saving,
 }) {
@@ -41,9 +42,14 @@ export function TopBar({
         ))}
       </div>
       <div className="sob-top-actions">
-        <button type="button" className="sob-btn ghost" onClick={onTemplates}>
-          Templates
+        <button type="button" className="sob-btn ghost" onClick={onLayouts}>
+          Layouts
         </button>
+        {onTemplates ? (
+          <button type="button" className="sob-btn ghost" onClick={onTemplates}>
+            Close
+          </button>
+        ) : null}
         <button type="button" className="sob-btn primary" onClick={onSave} disabled={saving}>
           {saving ? "Saving…" : "Save"}
         </button>

@@ -123,4 +123,6 @@ export const STARTER_LAYOUTS = [
   },
 ];
 
-export const BLANK_RAW = { id: "blank", name: "Start Blank → Raw HTML", thumb: "blank" };
+export function blankDocument() {
+  return { version: 1, root: [], blocks: {} };
+}

@@ -63,3 +63,9 @@ export const SAMPLE_EMPLOYEE = {
   x_url: "",
   missing_fields: [],
 };
+
+export const SOCIAL_PLATFORMS = { linkedin: "LinkedIn", x: "X", website: "Website" };
+
+export function blockLabel(type) {
+  return PALETTE.find((item) => item.type === type)?.label || type;
+}
