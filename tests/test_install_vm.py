@@ -34,6 +34,17 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert mode & stat.S_IXUSR
 
 
+def test_installer_reexecs_under_bash_when_started_with_sh():
+    res = subprocess.run(
+        ["sh", str(SCRIPT), "--dry-run", "--release", "v0.5.0"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    assert "ghcr.io/darrenbell09/signops:0.5.0" in res.stdout
+
+
 def test_dry_run_keeps_backups_on_and_pins_release():
     ok = run_installer("--dry-run", "--release", "v0.5.0")
     assert ok.returncode == 0

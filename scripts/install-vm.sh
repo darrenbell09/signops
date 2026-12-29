@@ -3,6 +3,14 @@
 # Generates secrets on the server, keeps data on local disk, turns backups on,
 # and prefers HTTPS. The admin never edits a .env file.
 
+# Lightsail and other launch scripts may start this file with /bin/sh.
+if [ -z "${BASH_VERSION:-}" ]; then
+  case "$0" in
+    install-vm.sh|*/install-vm.sh) exec bash "$0" "$@" ;;
+    *) echo "Run this installer with bash." >&2; exit 1 ;;
+  esac
+fi
+
 set -euo pipefail
 
 RELEASE="v0.5.0"
