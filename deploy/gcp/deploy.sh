@@ -261,6 +261,11 @@ gcloud projects remove-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:${BACKUP_SA}" \
   --role="roles/file.editor" \
   --condition=None >/dev/null 2>&1 || true
+remaining_editor="$(gcloud projects get-iam-policy "$PROJECT" \
+  --flatten="bindings[].members" \
+  --filter="bindings.role=roles/file.editor AND bindings.members=serviceAccount:${BACKUP_SA}" \
+  --format="value(bindings.role)")"
+[[ -z "$remaining_editor" ]] || die "The backup account still has roles/file.editor. Remove that role and run this script again."
 gcloud projects add-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:${BACKUP_SA}" \
   --role="projects/${PROJECT}/roles/${BACKUP_ROLE}" \

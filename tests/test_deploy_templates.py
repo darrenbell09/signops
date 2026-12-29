@@ -95,6 +95,8 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" in text
     assert "roles/file.editor" in text
     assert "signopsFilestoreBackup" in text
+    assert "still has roles/file.editor" in text
+    assert "get-iam-policy" in text
     assert "file.backups.create" in text
     assert "file.instances.delete" not in text
     assert "--max-instances=1" in text
