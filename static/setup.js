@@ -84,7 +84,7 @@ document.getElementById("m365PrepareBtn").addEventListener("click", async () => 
 
 document.getElementById("m365RotateBtn").addEventListener("click", async () => {
   showError("");
-  if (!window.confirm("Replace the Microsoft 365 private key? The current key stops working after you upload the new certificate.")) return;
+  if (!window.confirm("Replace the Microsoft 365 private key now? The current key stops working immediately. Upload the new certificate before directory sync can run again.")) return;
   try {
     showM365Script(await post("/api/connect/m365/rotate", { confirm: true }));
   } catch (err) {

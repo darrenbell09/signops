@@ -80,8 +80,30 @@ def cert_paths() -> tuple[Path, Path]:
 
 
 def certificate_exists() -> bool:
+    pem_path, _cer_path = cert_paths()
+    return pem_path.is_file()
+
+
+def _public_certificate_pem_from_private(pem_bytes: bytes) -> bytes:
+    text = pem_bytes.decode("utf-8")
+    start = text.find("-----BEGIN CERTIFICATE-----")
+    end = text.find("-----END CERTIFICATE-----")
+    if start < 0 or end < 0:
+        raise ValueError("The saved Microsoft 365 certificate is incomplete.")
+    block = text[start : end + len("-----END CERTIFICATE-----")] + "\n"
+    cert = x509.load_pem_x509_certificate(block.encode("utf-8"))
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def ensure_m365_certificate() -> None:
+    """Keep the existing private key. Rebuild only the public certificate file if it is missing."""
     pem_path, cer_path = cert_paths()
-    return pem_path.is_file() and cer_path.is_file()
+    if pem_path.is_file():
+        if not cer_path.is_file():
+            cer_path.write_bytes(_public_certificate_pem_from_private(pem_path.read_bytes()))
+            os.chmod(cer_path, stat.S_IRUSR | stat.S_IWUSR)
+        return
+    generate_m365_certificate()
 
 
 def generate_m365_certificate() -> Path:
@@ -129,16 +151,30 @@ $ErrorActionPreference = 'Stop'
 if ($env:ACC_CLOUD -or $env:CLOUD_SHELL -or ($env:AZUREPS_HOST_ENVIRONMENT -match 'cloud-shell')) {{
   throw 'Run this script on your own computer with a browser. Azure Cloud Shell cannot open that sign-in and would fall back to a device code.'
 }}
+if ($env:WSL_DISTRO_NAME -or $env:WSL_INTEROP) {{
+  throw 'Run this script in Windows PowerShell on your own computer. This environment cannot open the browser sign-in, and Microsoft Graph would fall back to a device code.'
+}}
 if (-not [Environment]::UserInteractive) {{
   throw 'Run this script in an interactive PowerShell window on your own computer so the browser sign-in can open.'
+}}
+$onWindows = $env:OS -eq 'Windows_NT'
+$isMac = $false
+try {{
+  $isMac = [bool]([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX))
+}} catch {{
+  $isMac = $false
+}}
+if (-not $onWindows -and -not $isMac) {{
+  throw 'Run this script on Windows or macOS with a browser. Linux cannot be used, because Microsoft Graph would fall back to a device code.'
 }}
 if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {{
   throw 'Install the Microsoft Graph module first: Install-Module Microsoft.Graph -Scope CurrentUser'
 }}
-Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All' -NoWelcome
+Connect-MgGraph -Scopes 'Application.ReadWrite.All','AppRoleAssignment.ReadWrite.All' -NoWelcome -ContextScope Process
 $context = Get-MgContext
-if (-not $context -or $context.AuthType -ne 'Delegated') {{
-  throw 'Microsoft sign-in did not finish with a browser sign-in. Run the script again on your own computer.'
+if (-not $context -or -not $context.TokenCredentialType -or ([string]$context.TokenCredentialType -ne 'InteractiveBrowser')) {{
+  if ($context) {{ Disconnect-MgGraph | Out-Null }}
+  throw 'Microsoft sign-in did not use a browser. Device code sign-in is not allowed. Run the script again on your own computer with a browser.'
 }}
 $certPem = @"
 {pem}
@@ -158,6 +194,7 @@ foreach ($name in @('User.Read.All','GroupMember.Read.All')) {{
 Write-Host "Tenant ID: $((Get-MgContext).TenantId)"
 Write-Host "Client ID: $($app.AppId)"
 Write-Host "A Global Administrator or Privileged Role Administrator must grant admin consent."
+Disconnect-MgGraph | Out-Null
 """
 
 
@@ -251,6 +288,12 @@ def _assert_safe_script(script: str) -> None:
         raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
     if "connect-mggraph" in lowered and "azure cloud shell" not in lowered:
         raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
+    if "connect-mggraph" in lowered and (
+        "tokencredentialtype" not in lowered
+        or "interactivebrowser" not in lowered
+        or "linux cannot be used" not in lowered
+    ):
+        raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
     if "PRIVATE KEY" in script:
         raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
     for banned in ("Mail.", "Directory.ReadWrite", "User.ReadWrite"):
@@ -265,8 +308,7 @@ def _assert_safe_script(script: str) -> None:
 @router.post("/api/connect/m365/prepare")
 def prepare_m365(request: Request):
     _require_admin_or_setup(request)
-    if not certificate_exists():
-        generate_m365_certificate()
+    ensure_m365_certificate()
     public_pem = public_certificate_pem()
     script = m365_script(public_pem)
     _assert_safe_script(script)

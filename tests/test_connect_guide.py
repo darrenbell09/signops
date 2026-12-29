@@ -39,6 +39,10 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
     assert "Install-Module Microsoft.Graph -Scope CurrentUser" in script
     assert "Azure Cloud Shell" in script
     assert "ACC_CLOUD" in script
+    assert "TokenCredentialType" in script
+    assert "InteractiveBrowser" in script
+    assert "Linux cannot be used" in script
+    assert "WSL_DISTRO_NAME" in script
     assert "-KeyCredentials @(@{" in script
     assert "-KeyCredentials @({" not in script
     assert "Mail." not in script
@@ -62,6 +66,20 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
     rotated = client.post("/api/connect/m365/rotate", headers=AUTH, json={"confirm": True})
     assert rotated.status_code == 200
     assert rotated.json()["certificate_public_pem"] != body["certificate_public_pem"]
+
+
+def test_prepare_rebuilds_missing_public_cert_without_replacing_the_key(client, monkeypatch):
+    _token(monkeypatch)
+    first = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert first.status_code == 200
+    pem, cer = cert_paths()
+    private_before = pem.read_bytes()
+    cer.unlink()
+    again = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert again.status_code == 200
+    assert pem.read_bytes() == private_before
+    assert cer.is_file()
+    assert again.json()["certificate_public_pem"] == first.json()["certificate_public_pem"]
 
 
 def test_m365_validate_fails_closed_without_consent(client, monkeypatch):
