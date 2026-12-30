@@ -28,7 +28,7 @@ export function mergeContext(employee, brandKitSummary, templateExtras = {}) {
     accent_color: brand.accent_color || "#115E59",
     font_stack: brand.font_stack || "Arial, Helvetica, sans-serif",
     website_url: brand.website_url || "https://example.com",
-    logo_url: brand.logo_url || "/static/mark.svg",
+    logo_url: brand.logo_url || "/static/logo.svg",
     cta_label: templateExtras.cta_label || "Book a demo",
     cta_url: templateExtras.cta_url || "https://example.com/demo",
   };
@@ -45,6 +45,7 @@ export function employeeMissingFields(employee, fields = ["email", "display_name
   if (!employee) return [];
   const miss = [];
   for (const f of fields) {
+    if (f === "display_name" && (employee.first_name || employee.last_name)) continue;
     if (!employee[f]) miss.push(f);
   }
   return miss;

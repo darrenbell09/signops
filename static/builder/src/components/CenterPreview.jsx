@@ -73,9 +73,13 @@ export function CenterPreview({
       ) : null}
       <div className={`sob-email-frame${narrow ? " is-narrow" : ""}`}>
         <div className="sob-email-chrome">
-          <span className="sob-meta">Mock message</span>
+          <span className="sob-meta">Message</span>
         </div>
+        {editorMode === "visual" && !doc.root.length ? (
+          <p className="sob-empty">Blank template. Add a block from the left to begin.</p>
+        ) : null}
         <iframe
+          hidden={editorMode === "visual" && !doc.root.length}
           ref={iframeRef}
           className="sob-preview-iframe"
           title="Signature preview"
@@ -112,7 +116,7 @@ function PreviewContextBar({
           <option value="">Sample Employee</option>
           {(employees || []).map((emp) => (
             <option key={emp.id} value={emp.id}>
-              {emp.display_name || emp.email}
+              {emp.display_name || [emp.first_name, emp.last_name].filter(Boolean).join(" ") || emp.email}
             </option>
           ))}
         </select>

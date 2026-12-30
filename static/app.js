@@ -120,7 +120,7 @@ initSignatures({
     $("#templatePicker").value = "";
     fillTemplateForm(null);
     activateTab("template");
-    openVisualDesigner(blank ? { visual_json: blankDocument() } : {});
+    openVisualDesigner(blank ? { visual_json: blankDocument() } : { startWithGallery: true });
   },
   users: (id) => filterPeople("template", id),
   duplicate: async (body) => {
@@ -703,7 +703,7 @@ async function ensureBuilderModule() {
   return window.SignOpsBuilder;
 }
 
-async function openVisualDesigner(draft = {}) {
+async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
   const root = $("#builderRoot");
   const classic = $("#classicTemplateLayout");
   const form = $("#templateForm");
@@ -717,7 +717,8 @@ async function openVisualDesigner(draft = {}) {
     ...draft,
   };
   const kits = state.brandKits || [];
-  const kit = kits.find((k) => k.id === tpl.brand_kit_id) || kits[0] || state.org;
+  const kit = kits.find((k) => k.id === tpl.brand_kit_id) || state.org;
+  const logo = state.assets.find((a) => a.id === (kit?.logo_asset_id || state.org?.logo_asset_id));
   try {
     const SignOpsBuilder = await ensureBuilderModule();
     classic.hidden = true;
@@ -727,8 +728,11 @@ async function openVisualDesigner(draft = {}) {
     SignOpsBuilder.unmount?.();
     SignOpsBuilder.mount(root, {
       template: tpl,
+      startWithGallery,
       brandKitSummary: {
-        name: kit?.name || kit?.brand_name || state.org?.name || "",
+        name: kit?.brand_name || kit?.name || state.org?.name || "",
+        logo_url: logo?.public_url || "",
+        website_url: kit?.website_url || state.org?.website_url || "",
         primary_color: kit?.primary_color || state.org?.primary_color,
         accent_color: kit?.accent_color || state.org?.accent_color,
       },
@@ -751,6 +755,7 @@ async function openVisualDesigner(draft = {}) {
         closeVisualDesigner();
         activateTab("signatures");
       },
+      onOpenClassic: () => closeVisualDesigner(),
       onModeChange: () => {},
     });
   } catch (err) {

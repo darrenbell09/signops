@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { MERGE_BRAND, MERGE_EMPLOYEE } from "../model/constants.js";
+import { MERGE_BRAND, MERGE_EMPLOYEE, SOCIAL_PLATFORMS, blockLabel } from "../model/constants.js";
 
 export function RightInspector({ block, blockId, onChange, onDelete, onInsertMerge }) {
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -13,7 +13,7 @@ export function RightInspector({ block, blockId, onChange, onDelete, onInsertMer
 
   return (
     <aside className="sob-right" aria-label="Block inspector">
-      <h2 className="sob-rail-title">{block.type}</h2>
+      <h2 className="sob-rail-title">{blockLabel(block.type)}</h2>
       <label className="sob-check">
         <input
           type="checkbox"
@@ -25,7 +25,7 @@ export function RightInspector({ block, blockId, onChange, onDelete, onInsertMer
       {renderProps(block, blockId, onChange)}
       <div className="sob-merge-row">
         <button type="button" className="sob-btn ghost" onClick={() => setMergeOpen((v) => !v)}>
-          {"{+ Insert field}"}
+          Insert field
         </button>
         {mergeOpen ? (
           <MergeMenu
@@ -63,7 +63,8 @@ function renderProps(block, blockId, onChange) {
                   onChange(blockId, { props: { ...p, fields: [...set] } });
                 }}
               />
-              {f}
+              <img className="sob-social-icon" src={`/static/builder/social/${f}.png`} width="18" height="18" alt="" />
+              {label}
             </label>
           ))}
         </fieldset>
@@ -72,7 +73,7 @@ function renderProps(block, blockId, onChange) {
       return (
         <fieldset className="sob-fieldset">
           <legend>Social icons</legend>
-          {["linkedin", "x", "website"].map((f) => (
+          {Object.entries(SOCIAL_PLATFORMS).map(([f, label]) => (
             <label key={f} className="sob-check">
               <input
                 type="checkbox"

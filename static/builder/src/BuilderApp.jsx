@@ -4,7 +4,8 @@ import { LeftRail } from "./components/LeftRail.jsx";
 import { CenterPreview } from "./components/CenterPreview.jsx";
 import { RightInspector } from "./components/RightInspector.jsx";
 import { RawHtmlPane } from "./components/RawHtmlPane.jsx";
-import { RawToVisualModal, TemplateGalleryModal, VisualToRawModal } from "./components/Modals.jsx";
+import { RawToVisualModal, VisualToRawModal } from "./components/Modals.jsx";
+import { TemplateGalleryModal } from "./components/Gallery.jsx";
 import { compileVisualHtmlBody } from "./compile/html.js";
 import { addBlock, cloneDoc, defaultDocument, deleteBlock, updateBlock } from "./model/document.js";
 import { STARTER_LAYOUTS } from "./model/starters.js";
@@ -23,7 +24,9 @@ export function BuilderApp({ opts }) {
   const [narrow, setNarrow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modal, setModal] = useState(null);
-  const [showGallery, setShowGallery] = useState(false);
+  const [showGallery, setShowGallery] = useState(Boolean(opts.startWithGallery));
+  const [edited, setEdited] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [deliverabilityWarnings, setDeliverabilityWarnings] = useState([]);
   // Set when the Visual → Raw HTML confirm modal succeeds; required by the API.
   const [confirmDetach, setConfirmDetach] = useState(false);
@@ -46,7 +49,7 @@ export function BuilderApp({ opts }) {
           name,
           editor_mode: ctx.editorMode,
           visual_json: ctx.editorMode === "visual" ? JSON.stringify(ctx.doc) : null,
-          html_body: ctx.editorMode === "raw_html" ? ctx.rawHtml : compiledHtml,
+          html_body: ctx.editorMode === "raw_html" ? ctx.rawHtml : null,
           employee_id: ctx.employeeId ? Number(ctx.employeeId) : null,
           audience: ctx.audience,
           compose: ctx.messageKind === "reply" ? "reply" : "new",
@@ -84,10 +87,11 @@ export function BuilderApp({ opts }) {
   };
 
   const handleSave = async () => {
+    setSaveError("");
     if (editorMode === "visual") {
       const v = validateVisualJson(doc);
       if (!v.ok) {
-        window.alert(`Template JSON invalid: ${v.error}`);
+        setSaveError(`Template JSON invalid: ${v.error}`);
         return;
       }
     }
@@ -97,13 +101,16 @@ export function BuilderApp({ opts }) {
         name,
         editor_mode: editorMode,
         visual_json: editorMode === "visual" ? JSON.stringify(doc) : tpl.visual_json,
-        html_body: editorMode === "raw_html" ? rawHtml : compiledHtml,
+        // The server compiles visual documents itself.
+        html_body: editorMode === "raw_html" ? rawHtml : null,
         compact_html: tpl.compact_html ?? null,
         confirm_detach:
           confirmDetach ||
           (editorMode === "raw_html" && (tpl.editor_mode || "classic") === "visual"),
       };
       await opts.onSave?.(payload);
+    } catch (err) {
+      setSaveError(err.message || "Couldn't save this template.");
     } finally {
       setSaving(false);
     }
@@ -127,13 +134,26 @@ export function BuilderApp({ opts }) {
         editorMode={editorMode}
         onNameChange={setName}
         onModeClick={handleModeClick}
-        onTemplates={() => (opts.onNavigateTemplates ? opts.onNavigateTemplates() : setShowGallery(true))}
+        onTemplates={opts.onNavigateTemplates}
+        onLayouts={() => setShowGallery(true)}
         onSave={handleSave}
         saving={saving}
       />
+      {saveError ? <p className="sob-error" role="alert">{saveError}</p> : null}
       {editorMode === "classic" ? (
         <div className="sob-classic-placeholder">
-          <p>Classic template controls stay in the main SignOps form. Switch to Visual for the block designer.</p>
+          <h2>This signature uses the Classic layout</h2>
+          <p className="sob-meta">Choose a layout to design it with blocks. Nothing changes until you save.</p>
+          <div className="sob-modal-actions">
+            {opts.onOpenClassic ? (
+              <button type="button" className="sob-btn ghost" onClick={opts.onOpenClassic}>
+                Open Classic settings
+              </button>
+            ) : null}
+            <button type="button" className="sob-btn primary" onClick={() => setShowGallery(true)}>
+              Choose a layout
+            </button>
+          </div>
         </div>
       ) : null}
       {editorMode === "visual" ? (
@@ -141,7 +161,7 @@ export function BuilderApp({ opts }) {
           <LeftRail
             brandKitSummary={opts.brandKitSummary}
             selectedBlockId={selectedBlockId}
-            onAddBlock={(type) => setDoc(addBlock(doc, type))}
+            onAddBlock={(type) => { setEdited(true); setDoc(addBlock(doc, type)); }}
             onSelectBlock={setSelectedBlockId}
             rootIds={doc.root}
             blocks={doc.blocks}
@@ -166,7 +186,7 @@ export function BuilderApp({ opts }) {
           <RightInspector
             block={selectedBlock}
             blockId={selectedBlockId}
-            onChange={(id, patch) => setDoc(updateBlock(doc, id, patch))}
+            onChange={(id, patch) => { setEdited(true); setDoc(updateBlock(doc, id, patch)); }}
             onDelete={(id) => {
               setDoc(deleteBlock(doc, id));
               if (selectedBlockId === id) setSelectedBlockId(null);
@@ -227,16 +247,15 @@ export function BuilderApp({ opts }) {
       {showGallery ? (
         <TemplateGalleryModal
           layouts={STARTER_LAYOUTS}
+          brandKitSummary={opts.brandKitSummary}
+          replaces={editorMode === "visual" && doc.root.length > 0 && (!opts.startWithGallery || edited)}
           onClose={() => setShowGallery(false)}
           onPick={(layout) => {
             setDoc(cloneDoc(layout.doc));
+            setSelectedBlockId(null);
+            setEdited(true);
             setShowGallery(false);
             applyMode("visual");
-          }}
-          onBlank={() => {
-            setShowGallery(false);
-            setRawHtml("");
-            applyMode("raw_html");
           }}
         />
       ) : null}
