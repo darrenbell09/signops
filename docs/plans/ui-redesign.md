@@ -210,7 +210,7 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | R0 Plan and pre-build review | In review |
 | R1 Tokens and shell | In review |
 | R2 Command palette and feedback | In review |
-| R3 Dashboard | Planned |
+| R3 Dashboard | In review |
 | R4 Guided setup | Planned |
 | R5 Signatures list | Planned |
 | R6 Settings | Planned |
@@ -224,3 +224,4 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 
 - **R1:** `static/shell.js` owns navigation. Tokens are in `static/styles.css` and `static/tokens.json`. The audit panel now also loads when it is the first screen after sign-in.
 - **R2:** `static/palette.js` (navigation only, empty while locked), `static/confirm.js`, toast behaviour in `setStatus`, and `static/console.css` for new components.
+- **R3:** `static/dashboard.js` renders from state already loaded plus `/api/audit`. Checklist items in `static/overview.js` are derived from live data. Hiding a finished checklist lasts for the page session.

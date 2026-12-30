@@ -21,6 +21,7 @@
       </div>
       <div class="top-actions">
         <button type="button" class="palette-launch" id="paletteLaunch" aria-keyshortcuts="Meta+K Control+K" hidden>Jump to <kbd>⌘K</kbd></button>
+        <span class="meta" id="coverageMeta" hidden></span>
         <div class="top-meta" id="sessionMeta">
           <button type="button" class="session-toggle is-locked" id="sessionToggle" hidden aria-pressed="false">
             <span class="session-toggle-track" aria-hidden="true"><span class="session-toggle-thumb"></span></span>
@@ -36,8 +37,12 @@
 
     <nav class="sidebar" aria-label="Console" inert>
       <div class="nav-group">
+        <p class="nav-label">Monitor</p>
+        <button type="button" class="tab active" data-tab="dashboard"><span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>Dashboard</button>
+      </div>
+      <div class="nav-group">
         <p class="nav-label">Design &amp; Target</p>
-        <button type="button" class="tab active" data-tab="template"><span class="nav-icon" data-icon="signatures" aria-hidden="true"></span>Signatures</button>
+        <button type="button" class="tab" data-tab="template"><span class="nav-icon" data-icon="signatures" aria-hidden="true"></span>Signatures</button>
         <button type="button" class="tab" data-tab="rules"><span class="nav-icon" data-icon="rules" aria-hidden="true"></span>Assignment rules</button>
         <button type="button" class="tab" data-tab="people"><span class="nav-icon" data-icon="employees" aria-hidden="true"></span>Employees</button>
       </div>
@@ -79,6 +84,8 @@
         <button type="button" class="subtab" data-tab="assets">Assets</button>
         <button type="button" class="subtab" data-tab="legal">Legal notices</button>
       </nav>
+
+      <section class="panel active" id="panel-dashboard"></section>
 
       <section class="panel" id="panel-org">
         <h1>Organization brand kit</h1>
@@ -224,7 +231,7 @@
         <div id="legalHistory" class="card-list"></div>
       </section>
 
-      <section class="panel active" id="panel-template">
+      <section class="panel" id="panel-template">
         <h1>Signature template</h1>
         <p class="lede">IT owns layout, CTA, and which links appear. End users cannot edit this. Use Visual Designer for drag-and-drop layouts, or keep Classic toggles.</p>
         <div class="inline-form template-picker-row" style="margin-bottom:12px;">

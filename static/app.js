@@ -1,10 +1,12 @@
 import {
   $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, plural, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
 } from "./common.js";
-import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesAvailable, showRules } from "./rules.js";
+import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesSnapshot, rulesAvailable, showRules } from "./rules.js";
 import { activeRoute, initShell, revealConsole, routeCommands, showRoute } from "./shell.js";
 import { closePalette, initPalette } from "./palette.js";
 import { confirmAction } from "./confirm.js";
+import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
+import { coverage } from "./overview.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
 const SAMPLE_VALUE = "__sample__";
@@ -34,6 +36,7 @@ let templatePreviewTimer = null;
 function activateTab(name, { load = true } = {}) {
   showRoute(name);
   if (!load || !state.org) return;
+  if (name === "dashboard") showDashboard();
   if (name === "rules") showRules();
   if (name === "audit") {
     if (!auditReady) {
@@ -52,6 +55,19 @@ function activateTab(name, { load = true } = {}) {
 
 initShell((name) => activateTab(name));
 initPalette(paletteCommands);
+
+const CHANNELS = [["rolloutOutlook", "Outlook add-in"], ["rolloutGmail", "Gmail push"],
+  ["rolloutServerRule", "Exchange Online notice"], ["rolloutServerRuleGoogle", "Google Workspace notice"]];
+
+// Reuses the status that renderRolloutConnectors already worked out.
+function overviewData() {
+  const channels = CHANNELS.map(([id, name]) => {
+    const b = document.getElementById(`${id}Status`);
+    return { name, label: b.textContent, kind: ["ok", "err"].find((k) => b.classList.contains(k)) || "" };
+  });
+  return { state, channels, ...rulesSnapshot() };
+}
+initDashboard({ read: overviewData, go: activateTab });
 
 function paletteCommands() {
   if (!state.sessionUnlocked || !state.org) return [];
@@ -137,7 +153,11 @@ onAuthLost(() => {
 function setSessionUnlocked(unlocked) {
   state.sessionUnlocked = !!unlocked;
   $("#paletteLaunch").hidden = !unlocked;
-  if (!unlocked) closePalette();
+  $("#coverageMeta").hidden = !unlocked;
+  if (!unlocked) {
+    closePalette();
+    clearDashboard();
+  } else if (activeRoute() === "dashboard" && state.org) showDashboard();
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   if (!state.adminRequired) {
@@ -795,6 +815,8 @@ function updatePreviewActions() {
 }
 
 function renderEmployees() {
+  const { active, covered } = coverage(state.employees, state.templates);
+  $("#coverageMeta").textContent = `${num(covered)} / ${num(active)} licensed users covered`;
   const tbody = $("#employeeTable tbody");
   const empty = $("#peopleEmpty");
   const emptyPanel = $("#peopleEmptyPanel");
@@ -1202,7 +1224,7 @@ async function loadAll() {
   fillPreviewEmployeeSelect(employees.length ? String(employees[0].id) : SAMPLE_VALUE);
   await refreshPreview();
   refreshTemplatePreview();
-  if (activeRoute() === "audit") activateTab("audit");
+  if (["audit", "dashboard"].includes(activeRoute())) activateTab(activeRoute());
 }
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));
