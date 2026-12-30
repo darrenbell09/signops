@@ -1,8 +1,9 @@
 """Phase 5 Visual Signature Designer: fail-closed visual_json validation, compile, and merge.
 
-Canonical document (editor_mode=visual):
-  {"version": 1, "root": ["id", ...], "blocks": {id: {type, props?, external_only?}}}
+Canonical document (editor_mode=visual) is schema 2:
+  {"schemaVersion": 2, "newMessage": [rows...], "reply": [rows...]}
 
+SignOps v1 ({version, root, blocks}) is accepted on read and migrated to schema 2.
 Allowlisted block types only. block-html / unknown types / unsafe URLs → 422.
 Compiled HTML keeps {{tokens}}; merge escapes every substituted value.
 """
@@ -12,137 +13,83 @@ from __future__ import annotations
 import json
 import re
 from html import escape
-from typing import Any
-from urllib.parse import urlparse
 
+from app.config import get_settings
 from app.links import https_link_or_empty
-from app.render import LOGO_MAX_HEIGHT, LOGO_MAX_WIDTH, hidden_dedup_marker_html
-
-# ---- limits (S2 / size) -------------------------------------------------------
-VISUAL_JSON_MAX_BYTES = 200_000
-VISUAL_MAX_DEPTH = 8
-VISUAL_MAX_BLOCKS = 80
-ALLOWED_BLOCK_TYPES = frozenset({
-    "identity", "columns", "logo", "contact", "social", "cta", "divider_legal",
-})
-FORBIDDEN_BLOCK_TYPES = frozenset({
-    "block-html", "Html", "html", "raw_html", "RawHtml", "style", "css",
-})
-URL_SCHEMES = frozenset({"https", "mailto", "tel"})
-# Exact merge tokens (employee + brand). Unknown {{token}} refused on save / empty at render.
-MERGE_TOKENS = frozenset({
-    "first_name", "last_name", "display_name", "email", "job_title", "department",
-    "phone", "mobile", "linkedin_url", "x_url", "photo_url", "office", "company",
-    "brand_name", "website_url", "primary_color", "accent_color", "font_stack", "logo_url",
-    "cta_label", "cta_url",
-})
-_TOKEN_RE = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
-_CONTACT_FIELDS = ("email", "phone", "mobile", "office", "company", "department", "job_title")
+from app.visual_collapse import collapse_empty
+from app.visual_rules import (  # noqa: F401  (re-exported for callers of app.visual)
+    _TOKEN_RE,
+    ALLOWED_BLOCK_TYPES,
+    FORBIDDEN_BLOCK_TYPES,
+    MERGE_TOKENS,
+    VISUAL_JSON_MAX_BYTES,
+    VISUAL_MAX_BLOCKS,
+    VISUAL_MAX_DEPTH,
+    VisualValidationError,
+    _check_tokens_in_string,
+    _depth,
+    _scheme,
+    validate_visual_url,
+)
+from app.visual_v2_compile import compile_schema2, hosted_image_base
+from app.visual_v2_migrate import migrate_signops_v1
+from app.visual_v2_parse import SCHEMA2_MAX_DEPTH, is_schema2, is_signops_v1, parse_schema2
 
 
-class VisualValidationError(ValueError):
-    """Raised for fail-closed visual_json / HTML field violations (maps to HTTP 422)."""
-
-    def __init__(self, code: str, message: str):
-        self.code = code
-        self.message = message
-        super().__init__(message)
-
-
-def _depth(obj: Any, limit: int = VISUAL_MAX_DEPTH, current: int = 0) -> int:
-    if current > limit:
-        return current
-    if isinstance(obj, dict):
-        return max((_depth(v, limit, current + 1) for v in obj.values()), default=current)
-    if isinstance(obj, list):
-        return max((_depth(v, limit, current + 1) for v in obj), default=current)
-    return current
-
-
-def _scheme(url: str) -> str:
-    compact = re.sub(r"[\x00-\x20]", "", url or "")
-    return urlparse(compact).scheme.lower()
-
-
-def validate_visual_url(value: str, *, allow_empty: bool = True) -> str:
-    """Allow https / mailto / tel only. Pure ``{{token}}`` or scheme-prefixed strings with tokens.
-
-    Rejects ``javascript:{{…}}``, ``data:``, attribute breakouts (``<>\"'`` / whitespace), and
-    any string that merely contains ``{{`` without an allowed scheme prefix.
-    """
-    raw = (value or "").strip()
-    if not raw:
-        if allow_empty:
-            return ""
-        raise VisualValidationError("bad_url", "URL is required")
-
-    # (a) Pure single merge token — e.g. {{website_url}}
-    pure = _TOKEN_RE.fullmatch(raw)
-    if pure:
-        if pure.group(1) not in MERGE_TOKENS:
-            raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{pure.group(1)}}}}}")
-        return raw
-
-    # Embedded tokens (if any) must be allowlisted.
-    for m in _TOKEN_RE.finditer(raw):
-        if m.group(1) not in MERGE_TOKENS:
-            raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{m.group(1)}}}}}")
-
-    # Attribute / tag breakouts never allowed in URL fields.
-    if any(ch in raw for ch in "<>\"'") or any(ch.isspace() for ch in raw):
-        raise VisualValidationError("bad_url", "URL contains forbidden characters")
-    if any(ord(ch) < 32 for ch in raw):
-        raise VisualValidationError("bad_url", "URL contains forbidden characters")
-
-    # (b) Must start with an allowed scheme — never accept javascript:/data:/vbscript: even with tokens.
-    lower = raw.lower()
-    if lower.startswith("https://"):
-        try:
-            return https_link_or_empty(raw)
-        except ValueError as exc:
-            raise VisualValidationError("bad_url", str(exc)) from exc
-    if lower.startswith("mailto:") or lower.startswith("tel:"):
-        if any(ch in raw for ch in "`\\"):
-            raise VisualValidationError("bad_url", "URL contains forbidden characters")
-        return raw
-
-    raise VisualValidationError(
-        "bad_url",
-        "URLs must use https:, mailto:, or tel: (http:, data:, javascript: refused)",
-    )
-
-
-def _check_tokens_in_string(value: str) -> None:
-    for m in _TOKEN_RE.finditer(value or ""):
-        if m.group(1) not in MERGE_TOKENS:
-            raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{m.group(1)}}}}}")
+# Normalized schema 2 spells out every default, so the largest valid v1 design needs more room.
+_STORED_MAX_BYTES = VISUAL_JSON_MAX_BYTES * 2
 
 
 def parse_visual_json(raw: str | dict | None) -> dict:
     """Parse and structurally validate visual_json. Returns normalized document dict."""
     if raw is None or raw == "":
         raise VisualValidationError("visual_json_required", "visual_json is required for visual mode")
-    if isinstance(raw, dict):
-        doc = raw
-        encoded = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
-    elif isinstance(raw, str):
-        if len(raw.encode("utf-8")) > VISUAL_JSON_MAX_BYTES:
+    try:
+        if isinstance(raw, dict):
+            doc = raw
+            encoded = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+        elif isinstance(raw, str):
+            encoded = raw
+            doc = None
+        else:
+            raise VisualValidationError("visual_json_invalid", "visual_json must be a JSON object")
+        size = len(encoded.encode("utf-8"))
+        if size > _STORED_MAX_BYTES:
             raise VisualValidationError("visual_json_too_large", "visual_json exceeds 200 KB")
-        try:
+        if doc is None:
             doc = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise VisualValidationError("visual_json_invalid", "visual_json must be valid JSON") from exc
-        encoded = raw
-    else:
-        raise VisualValidationError("visual_json_invalid", "visual_json must be a JSON object")
+            # Lone surrogates cannot be stored as UTF-8.
+            json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    except VisualValidationError:
+        raise
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise VisualValidationError("visual_json_invalid", "visual_json must be valid JSON") from exc
 
     if not isinstance(doc, dict):
         raise VisualValidationError("visual_json_invalid", "visual_json must be a JSON object")
-    if len(encoded.encode("utf-8")) > VISUAL_JSON_MAX_BYTES:
-        raise VisualValidationError("visual_json_too_large", "visual_json exceeds 200 KB")
-    if _depth(doc) > VISUAL_MAX_DEPTH:
-        raise VisualValidationError("visual_json_too_deep", f"visual_json nesting exceeds {VISUAL_MAX_DEPTH}")
 
+    if size > VISUAL_JSON_MAX_BYTES and not is_schema2(doc):
+        raise VisualValidationError("visual_json_too_large", "visual_json exceeds 200 KB")
+    if is_schema2(doc):
+        if _depth(doc, SCHEMA2_MAX_DEPTH) > SCHEMA2_MAX_DEPTH:
+            raise VisualValidationError(
+                "visual_json_too_deep", f"visual_json nesting exceeds {SCHEMA2_MAX_DEPTH}",
+            )
+        parsed = parse_schema2(doc)
+    else:
+        if _depth(doc) > VISUAL_MAX_DEPTH:
+            raise VisualValidationError("visual_json_too_deep", f"visual_json nesting exceeds {VISUAL_MAX_DEPTH}")
+        if not (is_signops_v1(doc) or (doc.get("version", 1) == 1 and "root" in doc and "blocks" in doc)):
+            raise VisualValidationError("visual_json_invalid", "visual_json must be schema 2 or SignOps v1")
+        parsed = parse_schema2(migrate_signops_v1(_parse_signops_v1(doc)))
+    # The stored form is parsed again on every render, so it has to fit too.
+    if len(dumps_visual_json(parsed).encode("utf-8")) > _STORED_MAX_BYTES:
+        raise VisualValidationError("visual_json_too_large", "visual design is too large")
+    return parsed
+
+
+def _parse_signops_v1(doc: dict) -> dict:
+    """Validate a SignOps v1 visual document. Callers migrate the result to schema 2."""
     version = doc.get("version", 1)
     if version != 1:
         raise VisualValidationError("visual_json_version", "visual_json version must be 1")
@@ -162,6 +109,8 @@ def parse_visual_json(raw: str | dict | None) -> dict:
         if not isinstance(block, dict):
             raise VisualValidationError("visual_json_invalid", f"block {bid!r} must be an object")
         btype = block.get("type")
+        if not isinstance(btype, str):
+            raise VisualValidationError("unknown_block", "block type must be a string")
         if btype in FORBIDDEN_BLOCK_TYPES or btype == "block-html":
             raise VisualValidationError("forbidden_block", "block-html and raw HTML blocks are forbidden")
         if btype not in ALLOWED_BLOCK_TYPES:
@@ -200,12 +149,17 @@ def _validate_block_props(btype: str, props: dict, blocks: dict, *, depth: int) 
                 if not isinstance(cid, str) or cid not in blocks:
                     raise VisualValidationError("bad_columns", f"unknown column child {cid!r}")
                 child = blocks[cid]
+                if not isinstance(child, dict):
+                    raise VisualValidationError("visual_json_invalid", f"block {cid!r} must be an object")
                 ctype = child.get("type")
                 if ctype == "columns":
                     raise VisualValidationError("columns_too_deep", "nested columns are not allowed")
-                if ctype in FORBIDDEN_BLOCK_TYPES or ctype not in ALLOWED_BLOCK_TYPES:
+                if not isinstance(ctype, str) or ctype in FORBIDDEN_BLOCK_TYPES or ctype not in ALLOWED_BLOCK_TYPES:
                     raise VisualValidationError("unknown_block", f"Unknown block type {ctype!r}")
-                _validate_block_props(ctype, child.get("props") or {}, blocks, depth=depth + 1)
+                child_props = child.get("props") or {}
+                if not isinstance(child_props, dict):
+                    raise VisualValidationError("visual_json_invalid", f"block {cid!r} props must be an object")
+                _validate_block_props(ctype, child_props, blocks, depth=depth + 1)
         return
     if btype == "cta":
         for key in ("label", "url"):
@@ -237,8 +191,14 @@ def dumps_visual_json(doc: dict) -> str:
     return json.dumps(doc, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
 
 
-def _e(value: str) -> str:
-    return escape(value or "", quote=True)
+def normalized_visual_json(raw: str | None) -> str | None:
+    """Stored visual JSON as schema 2 for API readers. Unreadable rows pass through unchanged."""
+    if not raw:
+        return raw
+    try:
+        return dumps_visual_json(parse_visual_json(raw))
+    except VisualValidationError:
+        return raw
 
 
 def compile_visual_html(
@@ -248,180 +208,27 @@ def compile_visual_html(
     include_legal_html: str = "",
     legal_marker: str = "SIGNOPS-LEGAL",
     compact: bool = False,
+    public_base_url: str | None = None,
 ) -> str:
     """Compile validated visual_json to Outlook-safe table HTML with {{tokens}} preserved.
 
     ``audience=internal`` strips blocks with external_only=true.
-    ``compact`` emits a minimal contact-focused layout when a compact_html is not stored.
+    ``compact`` compiles the schema-2 reply tree.
     """
-    blocks = doc["blocks"]
-    root_ids = list(doc["root"])
-    if audience == "internal":
-        root_ids = [i for i in root_ids if not blocks[i].get("external_only")]
-
-    if compact:
-        # Prefer a stored compact_html at the caller; this is a fallback compiler.
-        parts = [
-            _compile_block(bid, blocks, audience=audience, legal_html=include_legal_html,
-                           legal_marker=legal_marker, compact=True)
-            for bid in root_ids
-            if blocks[bid]["type"] in ("identity", "contact", "divider_legal")
-        ]
-        body = "".join(p for p in parts if p)
-        return (
-            f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
-            f'style="border-collapse:collapse;max-width:560px;">'
-            f'<tr><td style="padding:8px 0 0 0;border-top:1px solid #EAECF0;">{body}</td></tr></table>'
+    if public_base_url is None:
+        public_base_url = get_settings().public_base_url
+    if is_signops_v1(doc) and not is_schema2(doc):
+        doc = parse_visual_json(doc)
+    if is_schema2(doc):
+        return compile_schema2(
+            doc,
+            audience=audience,
+            include_legal_html=include_legal_html,
+            legal_marker=legal_marker,
+            compact=compact,
+            public_base_url=public_base_url,
         )
-
-    rows = []
-    for bid in root_ids:
-        html = _compile_block(
-            bid, blocks, audience=audience, legal_html=include_legal_html,
-            legal_marker=legal_marker, compact=False,
-        )
-        if html:
-            rows.append(f'<tr><td style="padding:0 0 8px 0;">{html}</td></tr>')
-    return (
-        f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
-        f'style="border-collapse:collapse;max-width:560px;">{"".join(rows)}</table>'
-    )
-
-
-def _compile_block(
-    bid: str,
-    blocks: dict,
-    *,
-    audience: str,
-    legal_html: str,
-    legal_marker: str,
-    compact: bool,
-) -> str:
-    block = blocks[bid]
-    if audience == "internal" and block.get("external_only"):
-        return ""
-    btype = block["type"]
-    props = block.get("props") or {}
-    font = "{{font_stack}}"
-    primary = "{{primary_color}}"
-    accent = "{{accent_color}}"
-
-    if btype == "logo":
-        logo = "{{logo_url}}"
-        name = "{{brand_name}}"
-        site = "{{website_url}}"
-        img = (
-            f'<img src="{logo}" alt="{name}" height="{LOGO_MAX_HEIGHT}" '
-            f'style="display:block;border:0;max-width:{LOGO_MAX_WIDTH}px;'
-            f'max-height:{LOGO_MAX_HEIGHT}px;width:auto;height:auto;"/>'
-        )
-        return (
-            f'<a href="{site}" target="_blank" rel="noopener noreferrer" '
-            f'style="border:0;text-decoration:none;">{img}</a>'
-        )
-
-    if btype == "identity":
-        name = "{{display_name}}"
-        title = "{{job_title}}"
-        dept = "{{department}}"
-        photo = ""
-        if props.get("show_photo"):
-            photo = (
-                f'<td style="vertical-align:top;padding:0 14px 0 0;">'
-                f'<img src="{{{{photo_url}}}}" width="72" height="72" alt="" '
-                f'style="display:block;border-radius:8px;border:0;"/></td>'
-            )
-        details = (
-            f'<div style="font-family:{font};font-size:16px;font-weight:bold;'
-            f'color:{primary};padding:0 0 2px 0;">{name}</div>'
-            f'<div data-collapse="job_title" style="font-family:{font};font-size:12px;'
-            f'color:#101828;padding:0 0 2px 0;">{title}</div>'
-            f'<div data-collapse="department" style="font-family:{font};font-size:12px;'
-            f'color:#101828;padding:0 0 2px 0;">{dept}</div>'
-        )
-        if compact:
-            return details
-        return f'<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>{photo}<td>{details}</td></tr></table>'
-
-    if btype == "contact":
-        fields = props.get("fields") or list(_CONTACT_FIELDS)
-        lines = []
-        labels = {
-            "email": "E", "phone": "T", "mobile": "M", "office": "Office",
-            "company": "Company", "department": "Dept", "job_title": "Title",
-        }
-        for field in fields:
-            if field not in _CONTACT_FIELDS and field != "email":
-                continue
-            label = labels.get(field, field)
-            token = f"{{{{{field}}}}}"
-            # data-collapse lets merge drop the whole line when the value is empty.
-            lines.append(
-                f'<span data-collapse="{field}" style="font-family:{font};font-size:12px;color:#101828;">'
-                f'<span style="color:#667085;">{_e(label)}:</span> {token}'
-                f'<span data-sep="1" style="color:#D0D5DD;padding:0 6px;">|</span></span>'
-            )
-        return "".join(lines)
-
-    if btype == "social":
-        parts = []
-        if props.get("website", True):
-            parts.append(f'<a data-collapse="website_url" href="{{{{website_url}}}}" style="color:{accent};text-decoration:none;font-family:{font};font-size:12px;">Website</a>')
-        if props.get("linkedin", True):
-            parts.append(f'<a data-collapse="linkedin_url" href="{{{{linkedin_url}}}}" style="color:{accent};text-decoration:none;font-family:{font};font-size:12px;">LinkedIn</a>')
-        if props.get("x", False):
-            parts.append(f'<a data-collapse="x_url" href="{{{{x_url}}}}" style="color:{accent};text-decoration:none;font-family:{font};font-size:12px;">X</a>')
-        sep = f'<span style="color:#D0D5DD;padding:0 6px;">|</span>'
-        return sep.join(parts)
-
-    if btype == "cta":
-        label = str(props.get("label") or "Learn more")
-        url = str(props.get("url") or "{{website_url}}")
-        _check_tokens_in_string(label)
-        _check_tokens_in_string(url)
-        # Always escape: html.escape leaves {{tokens}} intact ({/} are not special).
-        href = _e(url)
-        text = _e(label)
-        return (
-            f'<a href="{href}" '
-            f'style="background:{accent};color:#ffffff;font-family:{font};font-size:12px;'
-            f'font-weight:bold;text-decoration:none;padding:8px 14px;border-radius:4px;'
-            f'display:inline-block;">{text}</a>'
-        )
-
-    if btype == "divider_legal":
-        # Legal HTML is injected from LegalNotice at render/compile (sanitized source of truth).
-        # Placement only here; body comes from include_legal_html.
-        if not legal_html:
-            return ""
-        # external_only on the block already filtered; props.external_only_legal is informational.
-        return (
-            f'<div style="padding:14px 0 0 0;border-top:1px solid #EAECF0;">'
-            f'<div style="font-family:{font};font-size:10px;line-height:14px;color:#667085;">'
-            f"{legal_html}</div>"
-            f"{hidden_dedup_marker_html(legal_marker)}</div>"
-        )
-
-    if btype == "columns":
-        cols = props.get("columns") or []
-        cells = []
-        for col in cols:
-            inner = []
-            for cid in col.get("children") or []:
-                piece = _compile_block(
-                    cid, blocks, audience=audience, legal_html=legal_html,
-                    legal_marker=legal_marker, compact=compact,
-                )
-                if piece:
-                    inner.append(piece)
-            cells.append(
-                f'<td style="vertical-align:top;padding:0 12px 0 0;">{"".join(inner)}</td>'
-            )
-        return (
-            f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
-            f'style="border-collapse:collapse;"><tr>{"".join(cells)}</tr></table>'
-        )
-    return ""
+    raise VisualValidationError("visual_json_invalid", "visual_json must be schema 2 or SignOps v1")
 
 
 def merge_tokens(
@@ -436,66 +243,38 @@ def merge_tokens(
     Unknown tokens: refuse ('refuse') or resolve to empty ('empty').
     """
     missing: list[str] = []
-    used: set[str] = set()
+
+    def clean(name: str) -> str:
+        raw = values.get(name, "")
+        val = "" if raw is None else str(raw)
+        if not val.strip():
+            return ""
+        # URLs in href/src are validated by the caller before putting into values;
+        # still checked here and escaped for attribute safety.
+        if name.endswith("_url"):
+            try:
+                return https_link_or_empty(val)
+            except ValueError:
+                return ""
+        return val
 
     def repl(match: re.Match[str]) -> str:
         name = match.group(1)
-        used.add(name)
         if name not in MERGE_TOKENS:
             if unknown == "refuse":
                 raise VisualValidationError("unknown_token", f"Unknown merge token {{{{{name}}}}}")
             return ""
-        raw = values.get(name, "")
-        if raw is None or str(raw).strip() == "":
+        val = clean(name)
+        if not val:
             if name not in ("primary_color", "accent_color", "font_stack", "brand_name"):
                 missing.append(name)
             return ""
-        val = str(raw)
-        # URLs in href/src are validated by the caller before putting into values;
-        # still escape for attribute safety.
-        if name.endswith("_url") or name in ("logo_url", "photo_url", "website_url", "cta_url"):
-            try:
-                if val.startswith("mailto:") or val.startswith("tel:"):
-                    if any(ch in val for ch in "\"'<>`\\"):
-                        missing.append(name)
-                        return ""
-                elif val:
-                    val = https_link_or_empty(val)
-            except ValueError:
-                missing.append(name)
-                return ""
         return escape(val, quote=True)
 
-    out = _TOKEN_RE.sub(repl, html or "")
-    # Collapse empty contact/social items: remove elements whose data-collapse field is empty.
-    for field in list(MERGE_TOKENS):
-        if values.get(field, "").strip():
-            continue
-        # Remove spans/anchors marked data-collapse="<field>" … </span|a>
-        out = re.sub(
-            rf'<([a-z]+)\b[^>]*\bdata-collapse="{re.escape(field)}"[^>]*>.*?</\1>',
-            "",
-            out,
-            flags=re.I | re.S,
-        )
-        # Remove empty photo img when photo_url missing
-        if field == "photo_url":
-            out = re.sub(r'<img\b[^>]*\bsrc=""[^>]*/?>', "", out, flags=re.I)
-        if field == "logo_url":
-            out = re.sub(r'<a\b[^>]*>\s*<img\b[^>]*\bsrc=""[^>]*/?>\s*</a>', "", out, flags=re.I)
-            out = re.sub(r'<img\b[^>]*\bsrc=""[^>]*/?>', "", out, flags=re.I)
-
-    # Drop orphan separators left at ends / doubles
-    out = re.sub(
-        r'(?:<span data-sep="1"[^>]*>\|</span>\s*)+(?=</)|'
-        r'(?<=^)\s*(?:<span data-sep="1"[^>]*>\|</span>\s*)+',
-        "",
-        out,
-    )
-    out = re.sub(r'(?:<span[^>]*>\|</span>\s*){2,}', '<span style="color:#D0D5DD;padding:0 6px;">|</span>', out)
-    # Clean leading/trailing | separators still present
-    out = re.sub(r'(>)(?:\s*<span[^>]*data-sep="1"[^>]*>\|</span>)+', r"\1", out)
-    out = re.sub(r'(?:<span[^>]*data-sep="1"[^>]*>\|</span>\s*)+(</)', r"\1", out)
+    empty = {name for name in MERGE_TOKENS if not clean(name)}
+    out = _TOKEN_RE.sub(repl, collapse_empty(html or "", empty))
+    out = re.sub(r'<a\b[^>]*>\s*<img\b[^>]*\ssrc=""[^>]*/?>\s*</a>', "", out, flags=re.I)
+    out = re.sub(r'<img\b[^>]*\ssrc=""[^>]*/?>', "", out, flags=re.I)
     # Empty hrefs
     out = re.sub(r'\shref=""', "", out)
     return out, sorted(set(missing))
@@ -504,29 +283,17 @@ def merge_tokens(
 def merge_values_from_context(ctx, *, cta_label: str = "", cta_url: str = "") -> dict[str, str]:
     """Build the merge map from a RenderContext-like object (exact DB/brand field names)."""
     display = " ".join(p for p in [ctx.first_name, ctx.last_name] if p).strip() or getattr(ctx, "email", "")
-    return {
-        "first_name": ctx.first_name or "",
-        "last_name": ctx.last_name or "",
-        "display_name": display,
-        "email": ctx.email or "",
-        "job_title": ctx.job_title or "",
-        "department": ctx.department or "",
-        "phone": ctx.phone or "",
-        "mobile": ctx.mobile or "",
-        "linkedin_url": ctx.linkedin_url or "",
-        "x_url": ctx.x_url or "",
-        "photo_url": ctx.photo_url or "",
-        "office": getattr(ctx, "office", "") or "",
-        "company": getattr(ctx, "company", "") or "",
-        "brand_name": ctx.org_name or "",
-        "website_url": ctx.website_url or "",
-        "primary_color": ctx.primary_color or "",
-        "accent_color": ctx.accent_color or "",
-        "font_stack": ctx.font_stack or "",
-        "logo_url": ctx.logo_url or "",
-        "cta_label": cta_label or ctx.cta_label or "",
-        "cta_url": cta_url or ctx.cta_url or "",
-    }
+    values = {name: getattr(ctx, name, "") or "" for name in MERGE_TOKENS}
+    values["display_name"] = display
+    values["brand_name"] = getattr(ctx, "brand_name", "") or getattr(ctx, "org_name", "") or ""
+    values["cta_label"] = cta_label or getattr(ctx, "cta_label", "") or ""
+    values["cta_url"] = cta_url or getattr(ctx, "cta_url", "") or ""
+    # Local trials store uploads under http://127.0.0.1; use the same https form as the compiler.
+    base = (get_settings().public_base_url or "").rstrip("/")
+    hosted = hosted_image_base(base)
+    if hosted and hosted != base and values["logo_url"].startswith(f"{base}/assets/"):
+        values["logo_url"] = hosted + values["logo_url"][len(base):]
+    return values
 
 
 def starter_layout(name: str) -> dict:
@@ -542,7 +309,7 @@ def starter_layout(name: str) -> dict:
     }
     key = (name or "classic_logo_details").strip().lower()
     doc = layouts.get(key) or _starter_classic()
-    return parse_visual_json(doc)
+    return parse_visual_json(doc)  # migrates v1 starters to schema 2
 
 
 def _starter_classic() -> dict:

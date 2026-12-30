@@ -1,0 +1,894 @@
+diff --git a/src/editor/canvas.ts b/src/editor/canvas.ts
+index 26899a2..1f4ece9 100644
+--- a/src/editor/canvas.ts
++++ b/src/editor/canvas.ts
+@@ -2,6 +2,7 @@ import { rowFromBlocks } from "../model/layout.ts";
+ import { FIELD_TOKENS } from "../model/tokens.ts";
+ import type { Block, BrandKit, DropTarget, LayoutRow, Person, RenderAppearance } from "../model/types.ts";
+ import { renderRows } from "../render/html.ts";
++import { TABLE_WIDTH } from "../signops.ts";
+ import { el } from "./dom.ts";
+ import { icon } from "./icons.ts";
+ 
+@@ -61,10 +62,10 @@ function insertion(label: string, target: DropTarget, actions: CanvasActions): H
+ export function renderCanvas(state: CanvasState, actions: CanvasActions): HTMLElement {
+   const pane = el("div", { class: `sod-canvas${state.appearance === "dark" ? " dark-stage" : ""}` });
+   const note = state.mobile
+-    ? "Mobile simulation. Blocks marked hide on mobile are omitted."
++    ? "Narrow layout preview."
+     : state.appearance === "dark"
+       ? "Dark mode simulation. Table, text, and logo plate are remapped. This is not a real client."
+-      : "Outlook desktop simulation. Tables and fixed widths only.";
++      : "Editing canvas. Use Preview sent email to see the exact HTML SignOps sends.";
+   pane.append(el("p", { class: "sod-note" }, note));
+   const stage = el("div", { class: "sod-stage" });
+   const mail = el("div", { class: `sod-mail${state.mobile ? " mobile" : ""}${state.appearance === "dark" ? " dark" : ""}` });
+@@ -111,16 +112,23 @@ function renderRow(row: LayoutRow, rowIndex: number, state: CanvasState, actions
+   });
+   chrome.addEventListener("dragend", () => wrap.closest(".sod-root")?.classList.remove("sod-dragging"));
+   const cols = el("div", { class: "sod-layout-cols" });
++  cols.style.background = row.background;
++  cols.style.padding = `${row.spacing.padding}px`;
+   cols.style.gridTemplateColumns = row.columns.map((column) => `${column.width}fr`).join(" 8px ");
+   row.columns.forEach((column, columnIndex) => {
+     const col = el("div", { class: `sod-layout-col${state.selectedColumnId === column.id ? " selected" : ""}` });
++    col.style.background = column.background;
++    col.style.padding = `${column.spacing.padding}px`;
++    if (column.borderWidth) col.style.border = `${column.borderWidth}px solid ${column.borderColor || "#D0D5DD"}`;
++    const valign = column.valign === "top" ? row.valign : column.valign;
++    col.style.alignSelf = valign === "middle" ? "center" : valign === "bottom" ? "end" : "start";
+     col.addEventListener("click", (event) => {
+       if (event.target === col) actions.selectColumn(column.id);
+     });
+     markDrop(col, { kind: "stack", columnId: column.id, index: column.blocks.length }, actions);
+     col.append(insertion("Drop at start of column", { kind: "stack", columnId: column.id, index: 0 }, actions));
+     column.blocks.forEach((block, blockIndex) => {
+-      col.append(renderBlock(block, state, actions));
++      col.append(renderBlock(block, state, actions, Math.round((TABLE_WIDTH * column.width) / 100)));
+       col.append(insertion("Drop in column", { kind: "stack", columnId: column.id, index: blockIndex + 1 }, actions));
+     });
+     if (!column.blocks.length) {
+@@ -171,9 +179,9 @@ function divider(row: LayoutRow, index: number, cols: HTMLElement, actions: Canv
+   return handle;
+ }
+ 
+-function renderBlock(block: Block, state: CanvasState, actions: CanvasActions): HTMLElement {
++function renderBlock(block: Block, state: CanvasState, actions: CanvasActions, width: number): HTMLElement {
+   const selected = state.selectedId === block.id;
+-  const editing = selected && (block.type === "text" || block.type === "legal");
++  const editing = selected && block.type === "text";
+   const card = el("div", {
+     class: `sod-block${selected ? " selected" : ""}`,
+     draggable: editing ? "false" : "true",
+@@ -252,7 +260,10 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
+       variant: state.reply ? "reply" : "newMessage",
+       appearance: state.appearance,
+       mobile: state.mobile,
++      width,
++      fluid: true,
+     });
++    if (!body.querySelector("table table tr")) body.append(el("p", { class: "sod-note" }, `${block.type[0]?.toUpperCase()}${block.type.slice(1)} hidden: empty for this person`));
+   }
+   const mini = el("div", { class: "sod-mini", role: "toolbar", "aria-label": `${block.type} actions` });
+   const action = (label: string, name: "up" | "down" | "copy" | "trash", run: () => void, key?: string) => {
+@@ -291,6 +302,7 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
+     actions.shiftColumn(block.id, 1);
+   });
+   keys.append(left, right);
++  if (block.external_only) body.append(el("span", { class: "sod-badge" }, "External only"));
+   card.append(besideLeft, body, besideRight, mini);
+   if (selected) card.append(keys);
+   return card;
+diff --git a/src/editor/inspector.ts b/src/editor/inspector.ts
+index 928c124..eac87de 100644
+--- a/src/editor/inspector.ts
++++ b/src/editor/inspector.ts
+@@ -7,12 +7,14 @@ import type {
+   LayoutRow,
+   WidthPreset,
+ } from "../model/types.ts";
++import { CONTACT_FIELDS } from "../signops.ts";
+ import { el } from "./dom.ts";
+ import { renderSocialInspector } from "./socialInspector.ts";
+ 
+ export type InspectorActions = {
+   patchBlock: (id: string, patch: Partial<Block>) => void;
+   commitText?: () => void;
++  upload?: ((file: File) => Promise<string>) | undefined;
+   advancedOpen?: boolean;
+   setAdvancedOpen?: (open: boolean) => void;
+   patchRow: (id: string, patch: Partial<LayoutRow>) => void;
+@@ -87,18 +89,22 @@ function swatches(brand: BrandKit, current: BrandColor, onPick: (value: BrandCol
+   return group;
+ }
+ 
+-function upload(onFile: (dataUrl: string) => void): HTMLElement {
++function upload(body: HTMLElement, actions: InspectorActions, onFile: (src: string) => void): void {
++  const send = actions.upload;
++  if (!send) return;
+   const input = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", "aria-label": "Upload image" });
+-  input.addEventListener("change", () => {
++  input.addEventListener("change", async () => {
+     const file = input.files?.[0];
+     if (!file) return;
+-    const reader = new FileReader();
+-    reader.addEventListener("load", () => {
+-      if (typeof reader.result === "string") onFile(reader.result);
+-    });
+-    reader.readAsDataURL(file);
++    input.disabled = true;
++    try {
++      onFile(await send(file));
++    } catch {
++      input.disabled = false;
++      input.value = "";
++    }
+   });
+-  return input;
++  body.append(field("Upload", input));
+ }
+ 
+ export function renderInspector(
+@@ -143,7 +149,7 @@ function rowControls(pane: HTMLElement, row: LayoutRow, actions: InspectorAction
+   pane.append(slider("Row padding", row.spacing.padding, 0, 24, (padding) => actions.patchRow(row.id, { spacing: { ...row.spacing, padding } })));
+   pane.append(field("Background", textInput(row.background, (background) => actions.patchRow(row.id, { background }))));
+   pane.append(check("Hide on reply", row.visibility.hideOnReply, (hideOnReply) => actions.patchRow(row.id, { visibility: { ...row.visibility, hideOnReply } })));
+-  pane.append(check("Hide on mobile", row.visibility.hideOnMobile, (hideOnMobile) => actions.patchRow(row.id, { visibility: { ...row.visibility, hideOnMobile } })));
++  pane.append(check("External recipients only", row.external_only === true, (external_only) => actions.patchRow(row.id, { external_only })));
+   const actionsRow = el("div", { class: "sod-row-actions" });
+   const up = el("button", { class: "sod-btn", type: "button" }, "Move up");
+   const down = el("button", { class: "sod-btn", type: "button" }, "Move down");
+@@ -174,7 +180,10 @@ function section(title: string, open: boolean, build: (body: HTMLElement) => voi
+ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, actions: InspectorActions): void {
+   const patchStyle = (style: Partial<Block["style"]>) => actions.patchBlock(selected.id, { style: { ...selected.style, ...style } });
+   pane.append(section("Content", true, (body) => {
+-    if (selected.type === "text" || selected.type === "legal") {
++    if (selected.type === "legal") {
++      body.append(el("p", { class: "sod-note" }, "This block places the template's legal notice. Edit the wording under Legal notices."));
++    }
++    if (selected.type === "text") {
+       const area = el("textarea", { rows: "3" });
+       area.value = selected.content;
+       area.addEventListener("input", () => actions.patchBlock(selected.id, { content: area.value }));
+@@ -197,12 +206,12 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+       body.append(el("p", { class: "sod-label" }, "INSERT FIELD"), tokens);
+     }
+     if (selected.type === "logo" || selected.type === "photo") {
+-      body.append(field("Source", segment(["brand", "person", "custom"], selected.source, (source) => {
++      body.append(field("Source", segment([selected.type === "logo" ? "brand" : "person", "custom"], selected.source, (source) => {
+         if (source === "brand" || source === "person" || source === "custom") actions.patchBlock(selected.id, { source });
+       })));
+       body.append(field("Image URL", textInput(selected.src, (src) => actions.patchBlock(selected.id, { src, source: "custom" }))));
+-      body.append(field("Upload", upload((src) => actions.patchBlock(selected.id, { src, source: "custom" }))));
+-      body.append(slider(selected.type === "logo" ? "Width" : "Size", selected.type === "logo" ? selected.width : selected.size, 32, 160, (value) => {
++      upload(body, actions, (src) => actions.patchBlock(selected.id, { src, source: "custom" }));
++      body.append(slider(selected.type === "logo" ? "Width" : "Size", selected.type === "logo" ? selected.width : selected.size, selected.type === "logo" ? 40 : 32, selected.type === "logo" ? 240 : 128, (value) => {
+         actions.patchBlock(selected.id, selected.type === "logo" ? { width: value } : { size: value });
+       }));
+       body.append(slider("Radius", selected.radius, 0, 40, (radius) => actions.patchBlock(selected.id, { radius })));
+@@ -210,7 +219,7 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+       body.append(field("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+     }
+     if (selected.type === "contact") {
+-      const fields = ["email", "phone", "mobile", "website_url"];
++      const fields = CONTACT_FIELDS;
+       for (const name of fields) {
+         body.append(check(name, selected.fields.includes(name), (on) => {
+           const next = on ? [...selected.fields, name] : selected.fields.filter((item) => item !== name);
+@@ -232,7 +241,7 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+       body.append(field("Label", textInput(selected.label, (label) => actions.patchBlock(selected.id, { label }))));
+       body.append(field("Link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+       body.append(field("Image URL", textInput(selected.imageUrl, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
+-      body.append(field("Upload", upload((imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
++      upload(body, actions, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }));
+     }
+     if (selected.type === "divider") {
+       body.append(field("Style", segment(["solid", "dashed", "dotted"], selected.lineStyle, (lineStyle) => {
+@@ -244,24 +253,28 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+     if (selected.type === "spacer") {
+       body.append(slider("Height", selected.height, 4, 48, (height) => actions.patchBlock(selected.id, { height })));
+     }
+-    if (selected.type !== "social") {
+-      body.append(field("Color", swatches(brand, selected.style.color, (color) => patchStyle({ color }))));
++    const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
++    if (textual || selected.type === "divider") body.append(field("Color", swatches(brand, selected.style.color, (color) => patchStyle({ color }))));
++    if (selected.type !== "spacer") {
+       body.append(field("Align", segment(["left", "center", "right"], selected.style.align, (align) => {
+         if (align === "left" || align === "center" || align === "right") patchStyle({ align });
+       })));
+-      body.append(slider("Size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
+     }
++    if (textual || selected.type === "banner") body.append(slider("Font size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
++    body.append(check("External recipients only", selected.external_only === true, (external_only) => actions.patchBlock(selected.id, { external_only })));
+   }));
+   const advanced = section("Advanced", actions.advancedOpen === true, (body) => {
+-    body.append(field("Font", segment(["brand", "arial", "georgia"], selected.style.font, (font) => {
++    const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
++    if (textual || selected.type === "banner") body.append(field("Font", segment(["brand", "arial", "georgia"], selected.style.font, (font) => {
+       if (font === "brand" || font === "arial" || font === "georgia") patchStyle({ font });
+     })));
++    if (textual) {
+     body.append(slider("Weight", selected.style.fontWeight, 400, 700, (fontWeight) => patchStyle({ fontWeight, bold: fontWeight >= 600 })));
+     body.append(slider("Line height", Math.round(selected.style.lineHeight * 10), 10, 20, (value) => patchStyle({ lineHeight: value / 10 })));
+     body.append(slider("Tracking", Math.round(selected.style.letterSpacing * 10), -10, 40, (value) => patchStyle({ letterSpacing: value / 10 })));
+-    body.append(field("Link", textInput(selected.style.link, (link) => patchStyle({ link }))));
+-    body.append(slider("Padding", selected.spacing.padding, 0, 24, (padding) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } })));
+-    body.append(slider("Margin", selected.spacing.margin, 0, 24, (margin) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, margin } })));
++    }
++    if (selected.type === "text") body.append(field("Link", textInput(selected.style.link, (link) => patchStyle({ link }))));
++    if (selected.type !== "spacer") body.append(slider("Padding", selected.spacing.padding, 0, 24, (padding) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } })));
+     if (selected.type === "contact") {
+       body.append(check("Icons", selected.icons, (icons) => actions.patchBlock(selected.id, { icons })));
+       body.append(field("Separator", textInput(selected.separator, (separator) => actions.patchBlock(selected.id, { separator }))));
+@@ -278,7 +291,6 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+       body.append(slider("Pad Y", selected.padY, 2, 20, (padY) => actions.patchBlock(selected.id, { padY })));
+     }
+     body.append(check("Hide on reply", selected.visibility.hideOnReply, (hideOnReply) => actions.patchBlock(selected.id, { visibility: { ...selected.visibility, hideOnReply } })));
+-    body.append(check("Hide on mobile", selected.visibility.hideOnMobile, (hideOnMobile) => actions.patchBlock(selected.id, { visibility: { ...selected.visibility, hideOnMobile } })));
+   });
+   advanced.addEventListener("toggle", () => actions.setAdvancedOpen?.(advanced.open));
+   pane.append(advanced);
+diff --git a/src/editor/mount.ts b/src/editor/mount.ts
+index 788d50a..b969b7f 100644
+--- a/src/editor/mount.ts
++++ b/src/editor/mount.ts
+@@ -5,7 +5,6 @@ import {
+   activeTree,
+   addColumn,
+   appendBlock,
+-  createBlock,
+   duplicateBlock,
+   duplicateRow,
+   moveBlock,
+@@ -28,6 +27,7 @@ import { STARTERS, blankDocument } from "../model/starters.ts";
+ import { SAMPLE_BRAND, SAMPLE_PERSON } from "../model/tokens.ts";
+ import type { Block, BlockType, BrandKit, DropTarget, LayoutRow, Person, RenderVariant, SignatureDocument, WidthPreset } from "../model/types.ts";
+ import { renderHtml, renderRows } from "../render/html.ts";
++import { hasBlocks, hostRows, hostStarter, keyScope, newBlock, type HostOptions } from "../signops.ts";
+ import { renderCanvas } from "./canvas.ts";
+ import { el, isTypingTarget } from "./dom.ts";
+ import { commitEdit, createEditSession, draftEdit } from "./editing.ts";
+@@ -39,12 +39,12 @@ import { shortcutLabel } from "./platform.ts";
+ export type PreviewMode = "outlook-desktop" | "outlook-web" | "gmail" | "mobile" | "dark";
+ export type MobilePane = "blocks" | "canvas" | "style";
+ 
+-export type DesignerOptions = {
++export type DesignerOptions = HostOptions & {
+   document?: unknown;
+   person?: Person;
+   brand?: BrandKit;
+   startInGallery?: boolean;
+-  onSave?: (json: string) => void;
++  onSave?: (json: string) => void | Promise<void>;
+   onClose?: () => void;
+ };
+ 
+@@ -102,7 +102,17 @@ function placeTabInk(root: HTMLElement): void {
+ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}): DesignerHandle {
+   const person = options.person ?? SAMPLE_PERSON;
+   const brand = options.brand ?? SAMPLE_BRAND;
+-  let history: HistoryState = createHistory(options.document ? parseDocument(options.document) : blankDocument());
++  const opened = options.document ? parseDocument(options.document) : blankDocument();
++  let history: HistoryState = createHistory({ ...opened, name: options.name ?? opened.name });
++  let saving = false;
++  let destroyed = false;
++  let reported = serializeDocument(history.present);
++  const notify = () => {
++    const json = serializeDocument(history.present);
++    if (json === reported) return;
++    reported = json;
++    options.onChange?.(json);
++  };
+   let versions: VersionRecord[] = [snapshotVersion(history.present, "Opened")];
+   let selectedId: string | null = firstBlockId(history.present.newMessage);
+   let selectedRowId: string | null = null;
+@@ -145,9 +155,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     if (area && document.activeElement !== area) area.value = content;
+     const inline = wrap.querySelector<HTMLElement>(".sod-inline");
+     if (inline && document.activeElement !== inline && inline.textContent !== content) inline.textContent = content;
++    notify();
+   };
+ 
+   function render(): void {
++    if (destroyed) return;
++    notify();
+     wrap.replaceChildren();
+     wrap.append(topBar(), previewBar());
+     if (showGallery) {
+@@ -215,15 +228,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+       render();
+     });
+     const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Save", "data-hint": "Save", "data-key": shortcutLabel("S") }, "Save");
+-    const persist = () => {
+-      commitText();
+-      versions = [snapshotVersion(history.present, "Saved"), ...versions];
+-      options.onSave?.(serializeDocument(history.present));
+-      savedNote = "Saved";
+-      const note = wrap.querySelector<HTMLElement>(".sod-save-note");
+-      if (note) note.textContent = savedNote;
+-      else render();
+-    };
++    saveBtn.disabled = saving || showGallery;
+     saveBtn.addEventListener("click", persist);
+     const closeBtn = el("button", { class: "sod-btn", type: "button" }, "Close");
+     closeBtn.addEventListener("click", () => {
+@@ -236,14 +241,35 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     return bar;
+   }
+ 
++  async function persist(): Promise<void> {
++    if (saving || showGallery) return;
++    commitText();
++    const sent = history.present;
++    saving = true;
++    savedNote = "Saving…";
++    render();
++    try {
++      await options.onSave?.(serializeDocument(sent));
++      versions = [snapshotVersion(sent, "Saved"), ...versions];
++      savedNote = history.present === sent ? "Saved" : "";
++    } catch {
++      savedNote = "Not saved";
++    }
++    saving = false;
++    render();
++  }
++
++  async function applyLayout(use: () => void): Promise<void> {
++    if (hasBlocks(tree()) && options.confirmReplace && !(await options.confirmReplace())) return;
++    use();
++  }
++
+   function previewBar(): HTMLElement {
+     const bar = el("div", { class: "sod-bar" });
+     const left = el("div", { class: "sod-tabs sod-tab-track" });
+     left.append(el("span", { class: "sod-badge" }, person.display_name));
+     const modes: [PreviewMode, string][] = [
+-      ["outlook-desktop", "Outlook"],
+-      ["outlook-web", "Web"],
+-      ["gmail", "Gmail"],
++      ["outlook-desktop", "Desktop"],
+       ["mobile", "Mobile"],
+       ["dark", "Dark"],
+     ];
+@@ -301,9 +327,9 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     }
+     for (const preset of LAYOUT_PRESETS) {
+       if (preset.id === "blank") continue;
+-      grid.append(galleryCard(preset.name, preset.blurb, preset.rows(), () => {
++      grid.append(galleryCard(preset.name, preset.blurb, hostRows(preset.rows(), options), () => {
+         const next = cloneDocument(history.present);
+-        const rows = preset.rows();
++        const rows = hostRows(preset.rows(), options);
+         selectedId = firstBlockId(rows);
+         showGallery = false;
+         commit(withTree(next, variant, rows));
+@@ -311,12 +337,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     }
+     for (const starter of STARTERS) {
+       if (starter.id === "blank") continue;
+-      const rows = variant === "reply" ? starter.document.reply : starter.document.newMessage;
++      const next = hostStarter(starter.document, options);
++      const rows = variant === "reply" ? next.reply : next.newMessage;
+       grid.append(galleryCard(starter.name, starter.blurb, rows, () => {
+-        history = createHistory({ ...cloneDocument(starter.document), name: starter.name });
+-        selectedId = firstBlockId(history.present.newMessage);
++        selectedId = firstBlockId(activeTree(next, variant));
+         showGallery = false;
+-        render();
++        commit(next);
+       }));
+     }
+     box.append(grid);
+@@ -329,7 +355,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     thumb.innerHTML = renderRows(rows, { person, brand, variant: "newMessage" });
+     card.append(el("h3", {}, name), el("p", { class: "sod-note" }, blurb), thumb);
+     const button = el("button", { class: "sod-btn primary", type: "button" }, "Use layout");
+-    button.addEventListener("click", use);
++    button.addEventListener("click", () => void applyLayout(use));
+     card.append(button);
+     return card;
+   }
+@@ -345,7 +371,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+         event.dataTransfer?.setData("text/plain", `palette:${item.type}`);
+       });
+       tile.addEventListener("click", () => {
+-        const block = createBlock(item.type);
++        const block = newBlock(item.type, options);
+         selectedId = block.id;
+         focusInline = block.type === "text" || block.type === "legal";
+         setTree(appendBlock(tree(), block));
+@@ -432,7 +458,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     if (payload.startsWith("palette:")) {
+       const type = payload.slice("palette:".length) as BlockType;
+       if (!PALETTE.some((item) => item.type === type)) return;
+-      const block = createBlock(type);
++      const block = newBlock(type, options);
+       selectedId = block.id;
+       setTree(placeBlock(tree(), block, target));
+       return;
+@@ -478,6 +504,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+       commitText: () => {
+         commitText();
+       },
++      upload: options.onUpload,
+       advancedOpen,
+       setAdvancedOpen: (open) => {
+         advancedOpen = open;
+@@ -523,14 +550,13 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     return box;
+   }
+ 
++  const scope = keyScope(wrap);
+   const onKey = (event: KeyboardEvent) => {
++    if (showGallery || !scope.owns(event)) return;
+     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+       event.preventDefault();
+-      commitText();
+-      versions = [snapshotVersion(history.present, "Saved"), ...versions];
+-      options.onSave?.(serializeDocument(history.present));
+-      savedNote = "Saved";
+-      render();
++      if (event.target instanceof HTMLInputElement) event.target.blur();
++      void persist();
+       return;
+     }
+     if (isTypingTarget(event.target) && !(event.ctrlKey || event.metaKey)) return;
+@@ -637,6 +663,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+       return renderHtml(history.present, { person, brand, variant: nextVariant });
+     },
+     destroy() {
++      destroyed = true;
++      scope.stop();
+       window.removeEventListener("keydown", onKey);
+       window.removeEventListener("resize", onResize);
+       root.replaceChildren();
+diff --git a/src/editor/socialInspector.ts b/src/editor/socialInspector.ts
+index 6b9639a..204c682 100644
+--- a/src/editor/socialInspector.ts
++++ b/src/editor/socialInspector.ts
+@@ -57,7 +57,7 @@ function itemRow(item: SocialItem, items: SocialItem[], patch: Patch): HTMLEleme
+   row.append(head);
+ 
+   const mode = item.link.kind === "url" ? "Fixed URL" : "Profile field";
+-  row.append(field("Link", segment(["Profile field", "Fixed URL"], mode, (value) => {
++  row.append(field("Link", segment(URL_TOKENS.includes(networkInfo(item.network).token) ? ["Profile field", "Fixed URL"] : ["Fixed URL"], mode, (value) => {
+     if (value === "Fixed URL") {
+       const url = item.link.kind === "url" ? item.link.url : "";
+       patch(patchSocialItem(items, item.id, { link: { kind: "url", url } }));
+@@ -123,7 +123,7 @@ export function renderSocialInspector(
+     if (value === "Circle") patchBlock({ iconStyle: "badge-circle" });
+     if (value === "Square") patchBlock({ iconStyle: "badge-square" });
+   })));
+-  pane.append(field("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
++  if (block.iconStyle !== "brand") pane.append(field("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
+ }
+ 
+ function styleLabel(style: SocialBlock["iconStyle"]): string {
+diff --git a/src/index.ts b/src/index.ts
+index 470f9f3..c8b5ecd 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -1,4 +1,5 @@
+ export { mountDesigner } from "./editor/mount.ts";
++export { galleryDocuments } from "./signops.ts";
+ export type { DesignerHandle, DesignerOptions, PreviewMode } from "./editor/mount.ts";
+ export {
+   SAMPLE_BRAND,
+diff --git a/src/model/parse.ts b/src/model/parse.ts
+index b32f102..930a11f 100644
+--- a/src/model/parse.ts
++++ b/src/model/parse.ts
+@@ -1,3 +1,4 @@
++import { externalOnly } from "../signops.ts";
+ import { newId } from "./ids.ts";
+ import { createColumn, createRow, normalizeWidths } from "./layout.ts";
+ import { migrateLegacyTree } from "./migrate.ts";
+@@ -96,6 +97,7 @@ function blockBase(raw: Record<string, unknown>) {
+     style,
+     spacing: parseSpacing(raw.spacing, style.paddingY),
+     visibility: parseVisibility(raw.visibility),
++    ...externalOnly(raw),
+   };
+ }
+ 
+@@ -162,7 +164,7 @@ export function parseBlock(value: unknown): Block {
+         padY: clampInt(raw.padY, 2, 20, 8),
+       };
+     case "legal":
+-      return { ...base, type, content: asString(raw.content) };
++      return { ...base, type, content: "" };
+     case "divider":
+       return {
+         ...base,
+@@ -226,6 +228,7 @@ function parseRow(value: unknown): LayoutRow {
+     borderWidth: clampInt(raw.borderWidth, 0, 4, 0),
+     borderColor: safeHexOrEmpty(raw.borderColor),
+     visibility: parseVisibility(raw.visibility),
++    ...externalOnly(raw),
+   };
+ }
+ 
+diff --git a/src/model/social.ts b/src/model/social.ts
+index ae48058..f96af17 100644
+--- a/src/model/social.ts
++++ b/src/model/social.ts
+@@ -21,7 +21,7 @@ export const SOCIAL_NETWORKS: SocialNetworkInfo[] = [
+   { id: "website", label: "Website", token: "website_url" },
+ ];
+ 
+-export const URL_TOKENS = SOCIAL_NETWORKS.map((item) => item.token);
++export const URL_TOKENS = ["linkedin_url", "x_url", "website_url", "cta_url"];
+ 
+ const NETWORK_IDS = new Set<string>(SOCIAL_NETWORKS.map((item) => item.id));
+ const TOKEN_IDS = new Set<string>(URL_TOKENS);
+@@ -56,7 +56,8 @@ export function networkInfo(network: SocialNetwork): SocialNetworkInfo {
+ }
+ 
+ export function defaultSocialLink(network: SocialNetwork): SocialLink {
+-  return { kind: "token", token: networkInfo(network).token };
++  const token = networkInfo(network).token;
++  return TOKEN_IDS.has(token) ? { kind: "token", token } : { kind: "url", url: "" };
+ }
+ 
+ export function createSocialItem(network: SocialNetwork, link: SocialLink = defaultSocialLink(network)): SocialItem {
+diff --git a/src/model/tokens.ts b/src/model/tokens.ts
+index 7bc125e..c4916c6 100644
+--- a/src/model/tokens.ts
++++ b/src/model/tokens.ts
+@@ -14,16 +14,10 @@ export const FIELD_TOKENS: FieldToken[] = [
+   { key: "photo_url", label: "Photo URL", group: "employee" },
+   { key: "linkedin_url", label: "LinkedIn URL", group: "employee" },
+   { key: "x_url", label: "X URL", group: "employee" },
+-  { key: "github_url", label: "GitHub URL", group: "employee" },
+-  { key: "facebook_url", label: "Facebook URL", group: "employee" },
+-  { key: "instagram_url", label: "Instagram URL", group: "employee" },
+-  { key: "youtube_url", label: "YouTube URL", group: "employee" },
+-  { key: "tiktok_url", label: "TikTok URL", group: "employee" },
+-  { key: "threads_url", label: "Threads URL", group: "employee" },
+-  { key: "bluesky_url", label: "Bluesky URL", group: "employee" },
+-  { key: "mastodon_url", label: "Mastodon URL", group: "employee" },
+   { key: "website_url", label: "Website URL", group: "employee" },
+   { key: "brand_name", label: "Brand name", group: "brand" },
++  { key: "cta_label", label: "Call to action", group: "brand" },
++  { key: "cta_url", label: "Call to action URL", group: "brand" },
+ ];
+ 
+ const TOKEN_RE = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
+@@ -52,6 +46,8 @@ export function unknownTokens(text: string): string[] {
+ 
+ export function resolveToken(key: string, person: Person, brand: BrandKit): string {
+   if (key === "brand_name") return brand.company;
++  if (key === "cta_label") return brand.ctaLabel ?? "";
++  if (key === "cta_url") return brand.ctaUrl ?? "";
+   if (key === "website_url") return person.website_url || brand.websiteUrl;
+   if (key in person) {
+     const value = person[key as keyof Person];
+diff --git a/src/model/types.ts b/src/model/types.ts
+index ab2470a..c628d67 100644
+--- a/src/model/types.ts
++++ b/src/model/types.ts
+@@ -59,6 +59,7 @@ type BlockBase = {
+   style: BlockStyle;
+   spacing: BoxSpacing;
+   visibility: Visibility;
++  external_only?: boolean;
+ };
+ 
+ export type LogoBlock = BlockBase & {
+@@ -167,6 +168,7 @@ export type LayoutRow = {
+   borderWidth: number;
+   borderColor: string;
+   visibility: Visibility;
++  external_only?: boolean;
+ };
+ 
+ export type SignatureDocument = {
+@@ -193,6 +195,8 @@ export type BrandKit = {
+   websiteUrl: string;
+   disclaimer: string;
+   logoDarkOnTransparent: boolean;
++  ctaLabel?: string;
++  ctaUrl?: string;
+ };
+ 
+ export type Person = {
+@@ -222,7 +226,7 @@ export type Person = {
+ };
+ 
+ export type FieldToken = {
+-  key: keyof Person | "brand_name" | "website_url";
++  key: keyof Person | "brand_name" | "website_url" | "cta_label" | "cta_url";
+   label: string;
+   group: "employee" | "brand";
+ };
+@@ -236,6 +240,8 @@ export type RenderOptions = {
+   variant: RenderVariant;
+   appearance?: RenderAppearance;
+   mobile?: boolean;
++  width?: number;
++  fluid?: boolean;
+ };
+ 
+ export type DeliverabilityWarning = {
+diff --git a/src/render/html.ts b/src/render/html.ts
+index 71db600..93d036d 100644
+--- a/src/render/html.ts
++++ b/src/render/html.ts
+@@ -1,4 +1,5 @@
+ import { mergeText } from "../model/tokens.ts";
++import { TABLE_WIDTH, contactLabel, hasBlocks, joinedText } from "../signops.ts";
+ import type {
+   Block,
+   BrandKit,
+@@ -17,7 +18,6 @@ const DARK_INK = "#F3F6F6";
+ const DARK_MUTED = "#C5D0D2";
+ const LIGHT_SURFACE = "#FFFFFF";
+ const LOGO_PLATE = "#F4F6F6";
+-const TABLE_WIDTH = 320;
+ 
+ type Paint = {
+   person: Person;
+@@ -25,6 +25,7 @@ type Paint = {
+   appearance: RenderAppearance;
+   mobile: boolean;
+   variantReply: boolean;
++  width: number;
+ };
+ 
+ function safeHex(value: string, fallback: string): string {
+@@ -74,6 +75,7 @@ function hidden(visibility: { hideOnReply: boolean; hideOnMobile: boolean }, pai
+ }
+ 
+ function cellStyle(block: Block, paint: Paint): string {
++  const pad = block.spacing.padding + block.spacing.margin;
+   return [
+     `color:${colorOf(paint.brand, block.style.color, paint.appearance)}`,
+     `font-family:${fontOf(paint.brand, block.style.font)}`,
+@@ -82,8 +84,7 @@ function cellStyle(block: Block, paint: Paint): string {
+     `text-align:${block.style.align}`,
+     `line-height:${block.style.lineHeight}`,
+     `letter-spacing:${block.style.letterSpacing}px`,
+-    `padding:${block.spacing.padding}px`,
+-    `margin:${block.spacing.margin}px`,
++    `padding:${Math.max(pad, 2)}px ${pad}px`,
+   ].join(";");
+ }
+ 
+@@ -96,13 +97,6 @@ function personValue(person: Person, field: string, brand: BrandKit): string {
+   return "";
+ }
+ 
+-function initialsOf(name: string): string {
+-  const parts = name.trim().split(/\s+/).filter(Boolean);
+-  const first = parts[0]?.[0] ?? "";
+-  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? "";
+-  return `${first}${second}`.toUpperCase() || "?";
+-}
+-
+ function imageSrc(source: "brand" | "person" | "custom", custom: string, paint: Paint, kind: "logo" | "photo"): string {
+   if (source === "custom") return safeImageSrc(custom);
+   if (kind === "logo" || source === "brand") return safeImageSrc(paint.brand.logoUrl);
+@@ -115,44 +109,36 @@ function wrapLink(href: string, inner: string, paint: Paint): string {
+   return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+ }
+ 
+-function fieldLabel(field: string, style: "none" | "short" | "full"): string {
+-  if (style === "none") return "";
+-  const short: Record<string, string> = { email: "E", phone: "P", mobile: "M", website_url: "W" };
+-  const full: Record<string, string> = { email: "Email", phone: "Phone", mobile: "Mobile", website_url: "Web" };
+-  const label = style === "short" ? short[field] : full[field];
+-  return label ? `${label} ` : "";
+-}
+ 
+-function renderBlock(block: Block, paint: Paint): string {
++function renderBlock(block: Block, paint: Paint, cell: number): string {
+   if (hidden(block.visibility, paint)) return "";
+   const style = cellStyle(block, paint);
+   switch (block.type) {
+     case "logo": {
+       const src = imageSrc(block.source, block.src, paint, "logo");
+-      const alt = escapeHtml(block.alt || paint.brand.company);
++      if (!src) return "";
++      const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.brand.company);
++      const w = Math.min(block.width, cell);
+       const radius = block.radius ? `border-radius:${block.radius}px;` : "";
+-      const image = src
+-        ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.width}" style="display:block;border:0;width:${block.width}px;height:auto;${radius}" />`
+-        : `<span style="${style};font-weight:700">${escapeHtml(paint.brand.company)}</span>`;
++      const image = `<img src="${escapeHtml(src)}" alt="${alt}" width="${w}" style="display:block;border:0;width:${w}px;height:auto;${radius}" />`;
+       const plated =
+-        src && paint.appearance === "dark"
++        paint.appearance === "dark"
+           ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td style="background:${paint.brand.logoDarkOnTransparent ? LOGO_PLATE : DARK_SURFACE};padding:6px">${image}</td></tr></table>`
+           : image;
+       return wrapLink(block.href || block.style.link, plated, paint);
+     }
+     case "photo": {
+       const src = imageSrc(block.source, block.src, paint, "photo");
+-      const alt = escapeHtml(block.alt || paint.person.display_name);
++      if (!src) return "";
++      const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.person.display_name);
+       const radius = `border-radius:${block.radius}px;`;
+-      const body = src
+-        ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`
+-        : `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="center" valign="middle" width="${block.size}" height="${block.size}" style="background:${safeHex(paint.brand.primary, "#0F766E")};color:#FFFFFF;font-family:${safeFontStack(paint.brand.fontStack)};font-size:${Math.max(12, Math.round(block.size / 2.8))}px;font-weight:700;width:${block.size}px;height:${block.size}px;${radius}">${escapeHtml(initialsOf(paint.person.display_name))}</td></tr></table>`;
++      const body = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`;
+       return wrapLink(block.href || block.style.link, body, paint);
+     }
+     case "text": {
+-      const text = mergeText(block.content, paint.person, paint.brand).trim();
++      const text = joinedText(block.content, paint.person, paint.brand);
+       if (!text) return "";
+-      const body = `<span style="${style}">${escapeHtml(text)}</span>`;
++      const body = escapeHtml(text).replace(/\n/g, "<br>");
+       return wrapLink(block.style.link, body, paint);
+     }
+     case "contact": {
+@@ -160,18 +146,10 @@ function renderBlock(block: Block, paint: Paint): string {
+         .map((field) => {
+           const value = personValue(paint.person, field, paint.brand).trim();
+           if (!value) return "";
+-          const prefix = `${block.icons ? "• " : ""}${fieldLabel(field, block.labelStyle)}`;
++          const prefix = `${block.icons ? "• " : ""}${contactLabel(field, block.labelStyle)}`;
+           const label = `${escapeHtml(prefix)}${escapeHtml(value)}`;
+-          if (field === "email") {
+-            const url = safeUrl(`mailto:${value}`);
+-            return url ? `<a href="${escapeHtml(url)}" style="${style};text-decoration:none">${label}</a>` : `<span style="${style}">${label}</span>`;
+-          }
+-          if (field === "website_url") {
+-            const url = safeUrl(value);
+-            const shown = `${escapeHtml(prefix)}${escapeHtml(value.replace(/^https:\/\//, ""))}`;
+-            return url ? `<a href="${escapeHtml(url)}" style="${style};text-decoration:none" target="_blank" rel="noopener noreferrer">${shown}</a>` : `<span style="${style}">${shown}</span>`;
+-          }
+-          return `<span style="${style}">${label}</span>`;
++          const url = field === "website_url" ? safeUrl(value) : "";
++          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf(paint.brand, block.style.color, paint.appearance)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+         })
+         .filter(Boolean);
+       if (!parts.length) return "";
+@@ -185,17 +163,15 @@ function renderBlock(block: Block, paint: Paint): string {
+       const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint.brand.bannerUrl : ""));
+       const inner =
+         block.mode === "image" && img
+-          ? `<img src="${escapeHtml(img)}" alt="${label}" width="${TABLE_WIDTH}" style="display:block;border:0;width:${TABLE_WIDTH}px;height:auto" />`
++          ? `<img src="${escapeHtml(img)}" alt="${label}" width="${cell}" style="display:block;border:0;width:${cell}px;height:auto" />`
+           : `<span style="display:inline-block;background:${colorOf(paint.brand, block.background, paint.appearance)};color:#FFFFFF;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
+-      return wrapLink(block.href, inner, paint);
++      return wrapLink(block.href || block.style.link, inner, paint);
+     }
+     case "legal": {
+-      const text = mergeText(block.content || paint.brand.disclaimer, paint.person, paint.brand).trim();
+-      if (!text) return "";
+-      return `<span style="${style}">${escapeHtml(text)}</span>`;
++      return escapeHtml(paint.brand.disclaimer);
+     }
+     case "divider": {
+-      const width = Math.round((TABLE_WIDTH * block.widthPercent) / 100);
++      const width = Math.round((cell * block.widthPercent) / 100);
+       const color = colorOf(paint.brand, block.style.color, paint.appearance);
+       return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\u00a0</td></tr></table>`;
+     }
+@@ -209,37 +185,40 @@ function renderBlock(block: Block, paint: Paint): string {
+ }
+ 
+ function boxCss(background: string, borderWidth: number, borderColor: string, padding: number, margin: number): string {
+-  const parts = [`padding:${padding}px`, `margin:${margin}px`];
++  const parts = [`padding:${padding + margin}px`];
+   if (background) parts.push(`background:${background}`);
+-  if (borderWidth > 0 && borderColor) parts.push(`border:${borderWidth}px solid ${borderColor}`);
++  if (borderWidth > 0) parts.push(`border:${borderWidth}px solid ${borderColor || "#D0D5DD"}`);
+   return parts.join(";");
+ }
+ 
+-function renderColumn(column: LayoutColumn, paint: Paint, widthPx: number): string {
+-  const blocks = column.blocks.map((block) => renderBlock(block, paint)).filter(Boolean);
+-  const inner = blocks
+-    .map((html, index) => `<tr><td style="padding-top:${index === 0 ? 0 : 2}px">${html}</td></tr>`)
++function renderColumn(column: LayoutColumn, paint: Paint, widthPx: number, valign: string): string {
++  const inner = column.blocks
++    .map((block) => {
++      let html = renderBlock(block, paint, widthPx);
++      if (block.style.align !== "left" && block.type !== "social") html = html.replace("display:block;", "display:inline-block;vertical-align:top;");
++      return html ? `<tr><td align="${block.style.align}" style="${cellStyle(block, paint)}">${html}</td></tr>` : "";
++    })
+     .join("");
+-  const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${widthPx}" style="border-collapse:collapse;width:${widthPx}px">${inner}</table>`;
+-  return `<td width="${widthPx}" valign="${column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin)}">${table}</td>`;
++  const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%">${inner}</table>`;
++  return `<td width="${widthPx}" valign="${column.valign === "top" ? valign : column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin)}">${table}</td>`;
+ }
+ 
+ function renderRow(row: LayoutRow, paint: Paint): string {
+   if (hidden(row.visibility, paint)) return "";
+   const gapTotal = row.gap * Math.max(0, row.columns.length - 1);
+-  const usable = TABLE_WIDTH - gapTotal;
++  const usable = paint.width - gapTotal;
+   const cells: string[] = [];
+   const widths = row.columns.map((column) => Math.max(24, Math.round((usable * column.width) / 100)));
+   const drift = usable - widths.reduce((sum, width) => sum + width, 0);
+   if (widths.length) widths[widths.length - 1] = Math.max(24, (widths[widths.length - 1] ?? 24) + drift);
+   row.columns.forEach((column, index) => {
+     const widthPx = widths[index] ?? 24;
+-    cells.push(renderColumn(column, paint, widthPx));
++    cells.push(renderColumn(column, paint, widthPx, row.valign));
+     if (index < row.columns.length - 1 && row.gap > 0) {
+       cells.push(`<td width="${row.gap}" style="width:${row.gap}px;font-size:0;line-height:0">\u00a0</td>`);
+     }
+   });
+-  return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${TABLE_WIDTH}" style="border-collapse:collapse;width:${TABLE_WIDTH}px"><tr>${cells.join("")}</tr></table></td></tr>`;
++  return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr>${cells.join("")}</tr></table></td></tr>`;
+ }
+ 
+ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
+@@ -249,16 +228,17 @@ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
+     appearance: options.appearance === "dark" ? "dark" : "light",
+     mobile: options.mobile === true,
+     variantReply: options.variant === "reply",
++    width: options.width ?? TABLE_WIDTH,
+   };
+   const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
+   const body = rows.map((row) => renderRow(row, paint)).join("");
+   return sanitizeHtml(
+-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${TABLE_WIDTH}" style="border-collapse:collapse;width:${TABLE_WIDTH}px;background:${surface}">${body}</table>`,
++    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${paint.width}" style="border-collapse:collapse;width:${options.fluid ? "100%" : `${paint.width}px`};background:${surface}">${body}</table>`,
+   );
+ }
+ 
+ export function renderHtml(doc: SignatureDocument, options: RenderOptions): string {
+-  const rows = options.variant === "reply" ? doc.reply : doc.newMessage;
++  const rows = options.variant === "reply" && hasBlocks(doc.reply) ? doc.reply : doc.newMessage;
+   return renderRows(rows, options);
+ }
+ 
+diff --git a/src/render/social.ts b/src/render/social.ts
+index 743b142..25e9aa1 100644
+--- a/src/render/social.ts
++++ b/src/render/social.ts
+@@ -52,13 +52,13 @@ export function socialIconSrc(item: SocialItem, block: SocialBlock, appearance:
+   const network = item.network;
+   switch (block.iconStyle) {
+     case "brand":
+-      if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `./assets/social/white/${network}.png`;
+-      return `./assets/social/brand/${network}.png`;
++      if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `/static/designer/social/white/${network}.png`;
++      return `/static/designer/social/brand/${network}.png`;
+     case "mono":
+-      return `./assets/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;
++      return `/static/designer/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;
+     case "badge-circle":
+     case "badge-square":
+-      return `./assets/social/white/${network}.png`;
++      return `/static/designer/social/white/${network}.png`;
+     default: {
+       const exhaustive: never = block.iconStyle;
+       return exhaustive;
+diff --git a/src/sanitize/html.ts b/src/sanitize/html.ts
+index 73e3b68..b72d23b 100644
+--- a/src/sanitize/html.ts
++++ b/src/sanitize/html.ts
+@@ -16,7 +16,7 @@ const ALLOWED_ATTRS: Record<string, Set<string>> = {
+   table: new Set(["role", "cellpadding", "cellspacing", "border", "width", "style"]),
+   tbody: new Set([]),
+   tr: new Set([]),
+-  td: new Set(["width", "align", "valign", "style", "colspan"]),
++  td: new Set(["width", "height", "align", "valign", "style", "colspan"]),
+   a: new Set(["href", "style", "target", "rel", "aria-label"]),
+   img: new Set(["src", "alt", "width", "height", "style", "border"]),
+   span: new Set(["style"]),
+@@ -62,14 +62,12 @@ export function safeUrl(value: string): string {
+   }
+ }
+ 
+-const RELATIVE_IMAGE = /^\.\/[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:svg|png|jpe?g|gif|webp)$/i;
+-const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
++const RELATIVE_IMAGE = /^\/(?:static\/designer\/social\/[a-z/-]+\.png|assets\/[0-9]+\/[A-Za-z0-9_][A-Za-z0-9._-]*)$/;
+ 
+ export function safeImageSrc(value: string): string {
+   const trimmed = value.trim();
+   if (!trimmed || trimmed.includes("..") || trimmed.startsWith("//")) return "";
+   if (RELATIVE_IMAGE.test(trimmed)) return trimmed;
+-  if (trimmed.length <= 180_000 && DATA_IMAGE.test(trimmed)) return trimmed;
+   const absolute = safeUrl(trimmed);
+   return absolute.startsWith("https:") ? absolute : "";
+ }

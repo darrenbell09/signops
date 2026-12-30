@@ -200,7 +200,7 @@ def test_s6_cross_org_refs_refused(api):
     assert r.status_code == 422
 
 
-# ---- S7: CSP on / and /static/builder ---------------------------------------------------------
+# ---- S7: CSP on / and /static/designer --------------------------------------------------------
 
 def test_s7_csp_strict_no_cdn(api):
     r = api.get("/")
@@ -212,8 +212,8 @@ def test_s7_csp_strict_no_cdn(api):
     assert "fonts.googleapis" not in csp
     assert "font-src 'self'" in csp
 
-    # Builder assets (may 404 if not yet built — still check CSP on a static path)
-    r2 = api.get("/static/styles.css")
+    r2 = api.get("/static/designer/designer.js")
+    assert r2.status_code == 200
     csp2 = r2.headers.get("content-security-policy", "")
     assert "script-src 'self'" in csp2
 
@@ -552,25 +552,40 @@ def test_s11_gmail_hash_stable_after_sanitize(api):
     assert s1.html == s2.html
 
 
-# ---- S12: builder-bundle CI workflow ----------------------------------------------------------
+# ---- S12: designer-bundle CI workflow ---------------------------------------------------------
 
-def test_s12_builder_bundle_workflow():
-    path = ROOT / ".github/workflows/builder-bundle.yml"
-    assert path.is_file(), "builder-bundle.yml must exist"
+def test_s12_designer_bundle_workflow():
+    path = ROOT / ".github/workflows/designer-bundle.yml"
+    assert path.is_file(), "designer-bundle.yml must exist"
     wf = yaml.safe_load(path.read_text())
     on = wf[True]
     assert "pull_request" in on and "push" in on
     assert on["pull_request"] is None
     paths = on["push"].get("paths") or []
-    assert any("static/builder" in p for p in paths)
-    assert "static/builder/" in path.read_text()
+    assert any("static/designer" in p for p in paths)
     assert wf["permissions"] == {"contents": "read"}
     text = path.read_text()
-    # Workflow rebuilds via build.sh (which runs npm ci + node build.mjs).
-    assert "static/builder/build.sh" in text or ("npm ci" in text and "npm run build" in text)
-    assert "static/builder/dist" in text
-    build_sh = (ROOT / "static/builder/build.sh").read_text()
-    assert "npm ci" in build_sh
+    assert "static/designer/build.sh" in text
+    build_sh = (ROOT / "static/designer" / "build.sh").read_text()
+    sha = "e6043291ac0bb395483a0f3de11ab07e538a8350"
+    assert sha in (ROOT / "static/designer" / "PIN.txt").read_text()
+    assert f'SHA="{sha}"' in build_sh
+    assert list(wf["jobs"]) == ["rebuild-and-diff"]  # required check on main
+    job = wf["jobs"]["rebuild-and-diff"]
+    steps = job["steps"]
+    assert not any("continue-on-error" in s for s in steps)
+    scope = steps[1]
+    assert scope["id"] == "scope" and "if" not in scope
+    assert r"^(static/designer/|\.github/workflows/designer-bundle\.yml$)" in scope["run"]
+    assert all(s["if"] == "steps.scope.outputs.code == 'true'" for s in steps[2:])
+    assert "secrets." not in text
+    fetch, build = steps[-2:]
+    assert fetch["env"]["DESIGNER_SHA"] == sha
+    assert "https://github.com/darrenbell09/signops-designer" in fetch["run"]
+    assert build["env"]["SIGNOPS_DESIGNER_SRC"] and build["run"] == "bash static/designer/build.sh"
+    assert "/static/designer/social/" in (ROOT / "static/designer" / "designer.js").read_text()
+    assert not (ROOT / "static" / "builder").exists()
+    assert not (ROOT / ".github" / "workflows" / "builder-bundle.yml").exists()
 
 
 def test_classic_template_create_unchanged(api):

@@ -12,16 +12,16 @@ is no SignOps-hosted service in this repository.
 | Layer | Technology | Where |
 |---|---|---|
 | Web framework | FastAPI (Python 3.11+), served by uvicorn | `app/main.py` and the routers it includes |
-| IT studio UI | Static HTML, CSS and vanilla JavaScript pages served by FastAPI (no runtime build). The optional Visual Signature Designer is a committed self-hosted bundle under `static/builder/dist/` (Node is build-time / CI only) | `static/` (`index.html`, `directory.html`, `*.js`); `static/builder/` |
+| IT studio UI | Static HTML, CSS and vanilla JavaScript pages served by FastAPI (no runtime build). The optional Visual Signature Designer is a committed, pinned `signops-designer` build under `static/designer/` (Node is build-time / CI only) | `static/` (`index.html`, `directory.html`, `*.js`); `static/designer/` |
 | Data | SQLAlchemy 2. SQLite by default (`data/signops.db`); optional PostgreSQL through `DATABASE_URL` (psycopg 3) | `app/db.py`, `app/models.py` |
-| Rendering | Table-based, email-safe HTML plus plain text, built in Python (Classic, Visual, and Raw HTML modes); advisory deliverability checks on preview | `app/render.py`, `app/signature_html.py`, `app/visual.py`, `app/deliverability.py` |
+| Rendering | Table-based, email-safe HTML plus plain text, built in Python (Classic, Visual, and Raw HTML modes); advisory deliverability checks on preview | `app/render.py`, `app/signature_html.py`, `app/visual*.py`, `app/deliverability.py` |
 | Admin auth | Fail-closed admin token (`SIGNOPS_ADMIN_TOKEN`) and/or OpenID Connect IT sign-in with Microsoft Entra ID or Google | `app/auth.py`, `app/sso.py` |
 | Directory | CSV import; read-only Microsoft Graph sync; read-only Google Admin SDK sync | `app/providers/directory_*.py`, `app/directory_sync.py` |
 | Assets | Local image storage; registered https image URLs | `app/providers/assets_*.py`, `app/images.py` |
 | Delivery | HTML export; Gmail signature push (Gmail API `sendAs`); Outlook add-in; Exchange Online mail flow rule scripts; Google Workspace Content compliance / Append footer runbook | `app/providers/deploy_*.py`, `app/gmail_push.py`, `app/outlook_addin.py`, `app/server_rule.py`, `app/google_server_rule.py` |
 | Outlook add-in | Office.js event-based add-in with nested app authentication (MSAL.js), bundled with esbuild | `addin/outlook/` |
 | Tests | `pytest` for the Python app (some server-rule tests use PowerShell 7); Node's built-in test runner for the add-in | `tests/`, `addin/outlook/test/` |
-| CI | GitHub Actions: `tests` (Python 3.11–3.13), `addin-bundle`, `builder-bundle` (Visual Designer dist drift check), `docker` (GHCR publish) | `.github/workflows/` |
+| CI | GitHub Actions: `tests` (Python 3.11–3.13), `addin-bundle`, `designer-bundle` (rebuilds the pinned Visual Designer and compares), `docker` (GHCR publish) | `.github/workflows/` |
 
 ### Ports and adapters
 
@@ -42,7 +42,7 @@ app/                  FastAPI app: models, auth, rendering, visual, deliverabili
 app/providers/        Directory / asset / deploy adapters
 addin/outlook/        Outlook add-in source, committed bundle, build script and tests
 static/               IT studio console (HTML/JS/CSS) and sample CSV
-static/builder/       Visual Signature Designer (MIT; committed dist/)
+static/designer/      Visual Signature Designer (pinned signops-designer build, Apache 2.0)
 scripts/              Setup wizard, Google helpers, Exchange delegate sync
 tests/                pytest suite
 docs/                 Setup, architecture, troubleshooting and design documents

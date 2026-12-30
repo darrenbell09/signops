@@ -21,7 +21,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 ## Features
 
-- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional **Visual Signature Designer** (IT-only, `@usewaypoint/email-builder` self-hosted bundle) plus Classic and Raw HTML modes; advisory **Deliverability Check** on template preview (local warnings only — never blocks save; includes a dark-mode warning when an uploaded PNG logo is dark on a transparent background); optional compact signature on Outlook replies/forwards
+- Locked signature templates (links, CTA, logo/photo toggles) with a clickable logo capped at 180×60 px; optional **Visual Signature Designer** (IT-only, vendored `signops-designer` package at `static/designer/`) plus Classic and Raw HTML modes; advisory **Deliverability Check** on template preview (local warnings only — never blocks save; includes a dark-mode warning when an uploaded PNG logo is dark on a transparent background); optional compact signature on Outlook replies/forwards
 - Optional **multi-brand kits per tenant** for subsidiaries or email domains inside a single Microsoft 365 or Google Workspace tenant (employee → exact sender domain → template → organization fallback)
 - Optional **internal vs. external signature rules** for the Outlook add-in (exact domain match on To/Cc/Bcc; compact or no signature for internal-only mail; Gmail stays per-mailbox)
 - Versioned **legal notice** with a hidden dedup marker, so threads don't stack notices
@@ -43,9 +43,9 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
 - Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.
 - Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and `/directory` shares the console sidebar.
-- The current designer is restyled, has a layout gallery with a blank template, and shows social icons in its preview.
-- The designer keeps each save tied to the signature it opened, asks before discarding edits, and detaches to HTML built by the server. Every starter layout includes a legal notice block.
-- Design tokens come from `signops-designer` (`tokens/signops.tokens.css`). The console keeps short aliases for existing styles.
+- The Visual Signature Designer is a pinned build of `signops-designer` in `static/designer/`, which replaces EmailBuilder.js. The server validates each design, accepts only `https://` links and builds the table-based HTML that is sent. Older designs migrate automatically; their `mailto:` and `tel:` button links are left out.
+- Social icons in sent signatures are PNGs served by SignOps from `/static/designer/social/`. Set `PUBLIC_BASE_URL` to a public `https://` address so recipients can load them.
+- In the designer you can preview the exact sent HTML for any person, turn on the reply layout and switch to Raw HTML. **Preview sent email** also shows deliverability advice.
 <!-- end console -->
 
 ## Screenshots

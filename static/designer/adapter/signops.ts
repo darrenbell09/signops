@@ -1,0 +1,128 @@
+// SignOps host integration, copied to src/signops.ts when the designer is built.
+import { newId } from "./model/ids.ts";
+import { rowFromBlocks } from "./model/layout.ts";
+import { createBlock } from "./model/ops.ts";
+import { cloneDocument } from "./model/parse.ts";
+import { LAYOUT_PRESETS } from "./model/presets.ts";
+import { STARTERS } from "./model/starters.ts";
+import { defaultStyle } from "./model/style.ts";
+import { mergeText } from "./model/tokens.ts";
+import type { Block, BlockType, BrandKit, LayoutRow, Person, SignatureDocument } from "./model/types.ts";
+
+export type HostOptions = {
+  name?: string;
+  useTemplateCta?: boolean;
+  onChange?: (json: string) => void;
+  onUpload?: (file: File) => Promise<string>;
+  confirmReplace?: () => Promise<boolean>;
+};
+
+export const TABLE_WIDTH = 480;
+export const CONTACT_FIELDS = ["email", "phone", "mobile", "website_url", "office", "company", "department", "job_title"];
+const SHORT: Record<string, string> = { email: "E", phone: "T", mobile: "M", website_url: "W", office: "Office", company: "Company", department: "Dept", job_title: "Title" };
+const FULL: Record<string, string> = { email: "Email", phone: "Phone", mobile: "Mobile", website_url: "Web", office: "Office", company: "Company", department: "Department", job_title: "Title" };
+
+export function contactLabel(field: string, style: string): string {
+  const label = style === "short" ? SHORT[field] : style === "full" ? FULL[field] : "";
+  return label ? `${label}: ` : "";
+}
+
+export function externalOnly(raw: Record<string, unknown>): { external_only?: boolean } {
+  return raw.external_only === true ? { external_only: true } : {};
+}
+
+// Mirrors joined_text() in app/visual_v2_html.py.
+export function joinedText(content: string, person: Person, brand: BrandKit): string {
+  const parts = content.trim().split(/(\s*[·•|/,–—-]\s*)/);
+  const fields = parts.filter((_, i) => i % 2 === 0);
+  if (fields.length < 2 || !fields.every((f) => /^\{\{\s*[a-z_][a-z0-9_]*\s*\}\}$/.test(f.trim()))) {
+    return mergeText(content, person, brand).trim();
+  }
+  let out = "";
+  fields.forEach((field, i) => {
+    const value = mergeText(field, person, brand).trim();
+    if (value) out += (out ? parts[2 * i - 1] : "") + value;
+  });
+  return out;
+}
+
+export function hasBlocks(rows: LayoutRow[]): boolean {
+  return rows.some((row) => row.columns.some((column) => column.blocks.length > 0));
+}
+
+export function newBlock(type: BlockType, host: HostOptions): Block {
+  const block = createBlock(type);
+  if (block.type === "legal") return { ...block, content: "" };
+  if (block.type === "logo") return { ...block, width: 120 };
+  if (block.type === "banner" && host.useTemplateCta) return { ...block, label: "{{cta_label}}", href: "{{cta_url}}" };
+  return block;
+}
+
+// Every non-blank gallery layout carries one legal notice block.
+export function hostRows(rows: LayoutRow[], host: HostOptions): LayoutRow[] {
+  if (!hasBlocks(rows)) return rows;
+  let legal = false;
+  const out = rows.map((row) => ({
+    ...row,
+    id: newId("row"),
+    columns: row.columns.map((column) => ({
+      ...column,
+      id: newId("col"),
+      blocks: column.blocks.map((block): Block => {
+        const id = newId();
+        if (block.type === "legal") {
+          legal = true;
+          return { ...block, id, content: "" };
+        }
+        if (block.type === "logo") return { ...block, id, width: Math.max(block.width, 120) };
+        if (block.type === "banner" && host.useTemplateCta) return { ...block, id, label: "{{cta_label}}", href: "{{cta_url}}" };
+        return { ...block, id };
+      }),
+    })),
+  }));
+  if (!legal) {
+    const block = newBlock("legal", host);
+    out.push(rowFromBlocks([{ ...block, style: defaultStyle({ color: "muted", fontSize: 11 }) }]));
+  }
+  return out;
+}
+
+export function hostStarter(doc: SignatureDocument, host: HostOptions): SignatureDocument {
+  const next = cloneDocument(doc);
+  return { ...next, name: host.name ?? next.name, newMessage: hostRows(next.newMessage, host), reply: hostRows(next.reply, host) };
+}
+
+// Gallery documents as the host receives them (used by the SignOps test suite).
+export function galleryDocuments(host: HostOptions = {}): SignatureDocument[] {
+  const base = STARTERS[0]?.document;
+  if (!base) return [];
+  const presets = LAYOUT_PRESETS.filter((p) => p.id !== "blank").map((p) => hostStarter({ ...base, name: p.name, newMessage: p.rows() }, host));
+  return [...presets, ...STARTERS.filter((s) => s.id !== "blank").map((s) => hostStarter(s.document, host))];
+}
+
+// Shortcuts apply only while the editor is on screen and the user is working in it.
+// Re-rendering drops focus to <body>, so the last place the user interacted decides then.
+export function keyScope(wrap: HTMLElement): { owns: (event: KeyboardEvent) => boolean; stop: () => void } {
+  let inside = false;
+  const track = (event: Event) => {
+    if (event.target instanceof Node && event.target !== document.body) inside = wrap.contains(event.target);
+  };
+  document.addEventListener("pointerdown", track, true);
+  document.addEventListener("focusin", track, true);
+  return {
+    owns(event) {
+      if (!wrap.isConnected || wrap.getClientRects().length === 0 || document.querySelector("dialog[open]")) return false;
+      const target = event.target;
+      if (target instanceof Node && wrap.contains(target)) return true;
+      return inside && (target === document.body || target === document.documentElement);
+    },
+    stop() {
+      document.removeEventListener("pointerdown", track, true);
+      document.removeEventListener("focusin", track, true);
+    },
+  };
+}
+
+export function sameDesign(a: SignatureDocument, b: SignatureDocument): boolean {
+  return JSON.stringify([a.newMessage, a.reply]) === JSON.stringify([b.newMessage, b.reply]);
+}

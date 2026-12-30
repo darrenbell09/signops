@@ -37,6 +37,8 @@ from app.hosts import HostAllowlistMiddleware
 from app.images import ALLOWED, ALLOWED_TYPES_TEXT, HEADER_BYTES, detect_image_type, safe_filename
 from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs, want_hsts
 from app.upload_limit import MAX_CSV_UPLOAD_BYTES, MAX_UPLOAD_BYTES, TOO_LARGE, TOO_LARGE_CSV, UploadLimitMiddleware
+from app import visual as visual_mod
+from app.visual_v2_html import hosted_image_base
 from app import sso  # slice 2e: IT sign-in (OIDC), off unless SSO_PROVIDERS is set
 from app import outlook_addin  # slice 2d: Outlook add-in, off unless OUTLOOK_ADDIN_ENABLED
 from app import setup_wizard
@@ -956,12 +958,12 @@ def _rewrite_asset_urls_for_preview(html: str) -> str:
     settings = get_settings()
     base_url = settings.public_base_url.rstrip("/")
     # Match only URLs that start with our PUBLIC_BASE_URL followed by /assets/{org_id}/
-    pattern = re.escape(base_url) + r'(/assets/\d+/[^"]+)'
-    return re.sub(
-        f'(src="){pattern}',
-        r'\1\2',
-        html
-    )
+    # or the bundled social icons. Visual templates use the https form of a local base.
+    for base in dict.fromkeys((base_url, hosted_image_base(base_url))):
+        if base:
+            pattern = re.escape(base) + r'(/(?:assets/\d+|static/designer/social)/[^"]+)'
+            html = re.sub(f'(src="){pattern}', r'\1\2', html)
+    return html
 
 
 @app.get("/api/employees/{employee_id}/signature", response_model=schemas.RenderOut)
@@ -1741,23 +1743,7 @@ def template_draft_preview(
         try:
             doc = visual_mod.parse_visual_json(payload.visual_json)
             services._reject_cross_org_refs(db, org, doc)
-            # Preview still sanitizes compiled HTML.
-            legal = ""
-            marker = "SIGNOPS-LEGAL"
-            if legal_id:
-                notice = db.get(models.LegalNotice, legal_id)
-                if notice and notice.organization_id == org.id:
-                    legal = notice.body_html
-                    marker = notice.dedup_marker
-            compiled = visual_mod.compile_visual_html(
-                doc, audience=payload.audience, include_legal_html=legal if payload.include_legal else "",
-                legal_marker=marker, compact=(payload.variant == "compact" or payload.compose == "reply"),
-            )
-            from app.signature_html import sanitize_signature
-            clean = sanitize_signature(compiled, block_http_links=True, allow_merge_tokens=True)
-            if not clean.ok:
-                raise visual_mod.VisualValidationError("html_sanitize", "preview HTML failed sanitization")
-            draft.html_body = clean.html
+            services.compile_template_bodies(db, org, draft, doc)
         except Exception as exc:
             from app.visual import VisualValidationError
             if isinstance(exc, (VisualValidationError, ValueError)):

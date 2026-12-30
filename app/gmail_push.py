@@ -29,7 +29,6 @@ from app import leases, models
 from app.config import get_settings
 from app.models import utcnow
 from app.providers.deploy_gmail import GmailDeployProvider, GmailPushError
-from app.render import render_signature
 from app.signature_html import content_hash, normalize_for_compare, sanitize_signature, signature_diff
 
 log = logging.getLogger("signops.gmail_push")
@@ -119,12 +118,30 @@ def resolve_targets(
 
 
 def desired_signature(db: Session, org: models.Organization, emp: models.Employee):
-    from app.services import build_render_context
+    """Render the employee's assigned template (classic / visual / raw_html) for Gmail push.
 
-    ctx = build_render_context(db, org, emp, include_legal=True)
+    Sanitizes once here so errors/warnings (http images, oversized HTML, …) still block the
+    push. ``render_employee`` also sanitizes but discards those signals for API/preview use.
+    """
+    from app.render import render_signature
+    from app.services import (
+        _render_visual_or_raw,
+        build_render_context,
+        resolve_employee_template,
+    )
+
     settings = get_settings()
+    ctx = build_render_context(db, org, emp, include_legal=True)
+    template = resolve_employee_template(db, org, emp)
+    mode = (getattr(template, "editor_mode", None) or "classic").strip().lower()
+    if mode == "classic":
+        raw_html = render_signature(ctx)
+    else:
+        raw_html, _missing = _render_visual_or_raw(
+            db, org, template, ctx, kind="full", audience="external",
+        )
     return sanitize_signature(
-        render_signature(ctx),
+        raw_html,
         settings.gmail_signature_max_chars,
         block_http_links=settings.gmail_block_http_links,
     )

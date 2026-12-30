@@ -8,6 +8,7 @@ import { confirmAction } from "./confirm.js";
 import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
 import { coverage } from "./overview.js";
 import { blankDocument, clearSignatures, initSignatures, showSignatures } from "./signatures.js";
+import { loadDesigner, openDesigner } from "./designer-host.js";
 import { clearAccess, initAccess, showAccess } from "./access.js";
 import { closeInspector, inspectEmployee } from "./inspector.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
@@ -719,88 +720,51 @@ $("#templateForm").addEventListener("submit", async (e) => {
   }
 });
 
-// ---- Phase 5 Visual Designer ---------------------------------------------------------------
+// ---- Phase 5 Visual Designer (signops-designer package) ------------------------------------
 
-let builderLoaded = false;
-// The template the open designer saves to, independent of the Classic form.
-let designer = { id: null, dirty: false };
-
-async function ensureBuilderModule() {
-  if (builderLoaded && window.SignOpsBuilder) return window.SignOpsBuilder;
-  await import("/static/builder/dist/builder.js");
-  builderLoaded = true;
-  return window.SignOpsBuilder;
-}
+// The open designer holds the template it saves to, independent of the Classic form.
+let designer = { id: null, dirty: false, close() {} };
 
 async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
   const root = $("#builderRoot");
-  const classic = $("#classicTemplateLayout");
   const form = $("#templateForm");
-  const session = { id: Number(form?.id?.value) || null, dirty: false };
-  const tpl = state.templates.find((t) => t.id === session.id) || {
-    name: form?.name?.value || "New template",
-    editor_mode: "visual",
-    visual_json: null,
-    html_body: null,
-    compact_html: null,
-    ...draft,
+  const id = Number(form?.id?.value) || null;
+  const tpl = state.templates.find((t) => t.id === id) || {
+    name: form?.name?.value || "New template", editor_mode: "visual", visual_json: null, ...draft,
   };
-  const kits = state.brandKits || [];
-  const kit = kits.find((k) => k.id === tpl.brand_kit_id) || state.org;
-  const logo = state.assets.find((a) => a.id === (kit?.logo_asset_id || state.org?.logo_asset_id));
   try {
-    const SignOpsBuilder = await ensureBuilderModule();
-    classic.hidden = true;
+    const lib = await loadDesigner();
+    designer.close();
+    $("#classicTemplateLayout").hidden = true;
     root.hidden = false;
     $("#closeVisualDesigner").hidden = false;
     $("#openVisualDesigner").hidden = true;
-    SignOpsBuilder.unmount?.();
-    designer = session;
-    SignOpsBuilder.mount(root, {
-      template: tpl,
-      startWithGallery,
-      brandKitSummary: {
-        name: kit?.brand_name || kit?.name || state.org?.name || "",
-        logo_url: logo?.provider === "local" ? `/assets/${logo.provider_ref}` : logo?.public_url || "",
-        has_legal: state.legal.some((n) => n.is_active),
-        cta_label: tpl.cta_label || "",
-        cta_url: tpl.cta_url || "",
-        website_url: kit?.website_url || state.org?.website_url || "",
-        primary_color: kit?.primary_color || state.org?.primary_color,
-        accent_color: kit?.accent_color || state.org?.accent_color,
+    designer = openDesigner(root, lib, {
+      tpl,
+      gallery: startWithGallery,
+      read: () => state,
+      upload: (file) => uploadAsset(file, false),
+      close: async () => {
+        if (await leaveDesigner()) activateTab("signatures");
       },
-      employees: (state.employees || []).filter((e) => e.active !== false).slice(0, 200),
-      fetchPreview: async (body) => api("/api/templates/preview", jsonBody("POST", {
-        ...body, cta_label: tpl.cta_label || "", cta_url: tpl.cta_url || "", brand_kit_id: tpl.brand_kit_id ?? null,
-      })),
-      onSave: async (payload) => {
-        const saved = session.id
-          ? await api(`/api/templates/${session.id}`, jsonBody("PATCH", payload))
-          : await api("/api/templates", jsonBody("POST", payload));
-        session.id = saved.id;
+      onSaved: async (saved) => {
         state.templates = await api("/api/templates");
         fillTemplateForm(state.templates.find((t) => t.id === saved.id));
         renderRollout();
         renderPeopleFilters();
-        setStatus("Template saved.", "ok");
         clearPreviewCache();
-        return saved;
       },
-      onDirtyChange: (dirty) => { session.dirty = dirty; },
-      onNavigateTemplates: async () => {
-        if (await leaveDesigner()) activateTab("signatures");
-      },
-      onOpenClassic: () => leaveDesigner(),
-      onModeChange: () => {},
     });
   } catch (err) {
+    closeVisualDesigner();
     setStatus(`Visual Designer unavailable: ${err.message}`, "err");
   }
 }
 
 function closeVisualDesigner() {
   const root = $("#builderRoot");
-  window.SignOpsBuilder?.unmount?.();
+  designer.close();
+  designer = { id: null, dirty: false, close() {} };
   root.hidden = true;
   root.replaceChildren();
   $("#classicTemplateLayout").hidden = false;
@@ -1487,12 +1451,13 @@ $("#csvFormEmpty").addEventListener("submit", async (e) => {
 async function uploadAsset(file, setAsLogo) {
   const fd = new FormData();
   fd.append("file", file);
-  await api(`/api/assets?set_as_logo=${setAsLogo}`, { method: "POST", body: fd });
+  const asset = await api(`/api/assets?set_as_logo=${setAsLogo}`, { method: "POST", body: fd });
   state.assets = await api("/api/assets");
   state.org = await api("/api/org");
   clearPreviewCache();
   renderAssets();
   fillBrandKitLogoSelect($("#brandKitLogo").value);
+  return asset;
 }
 
 $("#assetForm").addEventListener("submit", async (e) => {

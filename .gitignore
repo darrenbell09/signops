@@ -10,9 +10,6 @@ data/assets/*
 .DS_Store
 node_modules/
 dist/
-# Phase 5: committed builder bundle (Node is build-time only; Docker runtime is Python-only).
-!static/builder/dist/
-!static/builder/dist/**
 *.egg-info/
 .playwright-mcp/
 artifacts/

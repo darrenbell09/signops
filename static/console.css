@@ -178,3 +178,15 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 #serverRule .sandbox-frame { height: 160px; box-shadow: var(--elev-1); }
 #serverRuleForm .check, #serverRuleGoogleForm .check { flex-basis: 100%; min-height: 0; }
 #rulesOverview > section:last-of-type { margin-bottom: var(--space-6); }
+
+/* Designer host */
+.designer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
+.designer-bar select { width: auto; max-width: 260px; }
+.designer-bar .check { margin: 0; }
+.designer-warning { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--warn-soft); }
+.designer-preview { margin: 0 0 var(--space-4); }
+.designer-preview .sandbox-frame { width: 100%; height: 320px; }
+.designer-raw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); align-items: start; }
+.designer-raw { width: 100%; min-height: 420px; font-family: var(--mono); font-size: var(--text-xs); }
+/* Keep console table styles out of the designer's signature tables. */
+.sod-root table, .sod-root td, .sod-root tbody tr:hover td { all: revert; }
