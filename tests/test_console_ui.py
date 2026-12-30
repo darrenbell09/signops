@@ -356,7 +356,8 @@ def test_console_ux_critique_structure():
     assert "@font-face" in css and "IBM Plex Sans" in css and "IBM Plex Mono" in css
     assert "font-display: swap" in css
     assert "ui-serif" not in css and "var(--display)" not in css
-    assert "--accent: #0F766E" in css and "--bg: #F7F7F8" in css
+    assert "--so-accent: #0F766E" in css and "--so-bg: #F7F7F8" in css
+    assert "--accent: var(--so-accent)" in css and "--bg: var(--so-bg)" in css
     assert "--label: #3F3F46" in css  # form labels stay neutral; teal is for interactive only
     assert "color: var(--label)" in css
     assert "background: var(--badge-neutral); color: #71717A" in css  # neutral disabled buttons

@@ -105,8 +105,9 @@ Each PR is stacked on the one before it.
 | R7 | `ui-operate` | Employees, rules, deploy and the directory page |
 | R8 | `ui-designer` | Current designer restyle, gallery, blank template, social icons |
 | R9 | `ui-review` | Independent post-build review and fixes |
-| R10 | later | Swap in the `signops-designer` package after its PR #1 merges |
-| R11 | later | Remaining designer work D1–D10 |
+| R10 | `ui-tokens-designer` | Published `--so-*` tokens and the swap pre-build review |
+| R11 | `ui-designer-swap` | Vendor `signops-designer`, schema-2 compiler, social PNGs, drop EmailBuilder |
+| R12 | later | Remaining designer work D1–D10 |
 
 Every PR updates `README.md` and the status table below, adds tests, and attaches before and after screenshots to the PR. No new environment settings are expected, so `.env.example` changes only if that stops being true.
 
@@ -120,7 +121,7 @@ Every PR updates `README.md` and the status table below, adds tests, and attache
 | 8–14 (setup code, admin, secrets, lockdown, advanced backend, connect) | Owned by #27, #30, #31, #32 |
 | 15 (CSV in wizard) | R4 reuses the existing CSV import; pre-import validation is deferred |
 | 16 (IT sign-in prompt) | Checklist item and Settings status only; snoozing needs server state |
-| D1–D10 | R10 and R11 |
+| D1–D10 | R12 |
 
 ### 5.2 Integration points with open PRs
 
@@ -152,7 +153,7 @@ Disabled buttons in new screens show the reason as visible text.
 
 Interim (R8): restyle `static/builder` with the tokens, make its layout gallery reachable, add a blank visual template, and repair the bundled social icons.
 
-Swap (R10), after `signops-designer` PR #1 merges:
+Swap (R11), after the published tokens land in R10:
 
 1. Vendor a pinned, precompiled build under `static/` and mount it with `mountDesigner(root, options)`.
 2. Add server validation and a server compiler for document schema 2. The server keeps compiling stored HTML; client HTML is never trusted.
@@ -164,7 +165,7 @@ Acceptance criteria for the swap:
 - Logos for every supported social platform (LinkedIn, X, website, GitHub) are self-hosted PNGs and appear in sent signatures. Today the server compiler emits text links, so this needs absolute image URLs in `app/visual.py`.
 - No raw HTML block in visual mode, previews stay sandboxed, deliverability stays advisory, CSP is unchanged.
 
-D1–D10 (gallery, drag and drop, inline chips, undo, preview simulations, brand styling, history, deliverability panel, reply and test send, states) are tracked against the new package in R11. Version history and test send need backend work and their own security review.
+D1–D10 (gallery, drag and drop, inline chips, undo, preview simulations, brand styling, history, deliverability panel, reply and test send, states) are tracked against the new package in R12. Version history and test send need backend work and their own security review.
 
 ## 8. Pre-build security and architecture review
 
@@ -193,7 +194,7 @@ D1–D10 (gallery, drag and drop, inline chips, undo, preview simulations, brand
 | T8 | Unintended actions from the palette or a hash link | Navigation only. Hash values must match a known panel. |
 | T9 | Accidental destructive action | Confirm dialog that defaults to Cancel and states the impact. The server still authorizes. |
 | T10 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY` stay. |
-| T11 | Designer swap imports unsafe HTML or remote assets | R10 needs its own review and sanitizer parity tests. |
+| T11 | Designer swap imports unsafe HTML or remote assets | Covered by section 12; R11 must keep the controls. |
 
 ### 8.3 Architecture
 
@@ -217,8 +218,9 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | R7 Employees, rules, deploy, directory | In review |
 | R8 Designer restyle | In review |
 | R9 Post-build review | In review |
-| R10 Designer package swap | Waiting for `signops-designer` PR #1 |
-| R11 Designer D1–D10 | Waiting for R10 |
+| R10 Published tokens and swap pre-build review | In review |
+| R11 Designer package swap | Planned |
+| R12 Designer D1–D10 extras | Waiting for R11 |
 
 ## 10. Build notes
 
@@ -253,6 +255,46 @@ An independent reviewer checked R1–R8 against T1–T11. The first verdict was 
 | Low | Saving one organization form cleared edits in the other | Fixed |
 | Low | Local logos could be blocked by CSP in the designer | Fixed with a same-origin path |
 | Low | Older panels keep their contents after locking | Accepted for now: unsaved drafts are kept on purpose. The organization name in the header resets |
-| Low | The designer canvas differs from the server output | Partly fixed; full parity is left to R10 |
+| Low | The designer canvas differs from the server output | Partly fixed; full parity is required of R11 |
 
-Also fixed in R9 (from review notes): restore prefers the current design, the detach dialog says when saved raw HTML will be replaced, and new CTA blocks reuse a call to action already set on the template. If the second request of a detached duplicate fails, a visual copy remains in the list.
+Also fixed in R9 (from review notes): restore now prefers the current design, the detach dialog says when saved raw HTML will be replaced, and new CTA blocks reuse a call to action already set on the template. If the second request of a detached duplicate fails, a visual copy remains in the list.
+- **R10:** Adopted the published `signops-designer` tokens (`--so-*`) with console aliases. Pre-build review for the package swap is in section 12.
+
+## 12. Pre-build security and architecture review (designer package swap)
+
+`signops-designer` `main` is the single commit `e604329` (public release squash). R11 vendors that package and replaces the React EmailBuilder bundle. This review is required before that work because sent signature HTML changes.
+
+### 12.1 Trust boundaries
+
+| Surface | Required control |
+|---|---|
+| Designer JS/CSS | Served only from `/static/designer/` on this origin. CSP stays `script-src 'self'` and `font-src 'self'`. |
+| Stored `visual_json` | Untrusted input. Server parses fail-closed; unknown types and versions are refused. |
+| Client `renderHtml()` / canvas HTML | Preview and editor only. Never persisted as `html_body`. Visual saves send JSON; the server compiles. |
+| Sent HTML | Built by the Python compiler, then `sanitize_signature`. Merged again at send with escaped token values and a second sanitize. |
+| Social icon PNGs | Hosted by SignOps under `/static/designer/social/`. Sent HTML uses absolute `https:` URLs derived from `PUBLIC_BASE_URL`. |
+| Legal notices | Still injected as sanitized `LegalNotice.body_html` with the hidden dedup marker. Designer legal text is placement, not a second HTML source. |
+
+### 12.2 Threats added or changed by the swap
+
+| ID | Threat | Required control |
+|---|---|---|
+| T11a | Client HTML (with sample data or relative image URLs) is stored and sent | Visual save payload keeps `html_body: null`. Detach uses the server-compiled body. Tests assert merge fields and refuse sample names. |
+| T11b | `javascript:` / `data:` / `http:` links or images reach a mailbox | Server URL validation (https / mailto / tel / pure `{{token}}`) plus SignOps `sanitize_signature` as the last gate. Designer relative `./assets/…` paths are rewritten to absolute https before sanitize. |
+| T11c | Token values break out of attributes or text | Every merged value is HTML-escaped. URL tokens also pass the https filter. Unknown `{{tokens}}` are refused on save. |
+| T11d | Schema confusion (SignOps v1 vs designer v1 vs schema 2) | Detect SignOps documents by `version` + `root`/`blocks`. Migrate to schema 2 on read. Designer `loadDocument` never sees raw SignOps JSON. |
+| T11e | Custom `data:` photo/logo uploads bypass asset checks | Custom images must go through `/api/assets` and become same-org `/assets/…` https URLs. Data URLs are dropped by the send sanitizer. |
+| T11f | Cross-org asset references in the new tree | Walk logo/photo/banner `src` fields the same way `_reject_cross_org_refs` walks the old block map. |
+| T11g | Outlook / client breakage from non-table HTML | Python compiler emits table-based HTML. CI fixtures compare Outlook-safe structure. |
+| T11h | `@usewaypoint/email-builder` / `insane` remain reachable | Delete `static/builder` and the Dependabot dependency in the same PR. |
+
+### 12.3 Architecture decisions
+
+1. **Vendor a pinned build** of `designer.js`, `designer.css` and social PNGs under `static/designer/`. The production image has no Node. Record the upstream commit SHA and add a rebuild-and-diff CI job.
+2. **Python owns the send path.** Port schema-2 parse, SignOps-v1→v2 migration, and a token-preserving compiler. Do not call Node at request time. The browser may use `renderSignature` for the canvas only.
+3. **Keep Classic and Raw HTML** in SignOps chrome. `mountDesigner` replaces the visual editor only.
+4. **Drop `@usewaypoint/email-builder`** and its transitive `insane` dependency with the swap.
+
+### 12.4 Verdict
+
+Proceed with R11 under the controls above. High findings from the post-build review of R11 must be fixed before the phase is reported ready.
