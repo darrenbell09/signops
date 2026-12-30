@@ -363,7 +363,6 @@
                   <th>Title</th>
                   <th>Dept</th>
                   <th>Template</th>
-                  <th>Brand kit</th>
                   <th>Assigned by</th>
                   <th></th>
                 </tr>
@@ -411,21 +410,8 @@
 
       <section class="panel" id="panel-rollout">
         <h1>Deploy &amp; rollout</h1>
-        <p class="lede">Deploy signatures centrally so licensed users never paste HTML. Department pins still set overrides for who gets which template; group and OU rules are on Assignment rules.</p>
-        <form id="assignForm" class="grid-form">
-          <label>Department
-            <select name="department" id="assignDepartment" required>
-              <option value="">Select a department…</option>
-            </select>
-            <span class="meta" id="deptMatchCount">Pinning sets an override for each matched licensed user in that department.</span>
-          </label>
-          <label>Template
-            <select name="template_id" id="assignTemplate" required></select>
-          </label>
-          <button type="submit" class="btn primary" id="assignPinBtn" disabled>Pin template for a department</button>
-        </form>
-
-        <h2>Centralized IT rollout (no end-user action)</h2>
+        <p class="lede">Deploy signatures centrally so licensed users never paste HTML.</p>
+        <h2 class="first">Centralized IT rollout (no end-user action)</h2>
         <p class="meta rollout-connectors-lede">These paths cover web, desktop, and (with the transport rule) mobile and third-party clients. Status reflects this install’s configuration.</p>
         <div class="card-list rollout-connectors" id="rolloutConnectors">
           <article class="card" id="rolloutOutlook">
@@ -473,6 +459,21 @@
             </div>
           </article>
         </div>
+
+        <h2>Department pins</h2>
+        <p class="meta rollout-connectors-lede">An override for everyone in one department. Prefer group and OU rules on Assignment rules.</p>
+        <form id="assignForm" class="grid-form">
+          <label>Department
+            <select name="department" id="assignDepartment" required>
+              <option value="">Select a department…</option>
+            </select>
+            <span class="meta" id="deptMatchCount">Pinning sets an override for each matched licensed user in that department.</span>
+          </label>
+          <label>Template
+            <select name="template_id" id="assignTemplate" required></select>
+          </label>
+          <button type="submit" class="btn" id="assignPinBtn" disabled>Pin template for a department</button>
+        </form>
 
         <details class="manual-fallback" id="manualFallback">
           <summary>Manual fallback (export-only / no connector)</summary>

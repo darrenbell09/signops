@@ -433,7 +433,6 @@ fieldset.internal-rules-toggles { padding-top: 0; border-top: 0; }
 .brand-kit-swatch { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); }
 .brand-kit-card-actions, .brand-kit-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .brand-kit-card-actions { margin-top: var(--space-3); }
-.brand-kit-cell select.brand-kit-select { min-width: 10rem; max-width: 14rem; min-height: 28px; padding-block: 2px; font-size: var(--text-sm); }
 
 /* ---- Drawers ---- */
 dialog.drawer {

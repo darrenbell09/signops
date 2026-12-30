@@ -259,7 +259,7 @@ function renderBanners() {
     if (drift.reassignments) text += `, ${plural(drift.reassignments, "user")} would keep their template with a new reason`;
     text += ".";
     if (changes.count) text += " Your draft review will include these.";
-    const box = banner("Pending drift", text);
+    const box = banner("Pending drift", text, "status warn");
     box.append(button("Review drift", "btn", () => startReview("drift")));
     wrap.append(box);
   }
@@ -290,7 +290,7 @@ function renderBanners() {
   }
   if (changes.count) {
     if (S.discardConfirm) {
-      const box = banner("Draft", `Discard ${plural(changes.count, "draft change")}?`);
+      const box = banner("Draft", `Discard ${plural(changes.count, "draft change")}?`, "status draft-bar");
       box.append(
         button("Discard", "btn", () => {
           S.discardConfirm = false;
@@ -305,7 +305,7 @@ function renderBanners() {
       );
       wrap.append(box);
     } else {
-      const box = banner("Draft", `Draft: ${plural(changes.count, "rule change")}, not applied.`);
+      const box = banner("Draft", `Draft: ${plural(changes.count, "rule change")}, not applied.`, "status draft-bar");
       if (S.draft.default_template_id === null) {
         // PR #15: rule edits are refused (default_required) while the org has no default template.
         box.append(el("p", "Pick an org default template first: rule changes can't be applied without one.", "err-text"));
