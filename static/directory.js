@@ -8,7 +8,7 @@ import { moveIndicator } from "./shell.js";
 const $ = (sel, root = document) => root.querySelector(sel);
 
 let adminToken = ""; // memory only; never written to storage
-let csrfToken = ""; // IT sign-in session (2e); the session cookie itself is HttpOnly
+let csrfToken = ""; // session CSRF (IT sign-in or first-admin local); the cookie itself is HttpOnly
 
 function setStatus(message, kind = "") {
   const el = $("#status");
@@ -627,36 +627,58 @@ $("#tokenForm").addEventListener("submit", async (event) => {
   }
 });
 
-// IT sign-in (2e): with a live session the page loads straight away; otherwise offer the
-// provider buttons, and the token form only when the server still accepts the admin token.
-async function startSignIn() {
-  const res = await fetch("/auth/config", { cache: "no-store" });
-  if (!res.ok) return;
-  const config = await res.json();
-  if (!config.enabled) return;
-  if (!config.admin_token_accepted) $("#tokenForm").hidden = true;
-  if (!config.ready) {
-    setStatus("IT sign-in is misconfigured on this server. Check the server log.", "err");
-    return;
-  }
-  const me = await fetch("/auth/me", { cache: "no-store" });
-  if (me.ok) {
-    const who = await me.json();
-    csrfToken = who.csrf_token;
-    $("#tokenForm").hidden = true;
-    $("#signinBox").hidden = true;
-    setStatus(`Signed in as ${who.email}${who.role === "admin" ? "" : " (read-only)"}.`, "ok");
-    await refresh();
-    return;
-  }
-  const buttons = $("#signinButtons");
-  buttons.replaceChildren();
-  for (const p of config.providers) {
-    const link = el("a", `Sign in with ${p.label}`, "btn primary");
-    link.href = `/auth/login/${encodeURIComponent(p.id)}`;
-    buttons.append(link, " ");
-  }
-  $("#signinBox").hidden = false;
+function hideTokenPrompt() {
+  $("#tokenForm").hidden = true;
+  const note = document.querySelector(".token-note");
+  if (note) note.hidden = true;
 }
 
-startSignIn().catch((err) => setStatus(err.message, "err"));
+async function startLocalSession() {
+  const res = await fetch("/api/local-session", { cache: "no-store" });
+  if (!res.ok) return false;
+  const who = await res.json();
+  csrfToken = who.csrf_token;
+  hideTokenPrompt();
+  $("#signinBox").hidden = true;
+  setStatus(`Signed in as ${who.email}.`, "ok");
+  await refresh();
+  return true;
+}
+
+// Same admin session as the console: IT sign-in (2e) or first-admin email/password.
+// Token unlock stays available when the server still accepts the admin token.
+async function start() {
+  const res = await fetch("/auth/config", { cache: "no-store" });
+  if (res.ok) {
+    const config = await res.json();
+    if (config.enabled) {
+      if (!config.admin_token_accepted) hideTokenPrompt();
+      if (!config.ready) {
+        setStatus("IT sign-in is misconfigured on this server. Check the server log.", "err");
+        return;
+      }
+      const me = await fetch("/auth/me", { cache: "no-store" });
+      if (me.ok) {
+        const who = await me.json();
+        csrfToken = who.csrf_token;
+        hideTokenPrompt();
+        $("#signinBox").hidden = true;
+        setStatus(`Signed in as ${who.email}${who.role === "admin" ? "" : " (read-only)"}.`, "ok");
+        await refresh();
+        return;
+      }
+      const buttons = $("#signinButtons");
+      buttons.replaceChildren();
+      for (const p of config.providers) {
+        const link = el("a", `Sign in with ${p.label}`, "btn primary");
+        link.href = `/auth/login/${encodeURIComponent(p.id)}`;
+        buttons.append(link, " ");
+      }
+      $("#signinBox").hidden = false;
+      return;
+    }
+  }
+  if (await startLocalSession()) return;
+}
+
+start().catch((err) => setStatus(err.message, "err"));

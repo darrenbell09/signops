@@ -99,9 +99,11 @@ Core rules: render only consumes normalized people + email-safe absolute image U
 ## Directory sync (read-only)
 
 Sync licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant at
-`/directory`. Requires admin access plus your own Entra app registration and/or Google
-service account; see [docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no
-directory writes, no mailbox access.
+`/directory`. The page accepts the same authenticated admin session as the rest of the console
+(IT sign-in or first-admin email and password) and still accepts the admin token when the server
+allows it. You also need your own Entra app registration and/or Google service account; see
+[docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no directory writes, no mailbox
+access.
 
 ## Gmail signature push
 

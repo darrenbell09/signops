@@ -64,7 +64,7 @@ The tokens live in one marked block at the top of `static/styles.css`, mirrored 
 
 Existing panel ids (`panel-org`, `panel-template`, …) are kept, so current code that calls `activateTab()` keeps working. Each destination has a hash link (`/#rules`) that only selects a known panel.
 
-`/directory` stays a separate page. Folding it into the console would mean rewriting its own token and CSRF handling, which this track must not change. It gets the same shell and sidebar, and console links open the right section.
+`/directory` stays a separate page. It gets the same shell and sidebar, and console links open the right section. After the admin-session auth fix it accepts the same authenticated admin session as the console (IT sign-in or first-admin email/password) while keeping token unlock when the server still accepts the admin token; APIs stay fail-closed without either.
 
 Prototype destinations and controls with no SignOps backend (Campaigns, Analytics, Meeting Themes, folders, import, reordering) are left out.
 

@@ -77,7 +77,7 @@ Counted portal and host steps on the recommended certificate path:
 12. Set a calendar reminder before certificate expiry  
 13. Put `M365_TENANT_ID`, `M365_CLIENT_ID`, and `M365_CLIENT_CERT_PATH` in the environment  
 14. Restart SignOps  
-15. Open `/directory`, unlock, click Sync now  
+15. Open `/directory` while signed in (or unlock with the admin token), click Sync now  
 
 **About 15 steps**, plus OpenSSL and environment editing. A client secret is documented only as a fallback.
 

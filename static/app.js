@@ -235,7 +235,9 @@ function setSessionUnlocked(unlocked) {
   } else if (state.org && (SCREENS[activeRoute()] || activeRoute() === "audit")) activateTab(activeRoute());
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
-  if (!state.adminRequired) {
+  // Server sessions use Sign out only; the lock toggle is for in-memory admin-token unlock.
+  const serverSession = !$("#whoami").hidden;
+  if (!state.adminRequired || serverSession) {
     toggle.hidden = true;
     return;
   }
@@ -245,21 +247,25 @@ function setSessionUnlocked(unlocked) {
   toggle.setAttribute("aria-pressed", unlocked ? "true" : "false");
   toggle.setAttribute(
     "aria-label",
-    unlocked ? "Unlocked — click to lock or sign out" : "Locked — click to unlock",
+    unlocked ? "Unlocked — click to lock" : "Locked — click to unlock",
   );
   label.textContent = unlocked ? "Unlocked" : "Locked";
 }
 
+async function endServerSession() {
+  // Same path for Sign out and for any lock that still reaches a live session.
+  try {
+    await api(state.localSession ? "/api/local-logout" : "/auth/logout", { method: "POST" });
+  } catch {
+    // the server ends the session either way once the CSRF check passes; reload to a clean state
+  }
+  setCsrf("");
+  window.location.assign(state.localSession ? "/login" : "/");
+}
+
 async function lockOrSignOutSession() {
-  // OIDC session: same path as Sign out.
-  if (!$("#whoami").hidden) {
-    try {
-      await api("/auth/logout", { method: "POST" });
-    } catch {
-      // session ends once CSRF passes; reload to a clean locked console
-    }
-    setCsrf("");
-    window.location.assign("/");
+  if (!$("#whoami").hidden || state.localSession) {
+    await endServerSession();
     return;
   }
   setToken("");
@@ -1678,14 +1684,8 @@ async function startLocalSession() {
   return true;
 }
 
-$("#signOutBtn").addEventListener("click", async () => {
-  try {
-    await api(state.localSession ? "/api/local-logout" : "/auth/logout", { method: "POST" });
-  } catch {
-    // the server ends the session either way once the CSRF check passes; reload to a clean state
-  }
-  setCsrf("");
-  window.location.assign(state.localSession ? "/login" : "/");
+$("#signOutBtn").addEventListener("click", () => {
+  endServerSession();
 });
 
 async function start() {
