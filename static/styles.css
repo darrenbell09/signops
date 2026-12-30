@@ -468,6 +468,16 @@ dialog.drawer[open] { animation-name: slide-in; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* Standalone first-run page (/setup), which renders <main class="shell"> and links only this file. */
+main.shell { display: block; min-height: 0; width: calc(100% - 32px); padding: 40px; background: var(--surface); border-radius: 12px; box-shadow: var(--elev-2); }
+main.shell form { display: grid; gap: var(--space-4); justify-items: start; margin-top: var(--space-5); }
+main.shell form > label { width: 100%; }
+main.shell form > p { margin: 0; }
+main.shell pre { overflow: auto; padding: var(--space-4); border-radius: 8px; background: var(--bg-tint); font: var(--text-xs)/1.5 var(--mono); }
+main.shell #setupLead { color: var(--muted); }
+main.shell #setupError { padding: var(--space-3); border-radius: 8px; background: var(--err-soft); color: var(--err); }
+main.shell #shownToken { overflow-wrap: anywhere; }
+
 /* Sandboxed previews of stored HTML (sandbox="", srcdoc). */
 .sandbox-frame { width: 100%; border: 0; display: block; background: #fff; border-radius: 6px; }
 .legal-frame { height: 110px; margin-top: var(--space-2); }

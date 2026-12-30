@@ -1,12 +1,13 @@
 import {
   $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, plural, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
 } from "./common.js";
-import { clearPreviewCache, initRules, loadRules, openExplain, ruleLabel, rulesSnapshot, rulesAvailable, showRules } from "./rules.js";
+import { clearPreviewCache, fillPreview, initRules, loadRules, openExplain, ruleLabel, rulesSnapshot, rulesAvailable, showRules } from "./rules.js";
 import { activeRoute, initShell, revealConsole, routeCommands, showRoute } from "./shell.js";
 import { closePalette, initPalette } from "./palette.js";
 import { confirmAction } from "./confirm.js";
 import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
 import { coverage } from "./overview.js";
+import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
 const SAMPLE_VALUE = "__sample__";
@@ -37,6 +38,7 @@ function activateTab(name, { load = true } = {}) {
   showRoute(name);
   if (!load || !state.org) return;
   if (name === "dashboard") showDashboard();
+  if (name === "setup") showGuide();
   if (name === "rules") showRules();
   if (name === "audit") {
     if (!auditReady) {
@@ -68,6 +70,21 @@ function overviewData() {
   return { state, channels, ...rulesSnapshot() };
 }
 initDashboard({ read: overviewData, go: activateTab });
+initGuide({
+  read: overviewData,
+  go: activateTab,
+  editTemplate,
+  fillPreview,
+  importCsv: (file) => importCsv(file),
+  uploadLogo: async (file) => {
+    await uploadAsset(file, true);
+    setStatus("Logo uploaded.", "ok");
+  },
+  saveOrg: async (fields) => {
+    state.org = await api("/api/org", jsonBody("PATCH", fields));
+    orgSaved();
+  },
+});
 
 function paletteCommands() {
   if (!state.sessionUnlocked || !state.org) return [];
@@ -157,7 +174,8 @@ function setSessionUnlocked(unlocked) {
   if (!unlocked) {
     closePalette();
     clearDashboard();
-  } else if (activeRoute() === "dashboard" && state.org) showDashboard();
+    clearGuide();
+  } else if (state.org && ["dashboard", "setup"].includes(activeRoute())) activateTab(activeRoute());
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   if (!state.adminRequired) {
@@ -1224,10 +1242,18 @@ async function loadAll() {
   fillPreviewEmployeeSelect(employees.length ? String(employees[0].id) : SAMPLE_VALUE);
   await refreshPreview();
   refreshTemplatePreview();
-  if (["audit", "dashboard"].includes(activeRoute())) activateTab(activeRoute());
+  if (["audit", "dashboard", "setup"].includes(activeRoute())) activateTab(activeRoute());
 }
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));
+
+function orgSaved() {
+  fillOrgForm(state.org);
+  revealConsole(state.org.name);
+  clearPreviewCache();
+  setStatus("Organization brand saved.", "ok");
+  refreshTemplatePreview();
+}
 
 $("#orgForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1250,11 +1276,7 @@ $("#orgForm").addEventListener("submit", async (e) => {
       internal_signature_mode: form.internal_signature_mode.value || "same",
       internal_domains: parseInternalDomainsInput(form.internal_domains.value),
     }, "PATCH");
-    fillOrgForm(state.org);
-    revealConsole(state.org.name);
-    clearPreviewCache();
-    setStatus("Organization brand saved.", "ok");
-    refreshTemplatePreview();
+    orgSaved();
   } catch (err) {
     setStatus(err.message, "err");
   }
@@ -1365,20 +1387,24 @@ $("#csvFormEmpty").addEventListener("submit", async (e) => {
   }
 });
 
+async function uploadAsset(file, setAsLogo) {
+  const fd = new FormData();
+  fd.append("file", file);
+  await api(`/api/assets?set_as_logo=${setAsLogo}`, { method: "POST", body: fd });
+  state.assets = await api("/api/assets");
+  state.org = await api("/api/org");
+  clearPreviewCache();
+  renderAssets();
+  fillBrandKitLogoSelect($("#brandKitLogo").value);
+}
+
 $("#assetForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
   const file = form.file.files[0];
   if (!file) return;
-  const fd = new FormData();
-  fd.append("file", file);
   try {
-    await api(`/api/assets?set_as_logo=${form.set_as_logo.checked}`, { method: "POST", body: fd });
-    state.assets = await api("/api/assets");
-    state.org = await api("/api/org");
-    clearPreviewCache();
-    renderAssets();
-    fillBrandKitLogoSelect($("#brandKitLogo").value);
+    await uploadAsset(file, form.set_as_logo.checked);
     setStatus("Asset stored through AssetProvider (local). Email-safe URL ready.", "ok");
     form.reset();
     wireFilePicker(form.querySelector(".file-picker"));
