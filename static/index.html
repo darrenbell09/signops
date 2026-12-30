@@ -43,7 +43,7 @@
       </div>
       <div class="nav-group">
         <p class="nav-label">Design &amp; Target</p>
-        <button type="button" class="tab" data-tab="template"><span class="nav-icon" data-icon="signatures" aria-hidden="true"></span>Signatures</button>
+        <button type="button" class="tab" data-tab="signatures"><span class="nav-icon" data-icon="signatures" aria-hidden="true"></span>Signatures</button>
         <button type="button" class="tab" data-tab="rules"><span class="nav-icon" data-icon="rules" aria-hidden="true"></span>Assignment rules</button>
         <button type="button" class="tab" data-tab="people"><span class="nav-icon" data-icon="employees" aria-hidden="true"></span>Employees</button>
       </div>
@@ -77,6 +77,7 @@
       </form>
 
       <nav class="subnav" aria-label="Signatures" hidden>
+        <button type="button" class="subtab" data-tab="signatures">All signatures</button>
         <button type="button" class="subtab" data-tab="template">Editor</button>
         <button type="button" class="subtab" data-tab="preview">Preview &amp; export</button>
       </nav>
@@ -88,6 +89,7 @@
 
       <section class="panel active" id="panel-dashboard"></section>
       <section class="panel" id="panel-setup"></section>
+      <section class="panel" id="panel-signatures"></section>
 
       <section class="panel" id="panel-org">
         <h1>Organization brand kit</h1>
@@ -236,7 +238,7 @@
       <section class="panel" id="panel-template">
         <h1>Signature template</h1>
         <p class="lede">IT owns layout, CTA, and which links appear. End users cannot edit this. Use Visual Designer for drag-and-drop layouts, or keep Classic toggles.</p>
-        <div class="inline-form template-picker-row" style="margin-bottom:12px;">
+        <div class="inline-form template-picker-row">
           <button type="button" class="btn" id="openVisualDesigner">Open Visual Designer</button>
           <button type="button" class="btn ghost" id="closeVisualDesigner" hidden>Back to Classic form</button>
         </div>

@@ -43,7 +43,7 @@ function render(data, activity) {
   const titles = el("div");
   titles.append(el("h1", "Dashboard"), el("p", `Signature coverage and delivery for ${state.org.name}.`, "lede"));
   const actions = el("div", "", "head-actions");
-  actions.append(button("Open setup", "btn", () => ctx.go("setup")), button("Open signatures", "btn primary", () => ctx.go("template")));
+  actions.append(button("Open setup", "btn", () => ctx.go("setup")), button("Open signatures", "btn primary", () => ctx.go("signatures")));
   head.append(titles, actions);
 
   const out = [head];

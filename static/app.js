@@ -7,6 +7,7 @@ import { closePalette, initPalette } from "./palette.js";
 import { confirmAction } from "./confirm.js";
 import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
 import { coverage } from "./overview.js";
+import { blankDocument, clearSignatures, initSignatures, showSignatures } from "./signatures.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
@@ -33,12 +34,12 @@ let state = {
 };
 let auditReady = false;
 let templatePreviewTimer = null;
+const SCREENS = { dashboard: showDashboard, setup: showGuide, signatures: showSignatures };
 
 function activateTab(name, { load = true } = {}) {
   showRoute(name);
   if (!load || !state.org) return;
-  if (name === "dashboard") showDashboard();
-  if (name === "setup") showGuide();
+  SCREENS[name]?.();
   if (name === "rules") showRules();
   if (name === "audit") {
     if (!auditReady) {
@@ -105,10 +106,43 @@ function editTemplate(id) {
   activateTab("template");
 }
 
+initSignatures({
+  read: overviewData,
+  go: activateTab,
+  fillPreview,
+  edit: editTemplate,
+  design: (id) => {
+    editTemplate(id);
+    openVisualDesigner();
+  },
+  create: (blank) => {
+    if (!$("#builderRoot").hidden) closeVisualDesigner();
+    $("#templatePicker").value = "";
+    fillTemplateForm(null);
+    activateTab("template");
+    openVisualDesigner(blank ? { visual_json: blankDocument() } : {});
+  },
+  users: (id) => filterPeople("template", id),
+  duplicate: async (body) => {
+    const saved = await api("/api/templates", jsonBody("POST", body));
+    state.templates = await api("/api/templates");
+    const editing = $("#templateForm").id.value;
+    renderTemplatePicker(Number(editing));
+    if (!editing) $("#templatePicker").value = "";
+    renderRollout();
+    renderPeopleFilters();
+    return saved;
+  },
+});
+
 function findEmployee(emp) {
+  filterPeople("q", emp.email);
+}
+
+function filterPeople(field, value) {
   const f = $("#peopleFilters");
   f.reset();
-  f.q.value = emp.email;
+  f[field].value = String(value);
   state.peoplePage = 1;
   renderEmployees();
   activateTab("people");
@@ -175,7 +209,8 @@ function setSessionUnlocked(unlocked) {
     closePalette();
     clearDashboard();
     clearGuide();
-  } else if (state.org && ["dashboard", "setup"].includes(activeRoute())) activateTab(activeRoute());
+    clearSignatures();
+  } else if (state.org && SCREENS[activeRoute()]) activateTab(activeRoute());
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   if (!state.adminRequired) {
@@ -665,7 +700,7 @@ async function ensureBuilderModule() {
   return window.SignOpsBuilder;
 }
 
-async function openVisualDesigner() {
+async function openVisualDesigner(draft = {}) {
   const root = $("#builderRoot");
   const classic = $("#classicTemplateLayout");
   const form = $("#templateForm");
@@ -676,6 +711,7 @@ async function openVisualDesigner() {
     visual_json: null,
     html_body: null,
     compact_html: null,
+    ...draft,
   };
   const kits = state.brandKits || [];
   const kit = kits.find((k) => k.id === tpl.brand_kit_id) || kits[0] || state.org;
@@ -703,10 +739,15 @@ async function openVisualDesigner() {
           : await api("/api/templates", jsonBody("POST", body));
         state.templates = await api("/api/templates");
         fillTemplateForm(state.templates.find((t) => t.id === saved.id));
+        renderRollout();
+        renderPeopleFilters();
         setStatus("Visual template saved.", "ok");
         clearPreviewCache();
       },
-      onNavigateTemplates: () => closeVisualDesigner(),
+      onNavigateTemplates: () => {
+        closeVisualDesigner();
+        activateTab("signatures");
+      },
       onModeChange: () => {},
     });
   } catch (err) {
@@ -1242,7 +1283,7 @@ async function loadAll() {
   fillPreviewEmployeeSelect(employees.length ? String(employees[0].id) : SAMPLE_VALUE);
   await refreshPreview();
   refreshTemplatePreview();
-  if (["audit", "dashboard", "setup"].includes(activeRoute())) activateTab(activeRoute());
+  if (activeRoute() === "audit" || SCREENS[activeRoute()]) activateTab(activeRoute());
 }
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));

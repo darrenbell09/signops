@@ -40,6 +40,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Press ⌘K or Ctrl+K to jump to any screen, signature or licensed user.
 - The console opens on a dashboard with coverage, pending drift, delivery channels, a setup checklist and recent activity.
 - Setup offers an Easy or Advanced guided path through brand, licensed users, signatures and delivery.
+- Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
 <!-- end console -->
 
 ## Screenshots

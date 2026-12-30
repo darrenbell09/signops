@@ -17,7 +17,7 @@ export function activeRoute() {
 
 export function showRoute(name) {
   let primary = name;
-  for (const nav of $$(".subnav")) {
+  for (const nav of $$("nav.subnav")) {
     const tabs = $$(".subtab", nav);
     const inside = tabs.some((b) => b.dataset.tab === name);
     nav.hidden = !inside;
