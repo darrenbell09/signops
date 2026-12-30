@@ -1,6 +1,7 @@
 // Dashboard: the landing screen. Read-only; every action navigates elsewhere.
 import { $, api, button, el, fmt, num, plural } from "./common.js";
 import { auditLabel, recentEvents } from "./audit.js";
+import { pageHead, row, section } from "./ui.js";
 import { allRules, checklist, coverage } from "./overview.js";
 
 let ctx = null;
@@ -39,13 +40,9 @@ export async function showDashboard() {
 function render(data, activity) {
   const { state, rules, channels } = data;
   const { active, covered } = coverage(state.employees, state.templates);
-  const head = el("div", "", "page-head");
-  const titles = el("div");
-  titles.append(el("h1", "Dashboard"), el("p", `Signature coverage and delivery for ${state.org.name}.`, "lede"));
-  const actions = el("div", "", "head-actions");
-  actions.append(button("Open setup", "btn", () => ctx.go("setup")), button("Open signatures", "btn primary", () => ctx.go("signatures")));
-  head.append(titles, actions);
 
+  const head = pageHead("Dashboard", `Signature coverage and delivery for ${state.org.name}.`,
+    button("Open setup", "btn", () => ctx.go("setup")), button("Open signatures", "btn primary", () => ctx.go("signatures")));
   const out = [head];
   if (rules?.drift) {
     const box = el("div", "", "status warn banner", { role: "region", "aria-label": "Pending drift" });
@@ -81,23 +78,6 @@ function metric(label, value) {
   const box = el("div");
   box.append(el("dt", label), el("dd", value));
   return box;
-}
-
-function section(title, aside, body) {
-  const sec = el("section", "", "block");
-  const head = el("div", "", "section-head");
-  head.append(el("h2", title), aside);
-  sec.append(head, body);
-  return sec;
-}
-
-function row(title, detail, end) {
-  const r = el("div", "", "row");
-  const text = el("div", "", "row-text");
-  text.append(el("span", title));
-  if (detail) text.append(el("span", detail, "meta"));
-  r.append(text, end);
-  return r;
 }
 
 function checklistSection(items) {

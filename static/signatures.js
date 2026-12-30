@@ -2,6 +2,7 @@
 import { $, $$, button, el, plural, setStatus } from "./common.js";
 import { allRules } from "./overview.js";
 import { moveIndicator } from "./shell.js";
+import { pageHead } from "./ui.js";
 
 const MODES = { classic: "Classic", visual: "Visual", raw_html: "Raw HTML" };
 const FILTERS = [["all", "All"], ["used", "In use"], ["unused", "Unused"]];
@@ -76,13 +77,9 @@ export function clearSignatures() {
 
 export function showSignatures() {
   const rows = signatureRows(ctx.read());
-  const head = el("div", "", "page-head");
-  const titles = el("div");
-  titles.append(el("h1", "Signatures"), el("p", "IT-owned designs. Assignment rules decide who gets which one.", "lede"));
-  const actions = el("div", "", "head-actions");
-  actions.append(button("Start blank", "btn", () => ctx.create(true)), button("New Signature", "btn primary", () => ctx.create(false)));
-  head.append(titles, actions);
 
+  const head = pageHead("Signatures", "IT-owned designs. Assignment rules decide who gets which one.",
+    button("Start blank", "btn", () => ctx.create(true)), button("New Signature", "btn primary", () => ctx.create(false)));
   const root = $("#panel-signatures");
   if (!rows.length) {
     const empty = el("div", "", "empty-panel");

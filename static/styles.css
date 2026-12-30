@@ -423,8 +423,7 @@ details[open] > summary { margin-bottom: var(--space-2); }
 .preview-card iframe { width: 100%; height: 200px; border: 0; display: block; }
 .preview-card p { margin: 10px 12px; }
 
-.brand-kits-section { margin-top: 48px; padding-top: var(--space-6); border-top: 1px solid var(--line); }
-.brand-kits-section h2 { margin-top: 0; }
+fieldset.internal-rules-toggles { padding-top: 0; border-top: 0; }
 .brand-kit-list { display: grid; gap: var(--space-3); margin: 0 0 var(--space-5); max-width: 760px; }
 .brand-kit-card { border-radius: var(--radius); padding: var(--space-4) 20px; background: var(--surface); box-shadow: var(--elev-1); }
 .brand-kit-card p { margin: 0; }

@@ -8,6 +8,7 @@ import { confirmAction } from "./confirm.js";
 import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
 import { coverage } from "./overview.js";
 import { blankDocument, clearSignatures, initSignatures, showSignatures } from "./signatures.js";
+import { clearAccess, initAccess, showAccess } from "./access.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 
@@ -34,7 +35,7 @@ let state = {
 };
 let auditReady = false;
 let templatePreviewTimer = null;
-const SCREENS = { dashboard: showDashboard, setup: showGuide, signatures: showSignatures };
+const SCREENS = { dashboard: showDashboard, setup: showGuide, signatures: showSignatures, access: showAccess };
 
 function activateTab(name, { load = true } = {}) {
   showRoute(name);
@@ -71,6 +72,7 @@ function overviewData() {
   return { state, channels, ...rulesSnapshot() };
 }
 initDashboard({ read: overviewData, go: activateTab });
+initAccess({ read: overviewData });
 initGuide({
   read: overviewData,
   go: activateTab,
@@ -81,10 +83,7 @@ initGuide({
     await uploadAsset(file, true);
     setStatus("Logo uploaded.", "ok");
   },
-  saveOrg: async (fields) => {
-    state.org = await api("/api/org", jsonBody("PATCH", fields));
-    orgSaved();
-  },
+  saveOrg,
 });
 
 function paletteCommands() {
@@ -210,6 +209,7 @@ function setSessionUnlocked(unlocked) {
     clearDashboard();
     clearGuide();
     clearSignatures();
+    clearAccess();
   } else if (state.org && SCREENS[activeRoute()]) activateTab(activeRoute());
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
@@ -332,10 +332,11 @@ function fillOrgForm(org) {
   $("#accentColorHex").value = String(form.accent_color.value).toUpperCase();
   form.font_stack.value = org.font_stack || "Arial, Helvetica, sans-serif";
   $$("#fontPresets .chip").forEach((c) => c.classList.toggle("active", c.dataset.font === form.font_stack.value));
+  const internal = $("#internalForm");
   const mode = org.internal_signature_mode || "same";
-  form.internal_signature_mode.value = ["same", "compact", "none"].includes(mode) ? mode : "same";
+  internal.internal_signature_mode.value = ["same", "compact", "none"].includes(mode) ? mode : "same";
   const domains = Array.isArray(org.internal_domains) ? org.internal_domains : [];
-  form.internal_domains.value = domains.join(", ");
+  internal.internal_domains.value = domains.join(", ");
 }
 
 function brandKitLabel(kit) {
@@ -1288,6 +1289,11 @@ async function loadAll() {
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));
 
+async function saveOrg(fields) {
+  state.org = await api("/api/org", jsonBody("PATCH", fields));
+  orgSaved();
+}
+
 function orgSaved() {
   fillOrgForm(state.org);
   revealConsole(state.org.name);
@@ -1308,16 +1314,27 @@ $("#orgForm").addEventListener("submit", async (e) => {
   form.primary_color.value = primary;
   form.accent_color.value = accent;
   try {
-    state.org = await jsonPost("/api/org", {
+    await saveOrg({
       name: form.name.value,
       website_url: form.website_url.value,
       primary_color: primary,
       accent_color: accent,
       font_stack: form.font_stack.value,
+    });
+  } catch (err) {
+    setStatus(err.message, "err");
+  }
+});
+
+$("#internalForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  try {
+    await saveOrg({
       internal_signature_mode: form.internal_signature_mode.value || "same",
       internal_domains: parseInternalDomainsInput(form.internal_domains.value),
-    }, "PATCH");
-    orgSaved();
+    });
+    setStatus("Internal domains saved.", "ok");
   } catch (err) {
     setStatus(err.message, "err");
   }
