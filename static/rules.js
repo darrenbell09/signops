@@ -46,6 +46,11 @@ export function initRules(context) {
   });
 }
 
+// Signing out discards the draft, so the unload guard must not keep the page open.
+export function discardDraft() {
+  S.draft = null;
+}
+
 // ---- helpers ----------------------------------------------------------------------------
 
 const keyOf = (r) => `${r.kind}:${r.source}:${r.group_external_id}`;

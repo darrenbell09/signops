@@ -38,7 +38,7 @@ from pydantic import BaseModel
 from sqlalchemy import event, func, text
 from sqlalchemy.orm import Session
 
-from app import install_key, models, services
+from app import install_key, models, services, setup_wizard
 from app.config import get_settings
 from app.db import begin_immediate, get_db
 
@@ -1010,6 +1010,8 @@ def login(provider: str, request: Request, db: Session = Depends(get_db)) -> Res
         db.commit()
     url, browser = start_login(db, provider, partition)
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
+    if _fetch_site_ok(request):
+        _end_local_session(db, request, response)
     _cookie(response, LOGIN_COOKIE, browser, LOGIN_TTL_SECONDS)
     return response
 
@@ -1092,6 +1094,7 @@ def me(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
 def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     raw = request.cookies.get(SESSION_COOKIE, "")
     row = db.get(models.ConsoleSession, _sha256(raw)) if raw and len(raw) <= 200 else None
+    response = Response(status_code=204)
     if row is not None:
         if not csrf_ok(request, row):
             raise HTTPException(403, {"code": "csrf", "message": "Request refused (CSRF check). Reload the page."})
@@ -1099,9 +1102,16 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
         db.delete(row)
         _audit(db, "signout", f"{row.provider}: {email}", email)
         db.commit()
-    response = Response(status_code=204)
+        _end_local_session(db, request, response)
     _clear_cookie(response, SESSION_COOKIE)
     return response
+
+
+def _end_local_session(db: Session, request: Request, response: Response) -> None:
+    """The gate prefers a first-admin session, so one must not outlive IT sign-in or sign-out."""
+    if setup_wizard.drop_browser_session(db, request, setup_wizard.LOCAL_COOKIE, local=True):
+        db.commit()
+        setup_wizard.clear_local_cookie(response, request)
 
 
 # ---- console users (role management) ---------------------------------------------------------

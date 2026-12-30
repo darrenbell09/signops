@@ -828,7 +828,8 @@ def test_console_sends_csrf_and_keeps_read_only_users_signed_in():
     assert 'code !== "read_only"' in common
     assert "localStorage" not in common and "sessionStorage" not in common
     app_js = _static("app.js")
-    assert 'rawFetch("/auth/me")' in app_js and 'api("/auth/logout", { method: "POST" })' in app_js
+    assert 'rawFetch("/auth/me")' in app_js
+    assert "await endSession(state.localSession)" in app_js and '"/auth/logout"' in common
     assert "encodeURIComponent(p.id)" in app_js
 
 

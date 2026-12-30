@@ -97,6 +97,39 @@ export async function rawFetch(path, options = {}) {
   return fetch(path, { ...options, headers, cache: "no-store" });
 }
 
+export const SIGN_OUT_FAILED = "Couldn't sign out, so you may still be signed in. Try again.";
+
+// Ends this browser's server session and returns where to sign in again. Throws unless the
+// server confirms the session is gone, so a failed logout never looks like a successful one.
+export async function endSession(local, csrf = csrfToken) {
+  const [logoutPath, sessionPath, next] = local
+    ? ["/api/local-logout", "/api/local-session", "/login"]
+    : ["/auth/logout", "/auth/me", "/"];
+  const opts = { cache: "no-store", redirect: "error" };
+  const post = (token) => fetch(logoutPath, {
+    ...opts, method: "POST", headers: token ? { "X-CSRF-Token": token } : {},
+  });
+  let res = await post(csrf);
+  if (res.status === 403) {
+    // Stale CSRF token, for example after signing in again in another tab. Retry once.
+    const me = await fetch(sessionPath, opts);
+    if (me.ok) res = await post((await me.json()).csrf_token);
+    else if (me.status === 401) res = await post("");
+  }
+  const ended = local
+    ? res.status === 200 && (await res.json().catch(() => null))?.ok === true
+    : res.status === 204;
+  if (!ended) throw new ApiError(SIGN_OUT_FAILED, res.status);
+  return next;
+}
+
+// A page restored from the back/forward cache may predate a sign-out: load it again.
+export function reloadWhenRestored() {
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) window.location.reload();
+  });
+}
+
 // Field names in the API → the labels the console shows for them.
 const FIELD_LABELS = {
   website_url: "Website URL",
@@ -140,7 +173,7 @@ export async function api(path, options = {}) {
     } else {
       message = JSON.stringify(detail);
     }
-    if (credentialLost(res.status, code) && authLost) authLost();
+    if (credentialLost(res.status, code) && authLost) authLost(res.status);
     throw new ApiError(message, res.status, code, detail);
   }
   return data;
@@ -154,7 +187,7 @@ export function jsonBody(method, body) {
 export async function download(path, filename) {
   const res = await rawFetch(path);
   if (!res.ok) {
-    if (res.status === 401 && authLost) authLost();
+    if (res.status === 401 && authLost) authLost(401);
     throw new ApiError(`Download failed (${res.status})`, res.status);
   }
   const blob = await res.blob();

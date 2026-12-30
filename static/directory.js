@@ -1,6 +1,6 @@
 // Directory sync admin page. All directory data is rendered with textContent (never
 // innerHTML) because names and group titles come from an external system.
-import { sandboxFrame } from "./common.js";
+import { endSession, reloadWhenRestored, sandboxFrame, SIGN_OUT_FAILED } from "./common.js";
 import { confirmAction } from "./confirm.js";
 import { emptyRow, initSections } from "./directory-nav.js";
 import { moveIndicator } from "./shell.js";
@@ -8,7 +8,16 @@ import { moveIndicator } from "./shell.js";
 const $ = (sel, root = document) => root.querySelector(sel);
 
 let adminToken = ""; // memory only; never written to storage
-let csrfToken = ""; // IT sign-in session (2e); the session cookie itself is HttpOnly
+let csrfToken = ""; // session CSRF (IT sign-in or first-admin local); the cookie itself is HttpOnly
+let localSession = false;
+
+// The session ended while the page was open: reloading drops the loaded data.
+function sessionLost(status) {
+  if (status !== 401 || !csrfToken) return;
+  csrfToken = "";
+  $("#signOutBtn").hidden = true;
+  if (document.body.classList.contains("is-ready")) window.location.reload();
+}
 
 function setStatus(message, kind = "") {
   const el = $("#status");
@@ -31,6 +40,7 @@ async function api(path, options = {}) {
     data = text;
   }
   if (!res.ok) {
+    sessionLost(res.status);
     const detail = data?.detail || res.statusText;
     if (detail && typeof detail === "object" && detail.message) {
       const err = new Error(detail.code ? `${detail.code}: ${detail.message}` : detail.message);
@@ -548,6 +558,7 @@ $("#serverRuleGoogleBundle").addEventListener("click", async () => {
       headers, cache: "no-store",
     });
     if (!res.ok) {
+      sessionLost(res.status);
       let detail = res.statusText;
       try {
         const data = await res.json();
@@ -627,28 +638,60 @@ $("#tokenForm").addEventListener("submit", async (event) => {
   }
 });
 
-// IT sign-in (2e): with a live session the page loads straight away; otherwise offer the
-// provider buttons, and the token form only when the server still accepts the admin token.
-async function startSignIn() {
-  const res = await fetch("/auth/config", { cache: "no-store" });
-  if (!res.ok) return;
-  const config = await res.json();
-  if (!config.enabled) return;
-  if (!config.admin_token_accepted) $("#tokenForm").hidden = true;
+$("#signOutBtn").addEventListener("click", async () => {
+  try {
+    window.location.replace(await endSession(localSession, csrfToken));
+  } catch {
+    setStatus(SIGN_OUT_FAILED, "err");
+  }
+});
+
+// False when the session ended before the page loaded; the sign-in options are shown then.
+async function openWithSession(who, label) {
+  csrfToken = who.csrf_token;
+  $("#signOutBtn").hidden = false;
+  setStatus(label, "ok");
+  try {
+    await refresh();
+  } catch (err) {
+    if (csrfToken) throw err;
+  }
+  if (csrfToken) return true;
+  localSession = false;
+  setStatus("Your session ended. Sign in again.", "err");
+  return false;
+}
+
+// Same admin session as the console, checked in the same order as the server gate.
+// Without one, offer sign-in and the token form when the server still accepts the token.
+async function start() {
+  const health = await api("/api/health");
+  if (health.local_login) {
+    const res = await fetch("/api/local-session", { cache: "no-store" });
+    if (res.ok) {
+      const who = await res.json();
+      localSession = true;
+      if (await openWithSession(who, `Signed in as ${who.email}.`)) return;
+    }
+  }
+  if (!health.sso_enabled) {
+    $("#localLoginLink").hidden = !health.local_login;
+    $("#tokenForm").hidden = false;
+    return;
+  }
+  const config = await api("/auth/config");
   if (!config.ready) {
+    $("#tokenForm").hidden = !config.admin_token_accepted;
     setStatus("IT sign-in is misconfigured on this server. Check the server log.", "err");
     return;
   }
   const me = await fetch("/auth/me", { cache: "no-store" });
   if (me.ok) {
     const who = await me.json();
-    csrfToken = who.csrf_token;
-    $("#tokenForm").hidden = true;
-    $("#signinBox").hidden = true;
-    setStatus(`Signed in as ${who.email}${who.role === "admin" ? "" : " (read-only)"}.`, "ok");
-    await refresh();
-    return;
+    if (await openWithSession(who, `Signed in as ${who.email}${who.role === "admin" ? "" : " (read-only)"}.`)) return;
   }
+  $("#tokenForm").hidden = !config.admin_token_accepted;
+  $("#localLoginLink").hidden = !health.local_login;
   const buttons = $("#signinButtons");
   buttons.replaceChildren();
   for (const p of config.providers) {
@@ -659,4 +702,5 @@ async function startSignIn() {
   $("#signinBox").hidden = false;
 }
 
-startSignIn().catch((err) => setStatus(err.message, "err"));
+reloadWhenRestored();
+start().catch((err) => setStatus(err.message, "err"));
