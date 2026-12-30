@@ -131,13 +131,17 @@ def test_social_falls_back_to_text_without_an_https_base():
 def test_output_is_table_based():
     html = build(NAME, {"type": "spacer"}, {"type": "legal"}, {"type": "divider"}, include_legal_html="N")
     assert "a<br>b" in sent({"type": "text", "content": "a\nb"})
-    assert "<div" not in html and html.startswith("<table")
+    # Dark-mode meta/style prefix, then a root table (no free-floating <div>).
+    assert "<div" not in html and "<table" in html
+    assert html.lstrip().startswith("<meta") or html.startswith("<table")
 
 
 def test_empty_fields_collapse_with_their_separators():
     contact = {"type": "contact", "fields": ["email", "phone", "mobile"], "separator": " · ", "labelStyle": "full"}
     html = sent(contact, mobile="555")
-    assert html.count("·") == 1 and "Phone" not in html and "data-" not in html
+    assert html.count("·") == 1 and "Phone" not in html
+    # Collapse markers are gone after merge; dark-mode CSS may still mention data-ogsc.
+    assert "data-collapse" not in html and "data-sep" not in html
     stacked = sent({**contact, "layout": "stack"}, mobile="555")
     assert stacked.count("<br>") == 1
     joined = sent({"type": "text", "content": "{{job_title}} · {{department}}"}, department="Ops")

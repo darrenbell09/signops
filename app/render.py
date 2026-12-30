@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 
+from app.dark_mode import LIGHT_INK, LIGHT_MUTED, LIGHT_ON_BRAND
 from app.links import https_link_or_empty
 
 # Company logo box in signatures. Modern clients use max-* CSS; classic Outlook (Word) uses the
@@ -129,7 +130,7 @@ def _line(label: str, value: str, color: str, font: str) -> str:
     return (
         f'<tr><td style="font-family:{_e(font)};font-size:12px;line-height:18px;'
         f'color:{_e(color)};padding:0 0 2px 0;">'
-        f'<span style="color:#667085;">{_e(label)}:</span> {_e(value)}'
+        f'<span style="color:{LIGHT_MUTED};">{_e(label)}:</span> {_e(value)}'
         f"</td></tr>"
     )
 
@@ -174,7 +175,7 @@ def _full_legal_row(ctx: RenderContext) -> str:
     return (
         f'<tr><td style="padding:14px 0 0 0;border-top:1px solid #EAECF0;">'
         f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
-        f'line-height:14px;color:#667085;">{ctx.legal_html}</div>'
+        f'line-height:14px;color:{LIGHT_MUTED};">{ctx.legal_html}</div>'
         f"{hidden_dedup_marker_html(ctx.legal_marker)}"
         f"</td></tr>"
     )
@@ -189,7 +190,7 @@ def _compact_legal_block(ctx: RenderContext) -> str:
         return (
             f'<div style="padding:8px 0 0 0;border-top:1px solid #EAECF0;">'
             f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
-            f'line-height:14px;color:#667085;">{ctx.legal_html}</div>'
+            f'line-height:14px;color:{LIGHT_MUTED};">{ctx.legal_html}</div>'
             f"{marker}</div>"
         )
     # Marker only: keeps transport-rule dedup without the wall-of-text on replies.
@@ -204,7 +205,7 @@ def render_compact_signature(ctx: RenderContext) -> str:
     contact_bits: list[str] = []
     if ctx.email:
         contact_bits.append(
-            f'<a href="mailto:{_e(ctx.email)}" style="color:#101828;text-decoration:none;">'
+            f'<a href="mailto:{_e(ctx.email)}" style="color:{LIGHT_INK};text-decoration:none;">'
             f"{_e(ctx.email)}</a>"
         )
     phone = ctx.phone or ctx.mobile
@@ -223,7 +224,7 @@ def render_compact_signature(ctx: RenderContext) -> str:
     )
     contact_row = (
         f'<div style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
-        f'color:#101828;padding:0;">{contact}</div>'
+        f'color:{LIGHT_INK};padding:0;">{contact}</div>'
         if contact
         else ""
     )
@@ -268,11 +269,11 @@ def render_signature(ctx: RenderContext, *, variant: str = "full") -> str:
 
     details = "".join(
         [
-            _line("Title", ctx.job_title, "#101828", ctx.font_stack),
-            _line("Dept", ctx.department, "#101828", ctx.font_stack),
-            _line("Email", ctx.email, "#101828", ctx.font_stack),
-            _line("Phone", ctx.phone, "#101828", ctx.font_stack),
-            _line("Mobile", ctx.mobile, "#101828", ctx.font_stack),
+            _line("Title", ctx.job_title, LIGHT_INK, ctx.font_stack),
+            _line("Dept", ctx.department, LIGHT_INK, ctx.font_stack),
+            _line("Email", ctx.email, LIGHT_INK, ctx.font_stack),
+            _line("Phone", ctx.phone, LIGHT_INK, ctx.font_stack),
+            _line("Mobile", ctx.mobile, LIGHT_INK, ctx.font_stack),
         ]
     )
 
@@ -291,7 +292,7 @@ def render_signature(ctx: RenderContext, *, variant: str = "full") -> str:
         cta = (
             f'<tr><td style="padding:12px 0 0 0;">'
             f'<a href="{_e(_https(ctx.cta_url))}" style="background:{_e(ctx.accent_color)};'
-            f'color:#ffffff;font-family:{_e(ctx.font_stack)};font-size:12px;'
+            f'color:{LIGHT_ON_BRAND};font-family:{_e(ctx.font_stack)};font-size:12px;'
             f'font-weight:bold;text-decoration:none;padding:8px 14px;'
             f'border-radius:4px;display:inline-block;">{_e(ctx.cta_label)}</a>'
             f"</td></tr>"

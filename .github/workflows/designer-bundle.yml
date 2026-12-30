@@ -55,7 +55,7 @@ jobs:
       - name: Fetch the pinned designer source
         if: steps.scope.outputs.code == 'true'
         env:
-          DESIGNER_SHA: e6043291ac0bb395483a0f3de11ab07e538a8350
+          DESIGNER_SHA: 9a7a93ec4599a18ba6ca44c00d67282683da4eff
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_TERMINAL_PROMPT: "0"

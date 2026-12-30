@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from app.dark_mode import dark_mode_head, resolve_dark_colors
 from app.visual_v2_blocks import compile_block
 from app.visual_v2_html import Ctx, collapse, collapse_all, hosted_image_base, skipped, table
 
@@ -108,12 +109,29 @@ def compile_schema2(
     legal_marker: str = "SIGNOPS-LEGAL",
     compact: bool = False,
     public_base_url: str = "",
+    primary_color: str = "#0B3D2E",
+    accent_color: str = "#C45C26",
 ) -> str:
     """Compile a parsed schema-2 document. ``{{tokens}}`` stay unresolved.
 
     An empty reply layout falls back to the new-message layout.
+    Light-mode colors stay inline; a small allowlisted ``<style>`` + ``color-scheme``
+    meta block remaps text / links / icons for clients that honor dark mode.
     """
-    ctx = Ctx(audience, include_legal_html, legal_marker, compact, hosted_image_base(public_base_url))
+    dark = resolve_dark_colors(
+        doc.get("darkMode"),
+        primary=primary_color,
+        accent=accent_color,
+    )
+    base = hosted_image_base(public_base_url)
+    ctx = Ctx(audience, include_legal_html, legal_marker, compact, base, dark)
     tree = doc["reply"] if compact and _has_blocks(doc["reply"]) else doc["newMessage"]
     body = "".join(_row(row, ctx) for row in tree)
-    return table(body, f' width="{TABLE_WIDTH}"', f"border-collapse:collapse;width:{TABLE_WIDTH}px;")
+    # Icon swap CSS only when we can host both light and dark PNG variants.
+    head = dark_mode_head(dark, include_icon_swap=bool(base))
+    root = table(
+        body,
+        f' class="so-root" width="{TABLE_WIDTH}"',
+        f"border-collapse:collapse;width:{TABLE_WIDTH}px;",
+    )
+    return head + root

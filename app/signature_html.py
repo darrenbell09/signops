@@ -18,26 +18,30 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
+from app.dark_mode import filter_so_classes, meta_is_color_scheme, sanitize_dark_mode_css
+
 GMAIL_SIGNATURE_MAX_CHARS = 10_000  # Gmail Help: "up to 10,000 characters"
 
 ALLOWED_TAGS = {
-    "a", "b", "br", "div", "em", "font", "hr", "i", "img", "p", "small", "span",
-    "strong", "table", "tbody", "td", "th", "thead", "tr", "u",
+    "a", "b", "br", "div", "em", "font", "hr", "i", "img", "meta", "p", "small", "span",
+    "strong", "style", "table", "tbody", "td", "th", "thead", "tr", "u",
 }
-VOID_TAGS = {"br", "hr", "img"}
+VOID_TAGS = {"br", "hr", "img", "meta"}
 DROP_WITH_CONTENT = {
-    "script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math",
+    "script", "iframe", "object", "embed", "noscript", "template", "svg", "math",
     "head", "title", "textarea", "select", "form", "button", "input", "frame", "frameset",
-    "applet", "base", "link", "meta",
+    "applet", "base", "link",
 }
 GLOBAL_ATTRS = {
     "style", "title", "align", "valign", "width", "height", "border", "cellpadding",
-    "cellspacing", "role", "colspan", "rowspan", "bgcolor", "dir", "hidden",
+    "cellspacing", "role", "colspan", "rowspan", "bgcolor", "dir", "hidden", "class",
 }
 TAG_ATTRS = {
     "a": {"href", "target", "rel"},
     "img": {"src", "alt"},
     "font": {"color", "face", "size"},
+    "meta": {"name", "content"},
+    "style": {"type"},
 }
 # Template bodies only: merge_tokens uses these to drop empty fields. Sent HTML never has them.
 _MERGE_ATTRS = {"data-collapse", "data-sep"}
@@ -76,10 +80,14 @@ class _Sanitizer(HTMLParser):
         self.drop_tag = ""
         self.errors: set[str] = set()
         self.warnings: set[str] = set()
+        self._style_buf: list[str] | None = None
 
     # -- tags -----------------------------------------------------------
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
+        if self._style_buf is not None:
+            # Nested tags inside <style> are refused; keep collecting text only.
+            return
         if self.drop_depth:
             if tag == self.drop_tag:
                 self.drop_depth += 1
@@ -88,8 +96,37 @@ class _Sanitizer(HTMLParser):
             self.warnings.add(f"removed_{tag}")
             # Void / self-closing-ish drop tags must not open a drop_depth region: there is no
             # matching end tag, and a later </script> would otherwise clear an unrelated drop.
-            if tag not in VOID_TAGS and tag not in {"base", "link", "meta", "input", "embed", "frame"}:
+            if tag not in VOID_TAGS and tag not in {"base", "link", "input", "embed", "frame"}:
                 self.drop_tag, self.drop_depth = tag, 1
+            return
+        if tag == "style":
+            # Capture the body; only an allowlisted dark-mode CSS block is re-emitted on </style>.
+            type_ok = True
+            for name, value in attrs:
+                if name.lower() == "type" and (value or "").strip().lower() not in ("", "text/css"):
+                    type_ok = False
+                    break
+            if not type_ok:
+                self.warnings.add("removed_style")
+                self.drop_tag, self.drop_depth = "style", 1
+                return
+            self._style_buf = []
+            return
+        if tag == "meta":
+            name = content = ""
+            for attr_name, value in attrs:
+                key = attr_name.lower()
+                if key == "name":
+                    name = (value or "").strip()
+                elif key == "content":
+                    content = (value or "").strip()
+            if meta_is_color_scheme(name, content):
+                self.out.append(
+                    f'<meta name="{escape(name.lower(), quote=True)}" '
+                    f'content="{escape(content.lower(), quote=True)}">'
+                )
+            else:
+                self.warnings.add("removed_meta")
             return
         if tag not in ALLOWED_TAGS:
             self.warnings.add(f"removed_tag_{tag}"[:64])
@@ -127,6 +164,16 @@ class _Sanitizer(HTMLParser):
 
     def handle_endtag(self, tag):
         tag = tag.lower()
+        if self._style_buf is not None and tag == "style":
+            css = sanitize_dark_mode_css("".join(self._style_buf))
+            self._style_buf = None
+            if css:
+                self.out.append(f'<style type="text/css">{css}</style>')
+            else:
+                self.warnings.add("removed_style")
+            return
+        if self._style_buf is not None:
+            return
         if self.drop_depth:
             if tag == self.drop_tag:
                 self.drop_depth -= 1
@@ -140,6 +187,9 @@ class _Sanitizer(HTMLParser):
                 break
 
     def handle_data(self, data):
+        if self._style_buf is not None:
+            self._style_buf.append(data)
+            return
         if not self.drop_depth:
             self.out.append(escape(data, quote=False))
 
@@ -166,6 +216,12 @@ class _Sanitizer(HTMLParser):
         value = (value or "").strip()
         if name == "hidden":
             return name, "hidden"
+        if name == "class":
+            cleaned = filter_so_classes(value)
+            if cleaned is None:
+                self.warnings.add("removed_unsafe_attr")
+                return None
+            return name, cleaned
         if name == "style" and UNSAFE_STYLE.search(value):
             self.warnings.add("removed_unsafe_style")
             return None
@@ -211,6 +267,10 @@ class _Sanitizer(HTMLParser):
         return name, value
 
     def result(self) -> str:
+        if self._style_buf is not None:
+            # Unclosed <style>: drop it (never emit partial CSS).
+            self._style_buf = None
+            self.warnings.add("removed_style")
         while self.stack:
             self.out.append(f"</{self.stack.pop()}>")
         return "".join(self.out)

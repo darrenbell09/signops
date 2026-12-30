@@ -6,7 +6,7 @@ from typing import Any
 
 from app.visual_rules import FORBIDDEN_BLOCK_TYPES, VISUAL_MAX_BLOCKS, VisualValidationError
 from app.visual_v2_fields import (
-    BRAND_COLORS, CONTACT_FIELDS, LINK_TOKENS, as_dict, as_str, audience_flag, check_fixed_href,
+    BRAND_COLORS, CONTACT_FIELDS, LINK_TOKENS, _HEX, as_dict, as_str, audience_flag, check_fixed_href,
     check_href, check_src, choice, integer, invalid, parse_box, parse_spacing, parse_style,
     parse_visibility, ref_id, safe_id, text,
 )
@@ -218,6 +218,26 @@ def _parse_rows(value: Any, label: str) -> list[dict]:
     return [_parse_row(row, f"{label}_{i}", counter) for i, row in enumerate(rows)]
 
 
+def _hex_or_empty(value: Any) -> str:
+    raw = as_str(value).strip()
+    return raw.upper() if _HEX.fullmatch(raw) else ""
+
+
+def parse_dark_mode(value: Any) -> dict:
+    """Optional designer dark-mode color overrides. Empty strings mean auto-derive."""
+    empty = {"text": "", "muted": "", "link": "", "icon": ""}
+    if value is None:
+        return empty
+    if not isinstance(value, dict):
+        return empty
+    return {
+        "text": _hex_or_empty(value.get("text")),
+        "muted": _hex_or_empty(value.get("muted")),
+        "link": _hex_or_empty(value.get("link")),
+        "icon": _hex_or_empty(value.get("icon")),
+    }
+
+
 def parse_schema2(doc: dict) -> dict:
     """Validate a schema-2 document. Unknown types / unsafe URLs raise VisualValidationError."""
     raw = as_dict(doc, "document")
@@ -228,6 +248,7 @@ def parse_schema2(doc: dict) -> dict:
         "id": safe_id(raw.get("id"), "sig"),
         "name": as_str(raw.get("name"))[:200] or "Signature",
         "brandKitId": as_str(raw.get("brandKitId"))[:80],
+        "darkMode": parse_dark_mode(raw.get("darkMode")),
         "newMessage": _parse_rows(raw.get("newMessage"), "newMessage"),
         "reply": _parse_rows(raw.get("reply"), "reply"),
         "updatedAt": as_str(raw.get("updatedAt"))[:40],

@@ -91,5 +91,6 @@ def test_canvas_brand_follows_server_precedence():
     }
     brand = js(f"m.canvasBrand({json.dumps(data)})")
     assert (brand["name"], brand["websiteUrl"], brand["logoUrl"], brand["disclaimer"]) == ("One", "", "/assets/1/a.png", "Notice")
+    assert brand["logoDarkOnTransparent"] is True
     data["emp"] = {"email": "x@two.example"}
     assert js(f"m.canvasBrand({json.dumps(data)})")["name"] == "Two"

@@ -7,11 +7,19 @@ from dataclasses import dataclass
 from html import escape
 from urllib.parse import urlsplit
 
+from app.dark_mode import LIGHT_INK, LIGHT_MUTED, LIGHT_ON_BRAND, color_class
 from app.links import https_link_or_empty
 from app.visual_rules import _TOKEN_RE
 
-COLORS = {"primary": "{{primary_color}}", "accent": "{{accent_color}}", "ink": "#101828", "muted": "#667085"}
+# Mid-contrast light baseline (survives forced inversion better than pure #000 / #fff).
+COLORS = {
+    "primary": "{{primary_color}}",
+    "accent": "{{accent_color}}",
+    "ink": LIGHT_INK,
+    "muted": LIGHT_MUTED,
+}
 FONTS = {"brand": "{{font_stack}}", "arial": "Arial, Helvetica, sans-serif", "georgia": "Georgia, Times, serif"}
+ON_BRAND = LIGHT_ON_BRAND
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "::1"})
 _JOINED = re.compile(r"(\s*[·•|/,–—-]\s*)")
 
@@ -23,6 +31,7 @@ class Ctx:
     legal_marker: str
     compact: bool
     base: str
+    dark_colors: dict[str, str]
 
 
 def e(value: str) -> str:
@@ -99,6 +108,11 @@ def font_css(style: dict) -> str:
     if style["letterSpacing"]:
         css += f"letter-spacing:{num(style['letterSpacing'])}px;"
     return css
+
+
+def color_attrs(semantic: str) -> str:
+    """``class`` for dark-mode CSS targeting (inline color remains the light baseline)."""
+    return f' class="{color_class(semantic)}"'
 
 
 def separator(value: str) -> str:

@@ -153,6 +153,7 @@ def migrate_signops_v1(doc: dict) -> dict:
         "id": "migrated",
         "name": "Signature",
         "brandKitId": "",
+        "darkMode": {"text": "", "muted": "", "link": "", "icon": ""},
         "newMessage": _full(doc, ids),
         "reply": _reply(doc, ids),
         "updatedAt": "",
