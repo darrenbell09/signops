@@ -36,7 +36,7 @@ def test_designer_bundle_drops_usewaypoint_and_insane():
     assert not (ROOT / "static" / "builder").exists()
     assert not (ROOT / ".github" / "workflows" / "builder-bundle.yml").exists()
     pin = (ROOT / "static" / "designer" / "PIN.txt").read_text()
-    assert "signops-designer 9a7a93e" in pin
+    assert "signops-designer 98c8d8c" in pin
     js = (ROOT / "static" / "designer" / "designer.js").read_text()
     css = (ROOT / "static" / "designer" / "designer.css").read_text()
     assert "SignOpsDesigner" in js

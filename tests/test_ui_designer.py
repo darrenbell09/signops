@@ -33,7 +33,7 @@ def test_designer_bundle_is_self_hosted():
     assert "./assets/social/" not in js
     assert "@import" not in css
     pin = read("designer/PIN.txt")
-    assert "9a7a93e" in pin
+    assert "98c8d8c" in pin
     for net in ("linkedin", "x", "website", "github"):
         assert (STATIC / "designer" / "social" / "brand" / f"{net}.png").is_file()
 
