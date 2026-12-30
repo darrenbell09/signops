@@ -32,9 +32,16 @@ export function badge(source) {
   return el("span", label, "badge");
 }
 
+// Success messages without an action become a brief toast; everything else stays inline.
+export function isToast(message, kind, action) {
+  return !!message && kind === "ok" && !action;
+}
+let toastTimer = null;
+
 // The single #status line. An optional action renders as a button inside it.
 export function setStatus(message, kind = "", action = null) {
   const node = $("#status");
+  clearTimeout(toastTimer);
   node.hidden = !message;
   node.replaceChildren();
   if (message) node.append(document.createTextNode(message));
@@ -43,6 +50,10 @@ export function setStatus(message, kind = "", action = null) {
     node.append(button(action.label, "btn ghost", action.onClick));
   }
   node.className = `status ${kind}`.trim();
+  if (isToast(message, kind, action)) {
+    node.classList.add("toast");
+    toastTimer = setTimeout(() => setStatus(""), 5000);
+  }
 }
 
 let adminToken = ""; // memory only; never written to storage

@@ -1,6 +1,7 @@
 // Directory sync admin page. All directory data is rendered with textContent (never
 // innerHTML) because names and group titles come from an external system.
 import { sandboxFrame } from "./common.js";
+import { confirmAction } from "./confirm.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -369,7 +370,12 @@ async function refreshServerRule() {
 }
 
 async function rotateOrGenerateMarker(rotate, afterOk) {
-  if (rotate && !window.confirm("Rotate the legal marker? Update Microsoft 365 scripts (30-update-rule.ps1) and the Google Content compliance Not contains expressions right after, or messages get the notice twice until you do.")) return;
+  if (rotate && !(await confirmAction({
+    title: "Rotate the legal marker?",
+    message: "Update Microsoft 365 scripts (30-update-rule.ps1) and the Google Content compliance Not contains expressions right after, or messages get the notice twice until you do.",
+    action: "Rotate marker",
+    danger: true,
+  }))) return;
   try {
     await api("/api/server-rule/marker", {
       method: "POST",
