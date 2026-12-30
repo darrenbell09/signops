@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.orm import Session
 
+from app import models, sso
 from app.config import DATA_DIR
 
 log = logging.getLogger("signops.setup")
@@ -157,6 +158,8 @@ def authenticate_local_session(request: Request):
     raw = request.cookies.get(LOCAL_COOKIE, "")
     if not raw or len(raw) > 200:
         return None
+    if not sso._fetch_site_ok(request):
+        raise HTTPException(403, {"code": "cross_site", "message": "Request refused: it came from another site."})
     import app.db as dbmod
     from app.models import ConsoleSession
 
@@ -164,8 +167,6 @@ def authenticate_local_session(request: Request):
     try:
         if setup_status(db) != STATUS_COMPLETE:
             return None
-        from app import sso
-
         if sso.sso_enabled() and not sso.token_accepted():
             return None
         row = db.get(ConsoleSession, hashlib.sha256(raw.encode()).hexdigest())
@@ -185,6 +186,22 @@ def authenticate_local_session(request: Request):
         return ConsoleAuth(kind="session", role="admin", email=row.email, actor=row.email, csrf_token=row.csrf_token)
     finally:
         db.close()
+
+
+def drop_browser_session(db: Session, request: Request, cookie: str, *, local: bool) -> bool:
+    """Delete the session this browser holds in ``cookie``. The caller commits."""
+    raw = request.cookies.get(cookie, "")
+    if not raw or len(raw) > 200:
+        return False
+    row = db.get(models.ConsoleSession, hashlib.sha256(raw.encode()).hexdigest())
+    if row is None or (row.provider == "local") != local:
+        return False
+    db.delete(row)
+    return True
+
+
+def clear_local_cookie(response, request: Request) -> None:
+    response.delete_cookie(LOCAL_COOKIE, httponly=True, samesite="strict", secure=_cookie_secure(request))
 
 
 def secrets_dir() -> Path:
@@ -446,27 +463,26 @@ def local_session(request: Request):
     auth = authenticate_local_session(request)
     if auth is None:
         raise HTTPException(401, {"code": "signin_required", "message": "Sign in with the first admin email and password."})
-    return {"email": auth.email, "csrf_token": auth.csrf_token}
+    return JSONResponse({"email": auth.email, "csrf_token": auth.csrf_token}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/local-logout")
 def local_logout(request: Request):
     import app.db as dbmod
-    from app.models import ConsoleSession
 
-    raw = request.cookies.get(LOCAL_COOKIE, "")
-    if raw:
-        authenticate_local_session(request)
+    response = JSONResponse({"ok": True})
+    if request.cookies.get(LOCAL_COOKIE, ""):
+        live = authenticate_local_session(request) is not None
         db = dbmod.SessionLocal()
         try:
-            row = db.get(ConsoleSession, hashlib.sha256(raw.encode()).hexdigest())
-            if row is not None and row.provider == "local":
-                db.delete(row)
-                db.commit()
+            drop_browser_session(db, request, LOCAL_COOKIE, local=True)
+            # Signing out ends every session in this browser, once CSRF has passed.
+            if live and drop_browser_session(db, request, sso.SESSION_COOKIE, local=False):
+                sso._clear_cookie(response, sso.SESSION_COOKIE)
+            db.commit()
         finally:
             db.close()
-    response = JSONResponse({"ok": True})
-    response.delete_cookie(LOCAL_COOKIE, secure=_cookie_secure(request))
+    clear_local_cookie(response, request)
     return response
 
 
@@ -721,6 +737,9 @@ def local_login(body: LocalLoginBody, request: Request):
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
         now = time.time()
+        # One session per browser: a new sign-in replaces whatever this browser held.
+        drop_browser_session(db, request, LOCAL_COOKIE, local=True)
+        replaced_sso = drop_browser_session(db, request, sso.SESSION_COOKIE, local=False)
         from app.models import ConsoleSession
 
         db.add(ConsoleSession(
@@ -742,7 +761,9 @@ def local_login(body: LocalLoginBody, request: Request):
         finally:
             _password_slots.release()
     _release_attempts(buckets)
-    response = JSONResponse({"ok": True, "prompt_sso": True, "csrf_token": csrf})
+    response = JSONResponse({"ok": True, "prompt_sso": True, "csrf_token": csrf}, headers={"Cache-Control": "no-store"})
+    if replaced_sso:
+        sso._clear_cookie(response, sso.SESSION_COOKIE)
     response.set_cookie(
         "signops_local",
         token,

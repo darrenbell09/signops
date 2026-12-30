@@ -77,6 +77,8 @@ Docker Compose, Python, manual `.env`, PostgreSQL, and production HTTPS: [docs/a
 
 There is no open console. Management routes stay closed until setup finishes, or until an admin token (at least 24 characters) or IT sign-in is configured.
 
+**Sign out** ends an email/password or IT sign-in session on the server and returns to sign-in. If the server can't confirm that, the page stays open and says so. The lock toggle appears only for the admin token, which it clears from the tab's memory.
+
 ### Tests
 
 ```bash

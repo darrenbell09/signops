@@ -1,7 +1,7 @@
 import {
-  $, $$, api, button, download, el, jsonBody, num, onAuthLost, option, plural, rawFetch, sandboxFrame, setCsrf, setStatus, setToken,
+  $, $$, api, button, download, el, endSession, jsonBody, num, onAuthLost, option, plural, rawFetch, reloadWhenRestored, sandboxFrame, setCsrf, setStatus, setToken, SIGN_OUT_FAILED,
 } from "./common.js";
-import { clearPreviewCache, fillPreview, initRules, loadRules, openExplain, ruleLabel, rulesSnapshot, rulesAvailable, showRules } from "./rules.js";
+import { clearPreviewCache, discardDraft, draftChanges, fillPreview, initRules, loadRules, openExplain, ruleLabel, rulesSnapshot, rulesAvailable, showRules } from "./rules.js";
 import { activeRoute, initShell, revealConsole, routeCommands, showRoute } from "./shell.js";
 import { closePalette, initPalette } from "./palette.js";
 import { confirmAction } from "./confirm.js";
@@ -204,8 +204,24 @@ initRules({
 });
 
 // 401/403 anywhere: the token or IT sign-in session is missing, wrong or expired. Drafts stay in memory.
-onAuthLost(() => {
+onAuthLost((status) => {
   if (!state.adminRequired) return;
+  if (state.localSession) {
+    // A first-admin session is always an admin, so only a 401 means it has ended.
+    if (status !== 401 || !state.sessionUnlocked) return;
+    setCsrf("");
+    $("#whoami").hidden = true;
+    $("#whoamiName").textContent = "";
+    setSessionUnlocked(false);
+    if (!$("#builderRoot").hidden) closeVisualDesigner();
+    for (const dlg of $$("dialog[open]")) dlg.close();
+    document.body.classList.add("is-locked");
+    $(".sidebar").inert = true;
+    $("#authForm").hidden = false;
+    $("#localLoginLink").hidden = !state.localLogin;
+    setStatus("Your session ended. Sign in again (unsaved edits stay in this tab until you leave it).", "err");
+    return;
+  }
   setToken("");
   setCsrf("");
   setSessionUnlocked(false);
@@ -236,8 +252,7 @@ function setSessionUnlocked(unlocked) {
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   // Server sessions use Sign out only; the lock toggle is for in-memory admin-token unlock.
-  const serverSession = !$("#whoami").hidden;
-  if (!state.adminRequired || serverSession) {
+  if (!state.adminRequired || !$("#whoami").hidden) {
     toggle.hidden = true;
     return;
   }
@@ -252,15 +267,36 @@ function setSessionUnlocked(unlocked) {
   label.textContent = unlocked ? "Unlocked" : "Locked";
 }
 
+let signingOut = false;
+
+// The one way out of a server session. Unsaved edits are settled first, so the browser's
+// leave-page prompt can't keep a signed-out console on screen.
 async function endServerSession() {
-  // Same path for Sign out and for any lock that still reaches a live session.
+  if (signingOut) return;
+  signingOut = true;
   try {
-    await api(state.localSession ? "/api/local-logout" : "/auth/logout", { method: "POST" });
-  } catch {
-    // the server ends the session either way once the CSRF check passes; reload to a clean state
+    if (!(await leaveDesigner())) return;
+    if (draftChanges().count > 0 && !(await confirmAction({
+      title: "Discard unsaved rule changes?",
+      message: "Signing out discards your draft assignment rules.",
+      action: "Discard and sign out",
+      danger: true,
+    }))) return;
+    let next;
+    try {
+      next = await endSession(state.localSession);
+    } catch {
+      setStatus(SIGN_OUT_FAILED, "err");
+      return;
+    }
+    discardDraft();
+    setCsrf("");
+    setSessionUnlocked(false);
+    document.body.classList.add("is-locked");
+    window.location.replace(next);
+  } finally {
+    signingOut = false;
   }
-  setCsrf("");
-  window.location.assign(state.localSession ? "/login" : "/");
 }
 
 async function lockOrSignOutSession() {
@@ -1677,6 +1713,7 @@ async function startLocalSession() {
   const me = await res.json();
   setCsrf(me.csrf_token);
   state.localSession = true;
+  state.rulesEnabled = true;
   $("#whoamiName").textContent = `${me.email} · Admin`;
   $("#whoami").hidden = false;
   setSessionUnlocked(true);
@@ -1684,9 +1721,8 @@ async function startLocalSession() {
   return true;
 }
 
-$("#signOutBtn").addEventListener("click", () => {
-  endServerSession();
-});
+$("#signOutBtn").addEventListener("click", endServerSession);
+reloadWhenRestored();
 
 async function start() {
   const health = await api("/api/health");
@@ -1702,20 +1738,11 @@ async function start() {
     return loadAll();
   }
   setSessionUnlocked(false);
-  if (state.sso) {
-    if (await startSignIn()) return;
-    if (!state.tokenAccepted || !health.admin_token_configured) return;
-  } else if (await startLocalSession()) {
-    return;
-  } else if (!health.admin_token_configured && !state.localLogin) {
-    setStatus("SIGNOPS_ADMIN_TOKEN must be set on the server before this console can be used.", "err");
-    return;
-  }
   const form = $("#authForm");
-  form.hidden = false;
   $("#localLoginLink").hidden = !state.localLogin;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    state.localSession = false;
     setToken(form.token.value);
     form.token.value = "";
     try {
@@ -1730,6 +1757,16 @@ async function start() {
       setStatus(err.status === 401 ? "That admin token was not accepted." : err.message, "err");
     }
   });
+  // Same order as the server gate: a first-admin session wins over an IT sign-in session.
+  if (state.localLogin && (await startLocalSession())) return;
+  if (state.sso) {
+    if (await startSignIn()) return;
+    if (!state.tokenAccepted || !health.admin_token_configured) return;
+  } else if (!health.admin_token_configured && !state.localLogin) {
+    setStatus("SIGNOPS_ADMIN_TOKEN must be set on the server before this console can be used.", "err");
+    return;
+  }
+  form.hidden = false;
 }
 
 start().catch((err) => setStatus(err.message, "err"));

@@ -19,7 +19,7 @@
           <p class="brand-tag">Directory sync (read-only) · Gmail push</p>
         </div>
       </div>
-      <div class="top-meta"><a class="btn ghost" href="/">Back to console</a></div>
+      <div class="top-meta"><button type="button" class="btn ghost" id="signOutBtn" hidden>Sign out</button><a class="btn ghost" href="/">Back to console</a></div>
     </header>
 
     <nav class="sidebar" aria-label="Console">
@@ -52,11 +52,12 @@
         <span id="signinButtons"></span>
       </div>
 
-      <form id="tokenForm" class="inline-form auth-form" autocomplete="off">
+      <form id="tokenForm" class="inline-form auth-form" autocomplete="off" hidden>
         <label>Admin token
           <input type="password" name="token" required autocomplete="off" spellcheck="false" />
         </label>
         <button type="submit" class="btn primary">Unlock</button>
+        <p id="localLoginLink" hidden><a href="/login">Sign in with the first admin email and password</a></p>
       </form>
       <p class="meta token-note">The token is held in this tab's memory only and is cleared when you close or reload it.</p>
 
@@ -68,7 +69,7 @@
 
       <section class="panel active" id="sync">
         <h1>Directory sync</h1>
-        <p class="lede">Read-only pull of licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant. SignOps never writes to the directory. Credentials stay in server environment variables and are never shown here. A signed-in admin session (IT sign-in or first-admin email and password) is enough; the admin token remains available when the server accepts it.</p>
+        <p class="lede">Read-only pull of licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant. SignOps never writes to the directory. Credentials stay in server environment variables and are never shown here.</p>
 
         <div id="providers" class="card-list"></div>
 
