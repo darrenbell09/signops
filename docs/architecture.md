@@ -14,7 +14,7 @@ is no SignOps-hosted service in this repository.
 | Web framework | FastAPI (Python 3.11+), served by uvicorn | `app/main.py` and the routers it includes |
 | IT studio UI | Static HTML, CSS and vanilla JavaScript pages served by FastAPI (no runtime build). The optional Visual Signature Designer is a committed, pinned `signops-designer` build under `static/designer/` (Node is build-time / CI only) | `static/` (`index.html`, `directory.html`, `*.js`); `static/designer/` |
 | Data | SQLAlchemy 2. SQLite by default (`data/signops.db`); optional PostgreSQL through `DATABASE_URL` (psycopg 3) | `app/db.py`, `app/models.py` |
-| Rendering | Table-based, email-safe HTML plus plain text, built in Python (Classic, Visual, and Raw HTML modes); advisory deliverability checks on preview | `app/render.py`, `app/signature_html.py`, `app/visual*.py`, `app/deliverability.py` |
+| Rendering | Table-based, email-safe HTML plus plain text, built in Python (Classic, Visual, and Raw HTML modes); visual dark-mode meta/CSS through the sanitizer allowlist; advisory deliverability checks on preview | `app/render.py`, `app/signature_html.py`, `app/dark_mode.py`, `app/visual*.py`, `app/deliverability.py` |
 | Admin auth | Fail-closed admin token (`SIGNOPS_ADMIN_TOKEN`) and/or OpenID Connect IT sign-in with Microsoft Entra ID or Google | `app/auth.py`, `app/sso.py` |
 | Directory | CSV import; read-only Microsoft Graph sync; read-only Google Admin SDK sync | `app/providers/directory_*.py`, `app/directory_sync.py` |
 | Assets | Local image storage; registered https image URLs | `app/providers/assets_*.py`, `app/images.py` |
@@ -79,8 +79,9 @@ docs/                 Setup, architecture, troubleshooting and design documents
    [phase2c-design.md](phase2c-design.md).
 4. **SignOps renders each signature.** The renderer combines the person's resolved template,
    their directory fields, the resolved brand kit, the logo and the active legal notice into
-   email-safe HTML and plain text. Only https links and images are rendered; scripts and styles
-   are stripped.
+   email-safe HTML and plain text. Only https links and images are rendered. Scripts are
+   stripped. Visual signatures may keep a small allowlisted dark-mode `<style>` block and
+   `color-scheme` meta tags; any other style or meta is removed.
    - **Brand kit precedence (fail closed):** (1) the employee's assigned kit when it belongs to
      this organization; (2) exact lowercase punycode match of the effective sender's email
      domain against a same-org kit's domain list (never suffix matching); (3) the resolved

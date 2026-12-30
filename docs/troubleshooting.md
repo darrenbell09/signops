@@ -142,7 +142,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What you see.** The logo is too big, blurry, missing, or gone in dark mode.
 
-**What it means.** SignOps fits the logo inside 180×60 px. Dark logos on a transparent background can disappear on a dark message pane.
+**What it means.** SignOps fits the logo inside 180×60 px. Dark logos on a transparent background can disappear on a dark message pane. Text and icons can remap in clients that honor dark-mode CSS; logos cannot.
 
 **What to do.**
 
@@ -150,6 +150,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 2. Use a wide image, for example 360×120 px.
 3. If the logo vanishes in dark mode, add a thin light outline or a solid light background.
 4. Set the organization website as an `https://` address if the logo should be clickable.
+5. In the Visual Designer, use the Dark preview and the Dark mode colors section to check text and icons. See the [dark-mode client table in the README](../README.md#dark-mode-in-email-clients).
 
 ## Directory sync stops and nobody changes
 

@@ -209,6 +209,8 @@ def compile_visual_html(
     legal_marker: str = "SIGNOPS-LEGAL",
     compact: bool = False,
     public_base_url: str | None = None,
+    primary_color: str = "#0B3D2E",
+    accent_color: str = "#C45C26",
 ) -> str:
     """Compile validated visual_json to Outlook-safe table HTML with {{tokens}} preserved.
 
@@ -227,6 +229,8 @@ def compile_visual_html(
             legal_marker=legal_marker,
             compact=compact,
             public_base_url=public_base_url,
+            primary_color=primary_color,
+            accent_color=accent_color,
         )
     raise VisualValidationError("visual_json_invalid", "visual_json must be schema 2 or SignOps v1")
 

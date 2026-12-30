@@ -875,6 +875,49 @@ var SignOpsDesigner = (() => {
     }
   ];
 
+  // src/model/darkMode.ts
+  var DARK_TEXT = "#E8EEF2";
+  var DARK_MUTED = "#C5D0D2";
+  var DARK_ICON = "#E8EEF2";
+  var LIGHTEN_FLOOR = 170;
+  var HEX = /^#[0-9A-Fa-f]{6}$/;
+  function defaultDarkModeColors() {
+    return { text: "", muted: "", link: "", icon: "" };
+  }
+  function safeHex(value) {
+    if (typeof value !== "string") return "";
+    const raw = value.trim();
+    return HEX.test(raw) ? raw : "";
+  }
+  function parseRgb(hex) {
+    const raw = hex.slice(1);
+    return [Number.parseInt(raw.slice(0, 2), 16), Number.parseInt(raw.slice(2, 4), 16), Number.parseInt(raw.slice(4, 6), 16)];
+  }
+  function luma(r, g, b) {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function toHex(r, g, b) {
+    return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`.toUpperCase();
+  }
+  function lightenForDark(hexColor, floor = LIGHTEN_FLOOR) {
+    const valid = safeHex(hexColor) || "#0F766E";
+    const [r, g, b] = parseRgb(valid);
+    const value = luma(r, g, b);
+    if (value >= floor) return toHex(r, g, b);
+    const t = Math.min(1, Math.max(0.35, (floor - value) / Math.max(floor, 1)));
+    return toHex(Math.round(r + (255 - r) * t), Math.round(g + (255 - g) * t), Math.round(b + (255 - b) * t));
+  }
+  function resolveDarkModeColors(darkMode, brand) {
+    const raw = darkMode ?? defaultDarkModeColors();
+    const primary = safeHex(brand.primary) || "#0F766E";
+    return {
+      text: safeHex(raw.text) || DARK_TEXT,
+      muted: safeHex(raw.muted) || DARK_MUTED,
+      link: safeHex(raw.link) || lightenForDark(primary),
+      icon: safeHex(raw.icon) || DARK_ICON
+    };
+  }
+
   // src/model/types.ts
   var SCHEMA_VERSION = 2;
   var LEGACY_SCHEMA_VERSION = 1;
@@ -938,6 +981,7 @@ var SignOpsDesigner = (() => {
       id,
       name,
       brandKitId: "brightharbor",
+      darkMode: defaultDarkModeColors(),
       newMessage,
       reply,
       updatedAt: "2026-12-29T00:00:00.000Z"
@@ -1073,8 +1117,8 @@ var SignOpsDesigner = (() => {
   var CONTACT_FIELDS = ["email", "phone", "mobile", "website_url", "office", "company", "department", "job_title"];
   var SHORT = { email: "E", phone: "T", mobile: "M", website_url: "W", office: "Office", company: "Company", department: "Dept", job_title: "Title" };
   var FULL = { email: "Email", phone: "Phone", mobile: "Mobile", website_url: "Web", office: "Office", company: "Company", department: "Department", job_title: "Title" };
-  function contactLabel(field3, style) {
-    const label = style === "short" ? SHORT[field3] : style === "full" ? FULL[field3] : "";
+  function contactLabel(field4, style) {
+    const label = style === "short" ? SHORT[field4] : style === "full" ? FULL[field4] : "";
     return label ? `${label}: ` : "";
   }
   function externalOnly(raw) {
@@ -1087,8 +1131,8 @@ var SignOpsDesigner = (() => {
       return mergeText(content, person, brand).trim();
     }
     let out = "";
-    fields.forEach((field3, i) => {
-      const value = mergeText(field3, person, brand).trim();
+    fields.forEach((field4, i) => {
+      const value = mergeText(field4, person, brand).trim();
       if (value) out += (out ? parts[2 * i - 1] : "") + value;
     });
     return out;
@@ -1382,6 +1426,17 @@ var SignOpsDesigner = (() => {
     if (legacy) return migrateLegacyTree(value.map(parseLegacyBlock));
     return value.map(parseRow);
   }
+  function parseDarkMode(value) {
+    if (value === void 0 || value === null) return defaultDarkModeColors();
+    if (typeof value !== "object" || Array.isArray(value)) return defaultDarkModeColors();
+    const raw = value;
+    return {
+      text: safeHex(raw.text),
+      muted: safeHex(raw.muted),
+      link: safeHex(raw.link),
+      icon: safeHex(raw.icon)
+    };
+  }
   function parseDocument(value) {
     let raw = value;
     if (typeof value === "string") {
@@ -1402,6 +1457,7 @@ var SignOpsDesigner = (() => {
       id: asString(doc2.id) || newId("sig"),
       name: asString(doc2.name, "Untitled signature"),
       brandKitId: asString(doc2.brandKitId, "brightharbor"),
+      darkMode: parseDarkMode(doc2.darkMode),
       newMessage: parseRows(doc2.newMessage, "newMessage", legacy),
       reply: parseRows(doc2.reply, "reply", legacy),
       updatedAt: asString(doc2.updatedAt, (/* @__PURE__ */ new Date()).toISOString())
@@ -1611,22 +1667,65 @@ var SignOpsDesigner = (() => {
   }
 
   // src/render/social.ts
-  var DARK_INK = "#F3F6F6";
-  var DARK_MUTED = "#C5D0D2";
   var DARK_BRANDS = /* @__PURE__ */ new Set(["x", "github", "tiktok", "threads"]);
-  function safeHex(value, fallback) {
+  function safeHex2(value, fallback) {
     return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
   }
-  function colorOf(brand, key, appearance) {
+  function luma2(hex) {
+    const raw = hex.slice(1);
+    const r = Number.parseInt(raw.slice(0, 2), 16);
+    const g = Number.parseInt(raw.slice(2, 4), 16);
+    const b = Number.parseInt(raw.slice(4, 6), 16);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function lightFill(brand, key) {
     switch (key) {
       case "primary":
-        return safeHex(brand.primary, "#0F766E");
+        return safeHex2(brand.primary, "#0F766E");
       case "accent":
-        return safeHex(brand.accent, "#C45C26");
+        return safeHex2(brand.accent, "#C45C26");
       case "muted":
-        return appearance === "dark" ? DARK_MUTED : safeHex(brand.muted, "#4B5B60");
+        return safeHex2(brand.muted, "#4B5B60");
       case "ink":
-        return appearance === "dark" ? DARK_INK : safeHex(brand.ink, "#11181C");
+        return safeHex2(brand.ink, "#11181C");
+      default: {
+        const exhaustive = key;
+        return exhaustive;
+      }
+    }
+  }
+  function colorOf(brand, key, appearance, darkColors, badge) {
+    if (appearance === "dark" && badge) {
+      const icon2 = safeHex2(darkColors.icon, "");
+      if (icon2 && luma2(icon2) <= 140) return icon2;
+      const fill = lightFill(brand, key);
+      return luma2(fill) <= 160 ? fill : "#344054";
+    }
+    if (appearance === "dark") {
+      switch (key) {
+        case "primary":
+          return darkColors.link;
+        case "accent":
+          return safeHex2(brand.accent, "#C45C26");
+        case "muted":
+          return darkColors.muted;
+        case "ink":
+          return darkColors.icon;
+        default: {
+          const exhaustive = key;
+          return exhaustive;
+        }
+      }
+    }
+    switch (key) {
+      case "primary":
+        return safeHex2(brand.primary, "#0F766E");
+      case "accent":
+        return safeHex2(brand.accent, "#C45C26");
+      case "muted":
+        return safeHex2(brand.muted, "#4B5B60");
+      case "ink":
+        return safeHex2(brand.ink, "#11181C");
       default: {
         const exhaustive = key;
         return exhaustive;
@@ -1661,15 +1760,16 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function renderSocialBlock(block, person, brand, appearance) {
-    const fill = colorOf(brand, block.color, appearance);
+  function renderSocialBlock(block, person, brand, appearance, darkMode = defaultDarkModeColors()) {
+    const badgeStyle = block.iconStyle === "badge-circle" || block.iconStyle === "badge-square";
+    const fill = colorOf(brand, block.color, appearance, resolveDarkModeColors(darkMode, brand), badgeStyle);
     const items = block.networks.map((item) => {
       const href = resolveSocialHref(item, person, brand);
       const url = safeUrl(href);
       if (!url) return "";
       const label = networkInfo(item.network).label;
       const src = socialIconSrc(item, block, appearance);
-      const badge = block.iconStyle === "badge-circle" || block.iconStyle === "badge-square";
+      const badge = badgeStyle;
       const iconSize = badge ? Math.max(10, Math.round(block.size * 0.62)) : block.size;
       const image = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" width="${iconSize}" height="${iconSize}" style="display:block;border:0;width:${iconSize}px;height:${iconSize}px" />`;
       const radius = block.iconStyle === "badge-circle" ? "border-radius:50%;" : "";
@@ -1682,26 +1782,40 @@ var SignOpsDesigner = (() => {
 
   // src/render/html.ts
   var DARK_SURFACE = "#1C2426";
-  var DARK_INK2 = "#F3F6F6";
-  var DARK_MUTED2 = "#C5D0D2";
   var LIGHT_SURFACE = "#FFFFFF";
   var LOGO_PLATE = "#F4F6F6";
-  function safeHex2(value, fallback) {
+  function safeHex3(value, fallback) {
     return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
   }
   function safeFontStack(value) {
     return /^[A-Za-z0-9 ,'-]+$/.test(value) ? value : "Arial, Helvetica, sans-serif";
   }
-  function colorOf2(brand, key, appearance) {
+  function colorOf2(paint, key) {
+    if (paint.appearance === "dark") {
+      switch (key) {
+        case "primary":
+          return paint.darkColors.link;
+        case "accent":
+          return safeHex3(paint.brand.accent, "#C45C26");
+        case "muted":
+          return paint.darkColors.muted;
+        case "ink":
+          return paint.darkColors.text;
+        default: {
+          const exhaustive = key;
+          return exhaustive;
+        }
+      }
+    }
     switch (key) {
       case "primary":
-        return appearance === "dark" ? "#7DD3C7" : safeHex2(brand.primary, "#0F766E");
+        return safeHex3(paint.brand.primary, "#0F766E");
       case "accent":
-        return safeHex2(brand.accent, "#C45C26");
+        return safeHex3(paint.brand.accent, "#C45C26");
       case "muted":
-        return appearance === "dark" ? DARK_MUTED2 : safeHex2(brand.muted, "#4B5B60");
+        return safeHex3(paint.brand.muted, "#4B5B60");
       case "ink":
-        return appearance === "dark" ? DARK_INK2 : safeHex2(brand.ink, "#11181C");
+        return safeHex3(paint.brand.ink, "#11181C");
       default: {
         const exhaustive = key;
         return exhaustive;
@@ -1730,7 +1844,7 @@ var SignOpsDesigner = (() => {
   function cellStyle(block, paint) {
     const pad = block.spacing.padding + block.spacing.margin;
     return [
-      `color:${colorOf2(paint.brand, block.style.color, paint.appearance)}`,
+      `color:${colorOf2(paint, block.style.color)}`,
       `font-family:${fontOf(paint.brand, block.style.font)}`,
       `font-size:${block.style.fontSize}px`,
       `font-weight:${block.style.fontWeight}`,
@@ -1740,10 +1854,10 @@ var SignOpsDesigner = (() => {
       `padding:${Math.max(pad, 2)}px ${pad}px`
     ].join(";");
   }
-  function personValue(person, field3, brand) {
-    if (field3 === "website_url") return person.website_url || brand.websiteUrl;
-    if (field3 in person) {
-      const value = person[field3];
+  function personValue(person, field4, brand) {
+    if (field4 === "website_url") return person.website_url || brand.websiteUrl;
+    if (field4 in person) {
+      const value = person[field4];
       return typeof value === "string" ? value : "";
     }
     return "";
@@ -1787,24 +1901,24 @@ var SignOpsDesigner = (() => {
         return wrapLink(block.style.link, body, paint);
       }
       case "contact": {
-        const parts = block.fields.map((field3) => {
-          const value = personValue(paint.person, field3, paint.brand).trim();
+        const parts = block.fields.map((field4) => {
+          const value = personValue(paint.person, field4, paint.brand).trim();
           if (!value) return "";
-          const prefix = `${block.icons ? "\u2022 " : ""}${contactLabel(field3, block.labelStyle)}`;
+          const prefix = `${block.icons ? "\u2022 " : ""}${contactLabel(field4, block.labelStyle)}`;
           const label = `${escapeHtml(prefix)}${escapeHtml(value)}`;
-          const url = field3 === "website_url" ? safeUrl(value) : "";
-          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf2(paint.brand, block.style.color, paint.appearance)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+          const url = field4 === "website_url" ? safeUrl(value) : "";
+          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf2(paint, block.style.color)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
         }).filter(Boolean);
         if (!parts.length) return "";
         const separator = block.separator.replaceAll(" ", "\xA0") || "\xA0\xB7\xA0";
         return parts.join(block.layout === "stack" ? "<br />" : escapeHtml(separator));
       }
       case "social":
-        return renderSocialBlock(block, paint.person, paint.brand, paint.appearance);
+        return renderSocialBlock(block, paint.person, paint.brand, paint.appearance, paint.darkColors);
       case "banner": {
         const label = escapeHtml(mergeText(block.label, paint.person, paint.brand) || "Learn more");
         const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint.brand.bannerUrl : ""));
-        const inner = block.mode === "image" && img ? `<img src="${escapeHtml(img)}" alt="${label}" width="${cell}" style="display:block;border:0;width:${cell}px;height:auto" />` : `<span style="display:inline-block;background:${colorOf2(paint.brand, block.background, paint.appearance)};color:#FFFFFF;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
+        const inner = block.mode === "image" && img ? `<img src="${escapeHtml(img)}" alt="${label}" width="${cell}" style="display:block;border:0;width:${cell}px;height:auto" />` : `<span style="display:inline-block;background:${colorOf2({ ...paint, appearance: "light" }, block.background)};color:#F2F4F7;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
         return wrapLink(block.href || block.style.link, inner, paint);
       }
       case "legal": {
@@ -1812,7 +1926,7 @@ var SignOpsDesigner = (() => {
       }
       case "divider": {
         const width = Math.round(cell * block.widthPercent / 100);
-        const color = colorOf2(paint.brand, block.style.color, paint.appearance);
+        const color = colorOf2(paint, block.style.color);
         return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\xA0</td></tr></table>`;
       }
       case "spacer":
@@ -1862,6 +1976,7 @@ var SignOpsDesigner = (() => {
       appearance: options.appearance === "dark" ? "dark" : "light",
       mobile: options.mobile === true,
       variantReply: options.variant === "reply",
+      darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
       width: options.width ?? TABLE_WIDTH
     };
     const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
@@ -1872,7 +1987,7 @@ var SignOpsDesigner = (() => {
   }
   function renderHtml(doc2, options) {
     const rows = options.variant === "reply" && hasBlocks(doc2.reply) ? doc2.reply : doc2.newMessage;
-    return renderRows(rows, options);
+    return renderRows(rows, { ...options, darkMode: options.darkMode ?? doc2.darkMode });
   }
 
   // src/editor/dom.ts
@@ -2154,6 +2269,7 @@ var SignOpsDesigner = (() => {
         variant: state.reply ? "reply" : "newMessage",
         appearance: state.appearance,
         mobile: state.mobile,
+        darkMode: state.darkMode,
         width,
         fluid: true
       });
@@ -2271,8 +2387,48 @@ var SignOpsDesigner = (() => {
     parent.style.height = `${Math.ceil(drop.offsetHeight * scale)}px`;
   }
 
-  // src/editor/socialInspector.ts
+  // src/editor/darkModeInspector.ts
   function field(label, control) {
+    const wrap = el("div", { class: "sod-field" });
+    wrap.append(el("span", {}, label), control);
+    if (!control.getAttribute("aria-label") && control instanceof HTMLInputElement) {
+      control.setAttribute("aria-label", label);
+    }
+    return wrap;
+  }
+  function colorField(label, value, placeholder, onChange) {
+    const input = el("input", { type: "text", value, placeholder });
+    input.value = value;
+    input.setAttribute("aria-label", label);
+    input.addEventListener("change", () => {
+      const next = input.value.trim();
+      if (next === "") {
+        onChange("");
+        return;
+      }
+      const hex = safeHex(next);
+      if (hex) onChange(hex);
+    });
+    return field(label, input);
+  }
+  function renderDarkModeInspector(pane, brand, darkMode, patchDarkMode) {
+    const resolved = resolveDarkModeColors(darkMode, brand);
+    pane.append(el("p", { class: "sod-label" }, "DARK MODE COLORS"));
+    pane.append(el("p", { class: "sod-note" }, "Used when the reader prefers a dark theme. Empty fields use auto defaults from the brand. Icon color recolors badge fills only when it is dark enough for white icons."));
+    const patch = (partial) => {
+      patchDarkMode?.({ ...darkMode, ...partial });
+    };
+    pane.append(colorField("Text", darkMode.text, resolved.text, (text2) => patch({ text: text2 })));
+    pane.append(colorField("Muted", darkMode.muted, resolved.muted, (muted) => patch({ muted })));
+    pane.append(colorField("Link", darkMode.link, resolved.link, (link) => patch({ link })));
+    pane.append(colorField("Icon", darkMode.icon, resolved.icon, (icon2) => patch({ icon: icon2 })));
+    const reset = el("button", { class: "sod-btn", type: "button" }, "Reset to auto");
+    reset.addEventListener("click", () => patchDarkMode?.(defaultDarkModeColors()));
+    pane.append(reset);
+  }
+
+  // src/editor/socialInspector.ts
+  function field2(label, control) {
     const wrap = el("div", { class: "sod-field" });
     wrap.append(el("span", {}, label), control);
     return wrap;
@@ -2311,7 +2467,7 @@ var SignOpsDesigner = (() => {
     head.append(up, down, remove);
     row.append(head);
     const mode = item.link.kind === "url" ? "Fixed URL" : "Profile field";
-    row.append(field("Link", segment(URL_TOKENS.includes(networkInfo(item.network).token) ? ["Profile field", "Fixed URL"] : ["Fixed URL"], mode, (value) => {
+    row.append(field2("Link", segment(URL_TOKENS.includes(networkInfo(item.network).token) ? ["Profile field", "Fixed URL"] : ["Fixed URL"], mode, (value) => {
       if (value === "Fixed URL") {
         const url = item.link.kind === "url" ? item.link.url : "";
         patch(patchSocialItem(items, item.id, { link: { kind: "url", url } }));
@@ -2329,7 +2485,7 @@ var SignOpsDesigner = (() => {
       select.addEventListener("change", () => {
         patch(patchSocialItem(items, item.id, { link: { kind: "token", token: select.value } }));
       });
-      row.append(field("Profile field", select));
+      row.append(field2("Profile field", select));
     } else {
       const input = el("input", { type: "url", value: item.link.url, "aria-label": `${networkInfo(item.network).label} URL` });
       input.value = item.link.url;
@@ -2343,7 +2499,7 @@ var SignOpsDesigner = (() => {
         input.removeAttribute("aria-invalid");
         patch(patchSocialItem(items, item.id, { link: { kind: "url", url: input.value.trim() } }));
       });
-      row.append(field("https URL", input), note);
+      row.append(field2("https URL", input), note);
     }
     return row;
   }
@@ -2362,13 +2518,13 @@ var SignOpsDesigner = (() => {
     });
     add.append(select, button);
     pane.append(add);
-    pane.append(field("Icon style", segment(["Brand", "Mono", "Circle", "Square"], styleLabel(block.iconStyle), (value) => {
+    pane.append(field2("Icon style", segment(["Brand", "Mono", "Circle", "Square"], styleLabel(block.iconStyle), (value) => {
       if (value === "Brand") patchBlock({ iconStyle: "brand" });
       if (value === "Mono") patchBlock({ iconStyle: "mono" });
       if (value === "Circle") patchBlock({ iconStyle: "badge-circle" });
       if (value === "Square") patchBlock({ iconStyle: "badge-square" });
     })));
-    if (block.iconStyle !== "brand") pane.append(field("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
+    if (block.iconStyle !== "brand") pane.append(field2("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
   }
   function styleLabel(style) {
     switch (style) {
@@ -2388,7 +2544,7 @@ var SignOpsDesigner = (() => {
   }
 
   // src/editor/inspector.ts
-  function field2(label, control) {
+  function field3(label, control) {
     const wrap = el("div", { class: "sod-field" });
     wrap.append(el("span", {}, label), control);
     if (!control.getAttribute("aria-label") && (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) {
@@ -2408,7 +2564,7 @@ var SignOpsDesigner = (() => {
       document.querySelector(`.sod-slider input[aria-label="${label}"]`)?.focus();
     });
     wrap.append(input, readout);
-    return field2(label, wrap);
+    return field3(label, wrap);
   }
   function segment2(values, current, onPick) {
     const group = el("div", { class: "sod-seg", role: "group" });
@@ -2460,9 +2616,9 @@ var SignOpsDesigner = (() => {
         input.value = "";
       }
     });
-    body.append(field2("Upload", input));
+    body.append(field3("Upload", input));
   }
-  function renderInspector(pane, brand, selected, row, column, actions) {
+  function renderInspector(pane, brand, selected, row, column, actions, darkMode = defaultDarkModeColors()) {
     if (selected) {
       pane.append(el("p", { class: "sod-label" }, `INSPECTOR \xB7 ${selected.type.toUpperCase()}`));
       blockControls(pane, brand, selected, actions);
@@ -2471,9 +2627,9 @@ var SignOpsDesigner = (() => {
     if (column && row) {
       pane.append(el("p", { class: "sod-label" }, "INSPECTOR \xB7 COLUMN"));
       pane.append(slider("Column padding", column.spacing.padding, 0, 24, (padding) => actions.patchColumn(column.id, { spacing: { ...column.spacing, padding } })));
-      pane.append(field2("Background", textInput(column.background, (background) => actions.patchColumn(column.id, { background }))));
+      pane.append(field3("Background", textInput(column.background, (background) => actions.patchColumn(column.id, { background }))));
       pane.append(slider("Border", column.borderWidth, 0, 4, (borderWidth) => actions.patchColumn(column.id, { borderWidth })));
-      pane.append(field2("Vertical align", segment2(["top", "middle", "bottom"], column.valign, (valign) => {
+      pane.append(field3("Vertical align", segment2(["top", "middle", "bottom"], column.valign, (valign) => {
         if (valign === "top" || valign === "middle" || valign === "bottom") actions.patchColumn(column.id, { valign });
       })));
       return;
@@ -2485,16 +2641,17 @@ var SignOpsDesigner = (() => {
     }
     pane.append(el("p", { class: "sod-label" }, "INSPECTOR"));
     pane.append(el("p", { class: "sod-note" }, "Select a block, column, or row to edit it."));
+    renderDarkModeInspector(pane, brand, darkMode, actions.patchDarkMode);
   }
   function rowControls(pane, row, actions) {
     const presets = ["1", "1:1", "1:2", "2:1", "1:1:1", "1:1:1:1"];
-    pane.append(field2("Widths", segment2(presets, "", (value) => actions.setPreset(row.id, value))));
-    pane.append(field2("Vertical align", segment2(["top", "middle", "bottom"], row.valign, (valign) => {
+    pane.append(field3("Widths", segment2(presets, "", (value) => actions.setPreset(row.id, value))));
+    pane.append(field3("Vertical align", segment2(["top", "middle", "bottom"], row.valign, (valign) => {
       if (valign === "top" || valign === "middle" || valign === "bottom") actions.patchRow(row.id, { valign });
     })));
     pane.append(slider("Gap", row.gap, 0, 32, (gap) => actions.patchRow(row.id, { gap })));
     pane.append(slider("Row padding", row.spacing.padding, 0, 24, (padding) => actions.patchRow(row.id, { spacing: { ...row.spacing, padding } })));
-    pane.append(field2("Background", textInput(row.background, (background) => actions.patchRow(row.id, { background }))));
+    pane.append(field3("Background", textInput(row.background, (background) => actions.patchRow(row.id, { background }))));
     pane.append(check("Hide on reply", row.visibility.hideOnReply, (hideOnReply) => actions.patchRow(row.id, { visibility: { ...row.visibility, hideOnReply } })));
     pane.append(check("External recipients only", row.external_only === true, (external_only) => actions.patchRow(row.id, { external_only })));
     const actionsRow = el("div", { class: "sod-row-actions" });
@@ -2533,7 +2690,7 @@ var SignOpsDesigner = (() => {
         area.value = selected.content;
         area.addEventListener("input", () => actions.patchBlock(selected.id, { content: area.value }));
         area.addEventListener("blur", () => actions.commitText?.());
-        body.append(field2("Text", area));
+        body.append(field3("Text", area));
         const tokens = el("div", { class: "sod-tokens" });
         for (const token of FIELD_TOKENS) {
           const chip = el("button", { class: "sod-token", type: "button" }, `{{${token.key}}}`);
@@ -2551,17 +2708,17 @@ var SignOpsDesigner = (() => {
         body.append(el("p", { class: "sod-label" }, "INSERT FIELD"), tokens);
       }
       if (selected.type === "logo" || selected.type === "photo") {
-        body.append(field2("Source", segment2([selected.type === "logo" ? "brand" : "person", "custom"], selected.source, (source) => {
+        body.append(field3("Source", segment2([selected.type === "logo" ? "brand" : "person", "custom"], selected.source, (source) => {
           if (source === "brand" || source === "person" || source === "custom") actions.patchBlock(selected.id, { source });
         })));
-        body.append(field2("Image URL", textInput(selected.src, (src) => actions.patchBlock(selected.id, { src, source: "custom" }))));
+        body.append(field3("Image URL", textInput(selected.src, (src) => actions.patchBlock(selected.id, { src, source: "custom" }))));
         upload(body, actions, (src) => actions.patchBlock(selected.id, { src, source: "custom" }));
         body.append(slider(selected.type === "logo" ? "Width" : "Size", selected.type === "logo" ? selected.width : selected.size, selected.type === "logo" ? 40 : 32, selected.type === "logo" ? 240 : 128, (value) => {
           actions.patchBlock(selected.id, selected.type === "logo" ? { width: value } : { size: value });
         }));
         body.append(slider("Radius", selected.radius, 0, 40, (radius) => actions.patchBlock(selected.id, { radius })));
-        body.append(field2("Alt text", textInput(selected.alt, (alt) => actions.patchBlock(selected.id, { alt }))));
-        body.append(field2("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+        body.append(field3("Alt text", textInput(selected.alt, (alt) => actions.patchBlock(selected.id, { alt }))));
+        body.append(field3("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
       }
       if (selected.type === "contact") {
         const fields = CONTACT_FIELDS;
@@ -2571,7 +2728,7 @@ var SignOpsDesigner = (() => {
             actions.patchBlock(selected.id, { fields: next });
           }));
         }
-        body.append(field2("Layout", segment2(["inline", "stack"], selected.layout, (layout) => {
+        body.append(field3("Layout", segment2(["inline", "stack"], selected.layout, (layout) => {
           if (layout === "inline" || layout === "stack") actions.patchBlock(selected.id, { layout });
         })));
       }
@@ -2580,16 +2737,16 @@ var SignOpsDesigner = (() => {
         body.append(slider("Icon size", selected.size, 16, 36, (size) => actions.patchBlock(selected.id, { size })));
       }
       if (selected.type === "banner") {
-        body.append(field2("Mode", segment2(["button", "image"], selected.mode, (mode) => {
+        body.append(field3("Mode", segment2(["button", "image"], selected.mode, (mode) => {
           if (mode === "button" || mode === "image") actions.patchBlock(selected.id, { mode });
         })));
-        body.append(field2("Label", textInput(selected.label, (label) => actions.patchBlock(selected.id, { label }))));
-        body.append(field2("Link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
-        body.append(field2("Image URL", textInput(selected.imageUrl, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
+        body.append(field3("Label", textInput(selected.label, (label) => actions.patchBlock(selected.id, { label }))));
+        body.append(field3("Link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+        body.append(field3("Image URL", textInput(selected.imageUrl, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
         upload(body, actions, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }));
       }
       if (selected.type === "divider") {
-        body.append(field2("Style", segment2(["solid", "dashed", "dotted"], selected.lineStyle, (lineStyle) => {
+        body.append(field3("Style", segment2(["solid", "dashed", "dotted"], selected.lineStyle, (lineStyle) => {
           if (lineStyle === "solid" || lineStyle === "dashed" || lineStyle === "dotted") actions.patchBlock(selected.id, { lineStyle });
         })));
         body.append(slider("Thickness", selected.thickness, 1, 6, (thickness) => actions.patchBlock(selected.id, { thickness })));
@@ -2599,9 +2756,9 @@ var SignOpsDesigner = (() => {
         body.append(slider("Height", selected.height, 4, 48, (height) => actions.patchBlock(selected.id, { height })));
       }
       const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
-      if (textual || selected.type === "divider") body.append(field2("Color", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
+      if (textual || selected.type === "divider") body.append(field3("Color", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
       if (selected.type !== "spacer") {
-        body.append(field2("Align", segment2(["left", "center", "right"], selected.style.align, (align) => {
+        body.append(field3("Align", segment2(["left", "center", "right"], selected.style.align, (align) => {
           if (align === "left" || align === "center" || align === "right") patchStyle({ align });
         })));
       }
@@ -2610,7 +2767,7 @@ var SignOpsDesigner = (() => {
     }));
     const advanced = section("Advanced", actions.advancedOpen === true, (body) => {
       const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
-      if (textual || selected.type === "banner") body.append(field2("Font", segment2(["brand", "arial", "georgia"], selected.style.font, (font) => {
+      if (textual || selected.type === "banner") body.append(field3("Font", segment2(["brand", "arial", "georgia"], selected.style.font, (font) => {
         if (font === "brand" || font === "arial" || font === "georgia") patchStyle({ font });
       })));
       if (textual) {
@@ -2618,12 +2775,12 @@ var SignOpsDesigner = (() => {
         body.append(slider("Line height", Math.round(selected.style.lineHeight * 10), 10, 20, (value) => patchStyle({ lineHeight: value / 10 })));
         body.append(slider("Tracking", Math.round(selected.style.letterSpacing * 10), -10, 40, (value) => patchStyle({ letterSpacing: value / 10 })));
       }
-      if (selected.type === "text") body.append(field2("Link", textInput(selected.style.link, (link) => patchStyle({ link }))));
+      if (selected.type === "text") body.append(field3("Link", textInput(selected.style.link, (link) => patchStyle({ link }))));
       if (selected.type !== "spacer") body.append(slider("Padding", selected.spacing.padding, 0, 24, (padding) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } })));
       if (selected.type === "contact") {
         body.append(check("Icons", selected.icons, (icons) => actions.patchBlock(selected.id, { icons })));
-        body.append(field2("Separator", textInput(selected.separator, (separator) => actions.patchBlock(selected.id, { separator }))));
-        body.append(field2("Labels", segment2(["none", "short", "full"], selected.labelStyle, (labelStyle) => {
+        body.append(field3("Separator", textInput(selected.separator, (separator) => actions.patchBlock(selected.id, { separator }))));
+        body.append(field3("Labels", segment2(["none", "short", "full"], selected.labelStyle, (labelStyle) => {
           if (labelStyle === "none" || labelStyle === "short" || labelStyle === "full") actions.patchBlock(selected.id, { labelStyle });
         })));
       }
@@ -2631,7 +2788,7 @@ var SignOpsDesigner = (() => {
         body.append(slider("Icon spacing", selected.iconGap, 0, 16, (iconGap) => actions.patchBlock(selected.id, { iconGap })));
       }
       if (selected.type === "banner") {
-        body.append(field2("Button color", swatches2(brand, selected.background, (background) => actions.patchBlock(selected.id, { background }))));
+        body.append(field3("Button color", swatches2(brand, selected.background, (background) => actions.patchBlock(selected.id, { background }))));
         body.append(slider("Pad X", selected.padX, 4, 24, (padX) => actions.patchBlock(selected.id, { padX })));
         body.append(slider("Pad Y", selected.padY, 2, 20, (padY) => actions.patchBlock(selected.id, { padY })));
       }
@@ -2855,7 +3012,7 @@ var SignOpsDesigner = (() => {
       const left = el("div", { class: "sod-tabs sod-tab-track" });
       left.append(el("span", { class: "sod-badge" }, person.display_name));
       const modes = [
-        ["outlook-desktop", "Desktop"],
+        ["outlook-desktop", "Light"],
         ["mobile", "Mobile"],
         ["dark", "Dark"]
       ];
@@ -2987,7 +3144,8 @@ var SignOpsDesigner = (() => {
           brand,
           appearance: preview === "dark" ? "dark" : "light",
           mobile: preview === "mobile",
-          reply: variant === "reply"
+          reply: variant === "reply",
+          darkMode: history.present.darkMode ?? defaultDarkModeColors()
         },
         {
           selectBlock: (id) => {
@@ -3090,6 +3248,9 @@ var SignOpsDesigner = (() => {
         },
         patchRow: (id, patch) => setTree(updateRow(tree(), id, patch)),
         patchColumn: (id, patch) => setTree(updateColumn(tree(), id, patch)),
+        patchDarkMode: (darkMode) => {
+          commit({ ...history.present, darkMode, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+        },
         setPreset: (rowId, preset) => setTree(setRowPreset(tree(), rowId, preset)),
         addColumn: (rowId) => setTree(addColumn(tree(), rowId)),
         moveRow: (rowId, delta) => {
@@ -3101,7 +3262,7 @@ var SignOpsDesigner = (() => {
           selectedRowId = null;
           setTree(removeRow(tree(), rowId));
         }
-      });
+      }, history.present.darkMode ?? defaultDarkModeColors());
       return pane;
     }
     function historyView() {
@@ -3276,10 +3437,10 @@ var SignOpsDesigner = (() => {
   }
 
   // src/render/text.ts
-  function personValue2(person, field3, brand) {
-    if (field3 === "website_url") return person.website_url || brand.websiteUrl;
-    if (field3 in person) {
-      const value = person[field3];
+  function personValue2(person, field4, brand) {
+    if (field4 === "website_url") return person.website_url || brand.websiteUrl;
+    if (field4 in person) {
+      const value = person[field4];
       return typeof value === "string" ? value : "";
     }
     return "";
@@ -3293,7 +3454,7 @@ var SignOpsDesigner = (() => {
       case "text":
         return mergeText(block.content, person, brand).trim();
       case "contact":
-        return block.fields.map((field3) => personValue2(person, field3, brand).trim()).filter(Boolean).join(block.layout === "stack" ? "\n" : block.separator);
+        return block.fields.map((field4) => personValue2(person, field4, brand).trim()).filter(Boolean).join(block.layout === "stack" ? "\n" : block.separator);
       case "social":
         return block.networks.map((item) => resolveSocialHref(item, person, brand)).filter(Boolean).join("\n");
       case "banner":

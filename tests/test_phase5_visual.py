@@ -567,7 +567,7 @@ def test_s12_designer_bundle_workflow():
     text = path.read_text()
     assert "static/designer/build.sh" in text
     build_sh = (ROOT / "static/designer" / "build.sh").read_text()
-    sha = "e6043291ac0bb395483a0f3de11ab07e538a8350"
+    sha = "98c8d8c9515f2a9ec7461181ea1f47c646f40fd0"
     assert sha in (ROOT / "static/designer" / "PIN.txt").read_text()
     assert f'SHA="{sha}"' in build_sh
     assert list(wf["jobs"]) == ["rebuild-and-diff"]  # required check on main

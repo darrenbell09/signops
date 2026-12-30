@@ -917,6 +917,8 @@ def _render_visual_or_raw(
         return visual_mod.compile_visual_html(
             doc, audience=audience, include_legal_html=legal_html,
             legal_marker=ctx.legal_marker, compact=(kind == "compact"),
+            primary_color=values["primary_color"],
+            accent_color=values["accent_color"],
         )
 
     if mode == "visual":
@@ -941,10 +943,17 @@ def compile_template_bodies(
     """Sanitized, tokenized ``html_body`` and ``compact_html`` for a visual document."""
     legal, marker = template_legal(db, org, tpl.legal_notice_id)
     out = {}
+    primary = _safe_hex_color(org.primary_color, "", DEFAULT_PRIMARY_COLOR)
+    accent = _safe_hex_color(org.accent_color, "", DEFAULT_ACCENT_COLOR)
+    kit = _same_org_brand_kit(db, org, getattr(tpl, "brand_kit_id", None))
+    if kit is not None:
+        primary = _safe_hex_color(kit.primary_color, primary, DEFAULT_PRIMARY_COLOR)
+        accent = _safe_hex_color(kit.accent_color, accent, DEFAULT_ACCENT_COLOR)
     for key, compact in (("html_body", False), ("compact_html", True)):
         compiled = visual_mod.compile_visual_html(
             doc, include_legal_html=legal if not compact or tpl.compact_include_legal else "",
             legal_marker=marker, compact=compact,
+            primary_color=primary, accent_color=accent,
         )
         clean = sanitize_signature(compiled, block_http_links=True, allow_merge_tokens=True)
         if not clean.ok:

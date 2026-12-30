@@ -11,7 +11,11 @@ const FIELDS = ["first_name", "last_name", "job_title", "email", "phone", "mobil
 
 export function blankSchema2() {
   const tree = (id) => [{ id, columns: [{ id: `${id}_c`, width: 100, blocks: [] }] }];
-  return { schemaVersion: 2, id: "sig", name: "Signature", newMessage: tree("new"), reply: tree("reply") };
+  return {
+    schemaVersion: 2, id: "sig", name: "Signature",
+    darkMode: { text: "", muted: "", link: "", icon: "" },
+    newMessage: tree("new"), reply: tree("reply"),
+  };
 }
 
 // The server migrates stored designs, so anything else here is unreadable.
@@ -47,7 +51,7 @@ export function previewPayload(tpl, body, view) {
 
 export function designKey(json) {
   const doc = JSON.parse(json);
-  return JSON.stringify([doc.newMessage, doc.reply]);
+  return JSON.stringify([doc.newMessage, doc.reply, doc.darkMode || null]);
 }
 
 function blocks(rows) {
@@ -113,13 +117,14 @@ export function canvasBrand({ tpl, org, kits, assets, emp, notice }) {
     id: String(kit?.id || "org"), name, company: name,
     primary: kit?.primary_color || o.primary_color || "#0B3D2E",
     accent: kit?.accent_color || o.accent_color || "#C45C26",
-    ink: "#101828", muted: "#667085",
+    ink: "#344054", muted: "#667085",
     fontStack: kit?.font_stack || o.font_stack || "Arial, Helvetica, sans-serif",
     logoUrl: assetSrc(assets.find((a) => a.id === logoId)),
     bannerUrl: "",
     websiteUrl: (kit ? kit.website_url : o.website_url) || "",
     disclaimer: notice ? plainText(notice.body_html) : "Legal notice (none is active for this template)",
-    logoDarkOnTransparent: false,
+    // Dark preview plates the logo on a light background, matching compiled dark-mode CSS.
+    logoDarkOnTransparent: Boolean(assetSrc(assets.find((a) => a.id === logoId))),
     ctaLabel: tpl.cta_label || "", ctaUrl: tpl.cta_url || "",
   };
 }

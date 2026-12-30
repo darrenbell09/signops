@@ -1,16 +1,16 @@
 diff --git a/src/editor/canvas.ts b/src/editor/canvas.ts
-index 26899a2..1f4ece9 100644
+index 23167a3..1134048 100644
 --- a/src/editor/canvas.ts
 +++ b/src/editor/canvas.ts
 @@ -2,6 +2,7 @@ import { rowFromBlocks } from "../model/layout.ts";
  import { FIELD_TOKENS } from "../model/tokens.ts";
- import type { Block, BrandKit, DropTarget, LayoutRow, Person, RenderAppearance } from "../model/types.ts";
+ import type { Block, BrandKit, DarkModeColors, DropTarget, LayoutRow, Person, RenderAppearance } from "../model/types.ts";
  import { renderRows } from "../render/html.ts";
 +import { TABLE_WIDTH } from "../signops.ts";
  import { el } from "./dom.ts";
  import { icon } from "./icons.ts";
  
-@@ -61,10 +62,10 @@ function insertion(label: string, target: DropTarget, actions: CanvasActions): H
+@@ -62,10 +63,10 @@ function insertion(label: string, target: DropTarget, actions: CanvasActions): H
  export function renderCanvas(state: CanvasState, actions: CanvasActions): HTMLElement {
    const pane = el("div", { class: `sod-canvas${state.appearance === "dark" ? " dark-stage" : ""}` });
    const note = state.mobile
@@ -23,7 +23,7 @@ index 26899a2..1f4ece9 100644
    pane.append(el("p", { class: "sod-note" }, note));
    const stage = el("div", { class: "sod-stage" });
    const mail = el("div", { class: `sod-mail${state.mobile ? " mobile" : ""}${state.appearance === "dark" ? " dark" : ""}` });
-@@ -111,16 +112,23 @@ function renderRow(row: LayoutRow, rowIndex: number, state: CanvasState, actions
+@@ -112,16 +113,23 @@ function renderRow(row: LayoutRow, rowIndex: number, state: CanvasState, actions
    });
    chrome.addEventListener("dragend", () => wrap.closest(".sod-root")?.classList.remove("sod-dragging"));
    const cols = el("div", { class: "sod-layout-cols" });
@@ -48,7 +48,7 @@ index 26899a2..1f4ece9 100644
        col.append(insertion("Drop in column", { kind: "stack", columnId: column.id, index: blockIndex + 1 }, actions));
      });
      if (!column.blocks.length) {
-@@ -171,9 +179,9 @@ function divider(row: LayoutRow, index: number, cols: HTMLElement, actions: Canv
+@@ -172,9 +180,9 @@ function divider(row: LayoutRow, index: number, cols: HTMLElement, actions: Canv
    return handle;
  }
  
@@ -60,10 +60,10 @@ index 26899a2..1f4ece9 100644
    const card = el("div", {
      class: `sod-block${selected ? " selected" : ""}`,
      draggable: editing ? "false" : "true",
-@@ -252,7 +260,10 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
-       variant: state.reply ? "reply" : "newMessage",
+@@ -254,7 +262,10 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
        appearance: state.appearance,
        mobile: state.mobile,
+       darkMode: state.darkMode,
 +      width,
 +      fluid: true,
      });
@@ -71,7 +71,7 @@ index 26899a2..1f4ece9 100644
    }
    const mini = el("div", { class: "sod-mini", role: "toolbar", "aria-label": `${block.type} actions` });
    const action = (label: string, name: "up" | "down" | "copy" | "trash", run: () => void, key?: string) => {
-@@ -291,6 +302,7 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
+@@ -293,6 +304,7 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
      actions.shiftColumn(block.id, 1);
    });
    keys.append(left, right);
@@ -80,17 +80,18 @@ index 26899a2..1f4ece9 100644
    if (selected) card.append(keys);
    return card;
 diff --git a/src/editor/inspector.ts b/src/editor/inspector.ts
-index 928c124..eac87de 100644
+index 20978b9..c1c284d 100644
 --- a/src/editor/inspector.ts
 +++ b/src/editor/inspector.ts
-@@ -7,12 +7,14 @@ import type {
+@@ -9,6 +9,7 @@ import type {
    LayoutRow,
    WidthPreset,
  } from "../model/types.ts";
 +import { CONTACT_FIELDS } from "../signops.ts";
+ import { renderDarkModeInspector } from "./darkModeInspector.ts";
  import { el } from "./dom.ts";
  import { renderSocialInspector } from "./socialInspector.ts";
- 
+@@ -16,6 +17,7 @@ import { renderSocialInspector } from "./socialInspector.ts";
  export type InspectorActions = {
    patchBlock: (id: string, patch: Partial<Block>) => void;
    commitText?: () => void;
@@ -98,7 +99,7 @@ index 928c124..eac87de 100644
    advancedOpen?: boolean;
    setAdvancedOpen?: (open: boolean) => void;
    patchRow: (id: string, patch: Partial<LayoutRow>) => void;
-@@ -87,18 +89,22 @@ function swatches(brand: BrandKit, current: BrandColor, onPick: (value: BrandCol
+@@ -91,18 +93,22 @@ function swatches(brand: BrandKit, current: BrandColor, onPick: (value: BrandCol
    return group;
  }
  
@@ -129,7 +130,7 @@ index 928c124..eac87de 100644
  }
  
  export function renderInspector(
-@@ -143,7 +149,7 @@ function rowControls(pane: HTMLElement, row: LayoutRow, actions: InspectorAction
+@@ -149,7 +155,7 @@ function rowControls(pane: HTMLElement, row: LayoutRow, actions: InspectorAction
    pane.append(slider("Row padding", row.spacing.padding, 0, 24, (padding) => actions.patchRow(row.id, { spacing: { ...row.spacing, padding } })));
    pane.append(field("Background", textInput(row.background, (background) => actions.patchRow(row.id, { background }))));
    pane.append(check("Hide on reply", row.visibility.hideOnReply, (hideOnReply) => actions.patchRow(row.id, { visibility: { ...row.visibility, hideOnReply } })));
@@ -138,7 +139,7 @@ index 928c124..eac87de 100644
    const actionsRow = el("div", { class: "sod-row-actions" });
    const up = el("button", { class: "sod-btn", type: "button" }, "Move up");
    const down = el("button", { class: "sod-btn", type: "button" }, "Move down");
-@@ -174,7 +180,10 @@ function section(title: string, open: boolean, build: (body: HTMLElement) => voi
+@@ -180,7 +186,10 @@ function section(title: string, open: boolean, build: (body: HTMLElement) => voi
  function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, actions: InspectorActions): void {
    const patchStyle = (style: Partial<Block["style"]>) => actions.patchBlock(selected.id, { style: { ...selected.style, ...style } });
    pane.append(section("Content", true, (body) => {
@@ -150,7 +151,7 @@ index 928c124..eac87de 100644
        const area = el("textarea", { rows: "3" });
        area.value = selected.content;
        area.addEventListener("input", () => actions.patchBlock(selected.id, { content: area.value }));
-@@ -197,12 +206,12 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -203,12 +212,12 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
        body.append(el("p", { class: "sod-label" }, "INSERT FIELD"), tokens);
      }
      if (selected.type === "logo" || selected.type === "photo") {
@@ -166,7 +167,7 @@ index 928c124..eac87de 100644
          actions.patchBlock(selected.id, selected.type === "logo" ? { width: value } : { size: value });
        }));
        body.append(slider("Radius", selected.radius, 0, 40, (radius) => actions.patchBlock(selected.id, { radius })));
-@@ -210,7 +219,7 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -216,7 +225,7 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
        body.append(field("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
      }
      if (selected.type === "contact") {
@@ -175,7 +176,7 @@ index 928c124..eac87de 100644
        for (const name of fields) {
          body.append(check(name, selected.fields.includes(name), (on) => {
            const next = on ? [...selected.fields, name] : selected.fields.filter((item) => item !== name);
-@@ -232,7 +241,7 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -238,7 +247,7 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
        body.append(field("Label", textInput(selected.label, (label) => actions.patchBlock(selected.id, { label }))));
        body.append(field("Link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
        body.append(field("Image URL", textInput(selected.imageUrl, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
@@ -184,7 +185,7 @@ index 928c124..eac87de 100644
      }
      if (selected.type === "divider") {
        body.append(field("Style", segment(["solid", "dashed", "dotted"], selected.lineStyle, (lineStyle) => {
-@@ -244,24 +253,28 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -250,24 +259,28 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
      if (selected.type === "spacer") {
        body.append(slider("Height", selected.height, 4, 48, (height) => actions.patchBlock(selected.id, { height })));
      }
@@ -220,7 +221,7 @@ index 928c124..eac87de 100644
      if (selected.type === "contact") {
        body.append(check("Icons", selected.icons, (icons) => actions.patchBlock(selected.id, { icons })));
        body.append(field("Separator", textInput(selected.separator, (separator) => actions.patchBlock(selected.id, { separator }))));
-@@ -278,7 +291,6 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -284,7 +297,6 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
        body.append(slider("Pad Y", selected.padY, 2, 20, (padY) => actions.patchBlock(selected.id, { padY })));
      }
      body.append(check("Hide on reply", selected.visibility.hideOnReply, (hideOnReply) => actions.patchBlock(selected.id, { visibility: { ...selected.visibility, hideOnReply } })));
@@ -229,10 +230,10 @@ index 928c124..eac87de 100644
    advanced.addEventListener("toggle", () => actions.setAdvancedOpen?.(advanced.open));
    pane.append(advanced);
 diff --git a/src/editor/mount.ts b/src/editor/mount.ts
-index 788d50a..b969b7f 100644
+index 1887e9f..6c5d947 100644
 --- a/src/editor/mount.ts
 +++ b/src/editor/mount.ts
-@@ -5,7 +5,6 @@ import {
+@@ -6,7 +6,6 @@ import {
    activeTree,
    addColumn,
    appendBlock,
@@ -240,15 +241,15 @@ index 788d50a..b969b7f 100644
    duplicateBlock,
    duplicateRow,
    moveBlock,
-@@ -28,6 +27,7 @@ import { STARTERS, blankDocument } from "../model/starters.ts";
+@@ -29,6 +28,7 @@ import { STARTERS, blankDocument } from "../model/starters.ts";
  import { SAMPLE_BRAND, SAMPLE_PERSON } from "../model/tokens.ts";
- import type { Block, BlockType, BrandKit, DropTarget, LayoutRow, Person, RenderVariant, SignatureDocument, WidthPreset } from "../model/types.ts";
+ import type { Block, BlockType, BrandKit, DarkModeColors, DropTarget, LayoutRow, Person, RenderVariant, SignatureDocument, WidthPreset } from "../model/types.ts";
  import { renderHtml, renderRows } from "../render/html.ts";
 +import { hasBlocks, hostRows, hostStarter, keyScope, newBlock, type HostOptions } from "../signops.ts";
  import { renderCanvas } from "./canvas.ts";
  import { el, isTypingTarget } from "./dom.ts";
  import { commitEdit, createEditSession, draftEdit } from "./editing.ts";
-@@ -39,12 +39,12 @@ import { shortcutLabel } from "./platform.ts";
+@@ -40,12 +40,12 @@ import { shortcutLabel } from "./platform.ts";
  export type PreviewMode = "outlook-desktop" | "outlook-web" | "gmail" | "mobile" | "dark";
  export type MobilePane = "blocks" | "canvas" | "style";
  
@@ -263,7 +264,7 @@ index 788d50a..b969b7f 100644
    onClose?: () => void;
  };
  
-@@ -102,7 +102,17 @@ function placeTabInk(root: HTMLElement): void {
+@@ -103,7 +103,17 @@ function placeTabInk(root: HTMLElement): void {
  export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}): DesignerHandle {
    const person = options.person ?? SAMPLE_PERSON;
    const brand = options.brand ?? SAMPLE_BRAND;
@@ -282,7 +283,7 @@ index 788d50a..b969b7f 100644
    let versions: VersionRecord[] = [snapshotVersion(history.present, "Opened")];
    let selectedId: string | null = firstBlockId(history.present.newMessage);
    let selectedRowId: string | null = null;
-@@ -145,9 +155,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -146,9 +156,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      if (area && document.activeElement !== area) area.value = content;
      const inline = wrap.querySelector<HTMLElement>(".sod-inline");
      if (inline && document.activeElement !== inline && inline.textContent !== content) inline.textContent = content;
@@ -295,7 +296,7 @@ index 788d50a..b969b7f 100644
      wrap.replaceChildren();
      wrap.append(topBar(), previewBar());
      if (showGallery) {
-@@ -215,15 +228,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -216,15 +229,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
        render();
      });
      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Save", "data-hint": "Save", "data-key": shortcutLabel("S") }, "Save");
@@ -312,7 +313,7 @@ index 788d50a..b969b7f 100644
      saveBtn.addEventListener("click", persist);
      const closeBtn = el("button", { class: "sod-btn", type: "button" }, "Close");
      closeBtn.addEventListener("click", () => {
-@@ -236,14 +241,35 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -237,14 +242,35 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      return bar;
    }
  
@@ -347,11 +348,11 @@ index 788d50a..b969b7f 100644
 -      ["outlook-desktop", "Outlook"],
 -      ["outlook-web", "Web"],
 -      ["gmail", "Gmail"],
-+      ["outlook-desktop", "Desktop"],
++      ["outlook-desktop", "Light"],
        ["mobile", "Mobile"],
        ["dark", "Dark"],
      ];
-@@ -301,9 +327,9 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -302,9 +328,9 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      }
      for (const preset of LAYOUT_PRESETS) {
        if (preset.id === "blank") continue;
@@ -363,7 +364,7 @@ index 788d50a..b969b7f 100644
          selectedId = firstBlockId(rows);
          showGallery = false;
          commit(withTree(next, variant, rows));
-@@ -311,12 +337,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -312,12 +338,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      }
      for (const starter of STARTERS) {
        if (starter.id === "blank") continue;
@@ -380,7 +381,7 @@ index 788d50a..b969b7f 100644
        }));
      }
      box.append(grid);
-@@ -329,7 +355,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -330,7 +356,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      thumb.innerHTML = renderRows(rows, { person, brand, variant: "newMessage" });
      card.append(el("h3", {}, name), el("p", { class: "sod-note" }, blurb), thumb);
      const button = el("button", { class: "sod-btn primary", type: "button" }, "Use layout");
@@ -389,7 +390,7 @@ index 788d50a..b969b7f 100644
      card.append(button);
      return card;
    }
-@@ -345,7 +371,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -346,7 +372,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
          event.dataTransfer?.setData("text/plain", `palette:${item.type}`);
        });
        tile.addEventListener("click", () => {
@@ -398,7 +399,7 @@ index 788d50a..b969b7f 100644
          selectedId = block.id;
          focusInline = block.type === "text" || block.type === "legal";
          setTree(appendBlock(tree(), block));
-@@ -432,7 +458,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -434,7 +460,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      if (payload.startsWith("palette:")) {
        const type = payload.slice("palette:".length) as BlockType;
        if (!PALETTE.some((item) => item.type === type)) return;
@@ -407,7 +408,7 @@ index 788d50a..b969b7f 100644
        selectedId = block.id;
        setTree(placeBlock(tree(), block, target));
        return;
-@@ -478,6 +504,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -480,6 +506,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
        commitText: () => {
          commitText();
        },
@@ -415,7 +416,7 @@ index 788d50a..b969b7f 100644
        advancedOpen,
        setAdvancedOpen: (open) => {
          advancedOpen = open;
-@@ -523,14 +550,13 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -528,14 +555,13 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      return box;
    }
  
@@ -434,7 +435,7 @@ index 788d50a..b969b7f 100644
        return;
      }
      if (isTypingTarget(event.target) && !(event.ctrlKey || event.metaKey)) return;
-@@ -637,6 +663,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -642,6 +668,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
        return renderHtml(history.present, { person, brand, variant: nextVariant });
      },
      destroy() {
@@ -466,7 +467,7 @@ index 6b9639a..204c682 100644
  
  function styleLabel(style: SocialBlock["iconStyle"]): string {
 diff --git a/src/index.ts b/src/index.ts
-index 470f9f3..c8b5ecd 100644
+index 351a3b5..1401d50 100644
 --- a/src/index.ts
 +++ b/src/index.ts
 @@ -1,4 +1,5 @@
@@ -476,15 +477,15 @@ index 470f9f3..c8b5ecd 100644
  export {
    SAMPLE_BRAND,
 diff --git a/src/model/parse.ts b/src/model/parse.ts
-index b32f102..930a11f 100644
+index 7012bcb..eea4a78 100644
 --- a/src/model/parse.ts
 +++ b/src/model/parse.ts
 @@ -1,3 +1,4 @@
 +import { externalOnly } from "../signops.ts";
+ import { defaultDarkModeColors, safeHex } from "./darkMode.ts";
  import { newId } from "./ids.ts";
  import { createColumn, createRow, normalizeWidths } from "./layout.ts";
- import { migrateLegacyTree } from "./migrate.ts";
-@@ -96,6 +97,7 @@ function blockBase(raw: Record<string, unknown>) {
+@@ -98,6 +99,7 @@ function blockBase(raw: Record<string, unknown>) {
      style,
      spacing: parseSpacing(raw.spacing, style.paddingY),
      visibility: parseVisibility(raw.visibility),
@@ -492,7 +493,7 @@ index b32f102..930a11f 100644
    };
  }
  
-@@ -162,7 +164,7 @@ export function parseBlock(value: unknown): Block {
+@@ -164,7 +166,7 @@ export function parseBlock(value: unknown): Block {
          padY: clampInt(raw.padY, 2, 20, 8),
        };
      case "legal":
@@ -501,7 +502,7 @@ index b32f102..930a11f 100644
      case "divider":
        return {
          ...base,
-@@ -226,6 +228,7 @@ function parseRow(value: unknown): LayoutRow {
+@@ -228,6 +230,7 @@ function parseRow(value: unknown): LayoutRow {
      borderWidth: clampInt(raw.borderWidth, 0, 4, 0),
      borderColor: safeHexOrEmpty(raw.borderColor),
      visibility: parseVisibility(raw.visibility),
@@ -565,7 +566,7 @@ index 7bc125e..c4916c6 100644
    if (key in person) {
      const value = person[key as keyof Person];
 diff --git a/src/model/types.ts b/src/model/types.ts
-index ab2470a..c628d67 100644
+index 44dd2d0..89fc4f6 100644
 --- a/src/model/types.ts
 +++ b/src/model/types.ts
 @@ -59,6 +59,7 @@ type BlockBase = {
@@ -583,8 +584,8 @@ index ab2470a..c628d67 100644
 +  external_only?: boolean;
  };
  
- export type SignatureDocument = {
-@@ -193,6 +195,8 @@ export type BrandKit = {
+ export type DarkModeColors = {
+@@ -201,6 +203,8 @@ export type BrandKit = {
    websiteUrl: string;
    disclaimer: string;
    logoDarkOnTransparent: boolean;
@@ -593,7 +594,7 @@ index ab2470a..c628d67 100644
  };
  
  export type Person = {
-@@ -222,7 +226,7 @@ export type Person = {
+@@ -230,7 +234,7 @@ export type Person = {
  };
  
  export type FieldToken = {
@@ -602,50 +603,51 @@ index ab2470a..c628d67 100644
    label: string;
    group: "employee" | "brand";
  };
-@@ -236,6 +240,8 @@ export type RenderOptions = {
-   variant: RenderVariant;
+@@ -245,6 +249,8 @@ export type RenderOptions = {
    appearance?: RenderAppearance;
    mobile?: boolean;
+   darkMode?: DarkModeColors;
 +  width?: number;
 +  fluid?: boolean;
  };
  
  export type DeliverabilityWarning = {
 diff --git a/src/render/html.ts b/src/render/html.ts
-index 71db600..93d036d 100644
+index f40b432..8a96da2 100644
 --- a/src/render/html.ts
 +++ b/src/render/html.ts
-@@ -1,4 +1,5 @@
+@@ -1,5 +1,6 @@
+ import { defaultDarkModeColors, resolveDarkModeColors } from "../model/darkMode.ts";
  import { mergeText } from "../model/tokens.ts";
 +import { TABLE_WIDTH, contactLabel, hasBlocks, joinedText } from "../signops.ts";
  import type {
    Block,
    BrandKit,
-@@ -17,7 +18,6 @@ const DARK_INK = "#F3F6F6";
- const DARK_MUTED = "#C5D0D2";
+@@ -17,7 +18,6 @@ import { renderSocialBlock } from "./social.ts";
+ const DARK_SURFACE = "#1C2426";
  const LIGHT_SURFACE = "#FFFFFF";
  const LOGO_PLATE = "#F4F6F6";
 -const TABLE_WIDTH = 320;
  
  type Paint = {
    person: Person;
-@@ -25,6 +25,7 @@ type Paint = {
-   appearance: RenderAppearance;
+@@ -26,6 +26,7 @@ type Paint = {
    mobile: boolean;
    variantReply: boolean;
+   darkColors: DarkModeColors;
 +  width: number;
  };
  
  function safeHex(value: string, fallback: string): string {
-@@ -74,6 +75,7 @@ function hidden(visibility: { hideOnReply: boolean; hideOnMobile: boolean }, pai
+@@ -91,6 +92,7 @@ function hidden(visibility: { hideOnReply: boolean; hideOnMobile: boolean }, pai
  }
  
  function cellStyle(block: Block, paint: Paint): string {
 +  const pad = block.spacing.padding + block.spacing.margin;
    return [
-     `color:${colorOf(paint.brand, block.style.color, paint.appearance)}`,
+     `color:${colorOf(paint, block.style.color)}`,
      `font-family:${fontOf(paint.brand, block.style.font)}`,
-@@ -82,8 +84,7 @@ function cellStyle(block: Block, paint: Paint): string {
+@@ -99,8 +101,7 @@ function cellStyle(block: Block, paint: Paint): string {
      `text-align:${block.style.align}`,
      `line-height:${block.style.lineHeight}`,
      `letter-spacing:${block.style.letterSpacing}px`,
@@ -655,7 +657,7 @@ index 71db600..93d036d 100644
    ].join(";");
  }
  
-@@ -96,13 +97,6 @@ function personValue(person: Person, field: string, brand: BrandKit): string {
+@@ -113,13 +114,6 @@ function personValue(person: Person, field: string, brand: BrandKit): string {
    return "";
  }
  
@@ -669,7 +671,7 @@ index 71db600..93d036d 100644
  function imageSrc(source: "brand" | "person" | "custom", custom: string, paint: Paint, kind: "logo" | "photo"): string {
    if (source === "custom") return safeImageSrc(custom);
    if (kind === "logo" || source === "brand") return safeImageSrc(paint.brand.logoUrl);
-@@ -115,44 +109,36 @@ function wrapLink(href: string, inner: string, paint: Paint): string {
+@@ -132,44 +126,36 @@ function wrapLink(href: string, inner: string, paint: Paint): string {
    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
  }
  
@@ -725,7 +727,7 @@ index 71db600..93d036d 100644
        return wrapLink(block.style.link, body, paint);
      }
      case "contact": {
-@@ -160,18 +146,10 @@ function renderBlock(block: Block, paint: Paint): string {
+@@ -177,18 +163,10 @@ function renderBlock(block: Block, paint: Paint): string {
          .map((field) => {
            const value = personValue(paint.person, field, paint.brand).trim();
            if (!value) return "";
@@ -743,17 +745,17 @@ index 71db600..93d036d 100644
 -          }
 -          return `<span style="${style}">${label}</span>`;
 +          const url = field === "website_url" ? safeUrl(value) : "";
-+          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf(paint.brand, block.style.color, paint.appearance)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
++          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf(paint, block.style.color)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
          })
          .filter(Boolean);
        if (!parts.length) return "";
-@@ -185,17 +163,15 @@ function renderBlock(block: Block, paint: Paint): string {
+@@ -202,17 +180,15 @@ function renderBlock(block: Block, paint: Paint): string {
        const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint.brand.bannerUrl : ""));
        const inner =
          block.mode === "image" && img
 -          ? `<img src="${escapeHtml(img)}" alt="${label}" width="${TABLE_WIDTH}" style="display:block;border:0;width:${TABLE_WIDTH}px;height:auto" />`
 +          ? `<img src="${escapeHtml(img)}" alt="${label}" width="${cell}" style="display:block;border:0;width:${cell}px;height:auto" />`
-           : `<span style="display:inline-block;background:${colorOf(paint.brand, block.background, paint.appearance)};color:#FFFFFF;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
+           : `<span style="display:inline-block;background:${colorOf({ ...paint, appearance: "light" }, block.background)};color:#F2F4F7;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
 -      return wrapLink(block.href, inner, paint);
 +      return wrapLink(block.href || block.style.link, inner, paint);
      }
@@ -766,10 +768,10 @@ index 71db600..93d036d 100644
      case "divider": {
 -      const width = Math.round((TABLE_WIDTH * block.widthPercent) / 100);
 +      const width = Math.round((cell * block.widthPercent) / 100);
-       const color = colorOf(paint.brand, block.style.color, paint.appearance);
+       const color = colorOf(paint, block.style.color);
        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\u00a0</td></tr></table>`;
      }
-@@ -209,37 +185,40 @@ function renderBlock(block: Block, paint: Paint): string {
+@@ -226,37 +202,40 @@ function renderBlock(block: Block, paint: Paint): string {
  }
  
  function boxCss(background: string, borderWidth: number, borderColor: string, padding: number, margin: number): string {
@@ -821,10 +823,10 @@ index 71db600..93d036d 100644
  }
  
  export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
-@@ -249,16 +228,17 @@ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
-     appearance: options.appearance === "dark" ? "dark" : "light",
+@@ -267,16 +246,17 @@ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
      mobile: options.mobile === true,
      variantReply: options.variant === "reply",
+     darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
 +    width: options.width ?? TABLE_WIDTH,
    };
    const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
@@ -838,14 +840,14 @@ index 71db600..93d036d 100644
  export function renderHtml(doc: SignatureDocument, options: RenderOptions): string {
 -  const rows = options.variant === "reply" ? doc.reply : doc.newMessage;
 +  const rows = options.variant === "reply" && hasBlocks(doc.reply) ? doc.reply : doc.newMessage;
-   return renderRows(rows, options);
+   return renderRows(rows, { ...options, darkMode: options.darkMode ?? doc.darkMode });
  }
  
 diff --git a/src/render/social.ts b/src/render/social.ts
-index 743b142..25e9aa1 100644
+index f6b841c..bbd9894 100644
 --- a/src/render/social.ts
 +++ b/src/render/social.ts
-@@ -52,13 +52,13 @@ export function socialIconSrc(item: SocialItem, block: SocialBlock, appearance:
+@@ -68,13 +68,13 @@ export function socialIconSrc(item: SocialItem, block: SocialBlock, appearance:
    const network = item.network;
    switch (block.iconStyle) {
      case "brand":
