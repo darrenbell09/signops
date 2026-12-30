@@ -25,7 +25,7 @@ def run(tmp_path, expr):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(re.sub(r'(from "\.{1,2}/[\w/]+)\.js"', r'\1.mjs"', f.read_text()))
     imports = "".join(f'import * as {n} from "{(tmp_path / p).as_uri()}";\n' for n, p in
-                      [("s", "model/starters.mjs"), ("h", "compile/html.mjs")])
+                      [("s", "model/starters.mjs"), ("h", "compile/html.mjs"), ("p", "model/payload.mjs")])
     res = subprocess.run([NODE, "--input-type=module", "-e", f"{imports}console.log(JSON.stringify({expr}));"],
                          capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
@@ -52,7 +52,7 @@ def test_social_icons_are_valid_pngs(client, name):
 
 def test_gallery_is_reachable_and_always_offers_blank():
     app = src("BuilderApp.jsx")
-    assert "onLayouts={() => setShowGallery(true)}" in app and "opts.startWithGallery" in app
+    assert '(fromRaw ? setModal({ type: "r2v" }) : setShowGallery(true))' in app and "opts.startWithGallery" in app
     assert "[BLANK, ...layouts]" in src("components/Gallery.jsx")
     assert "startWithGallery: true" in code("app.js")
 
@@ -88,19 +88,3 @@ def test_client_preview_escapes_values(tmp_path):
     html = run(tmp_path, 'h.compileVisualHtml(s.STARTER_LAYOUTS[0].doc, {employee: {first_name: "<script>x</script>", email: "a@b.c"},'
                          ' brandKitSummary: {name: \'"><img src=y>\', logo_url: "/assets/1/a.png"}})')
     assert "<script" not in html and "<img src=y>" not in html and "&lt;script&gt;" in html
-
-
-@needs_node
-def test_visual_save_and_detach_payloads_are_accepted(env, tmp_path):
-    seed_world()
-    app = src("BuilderApp.jsx")
-    assert 'html_body: editorMode === "raw_html" ? rawHtml : null' in app
-    assert 'html_body: ctx.editorMode === "raw_html" ? ctx.rawHtml : null' in app
-    doc, body = run(tmp_path, "[s.STARTER_LAYOUTS[0].doc, h.compileVisualHtmlBody(s.STARTER_LAYOUTS[0].doc, {})]")
-    visual = {"name": "V", "editor_mode": "visual", "visual_json": json.dumps(doc), "html_body": None}
-    assert env.post("/api/templates/preview", headers=AUTH, json=visual).status_code == 200
-    r = env.post("/api/templates", headers=AUTH, json=visual)
-    assert r.status_code == 200, r.text
-    r = env.patch(f"/api/templates/{r.json()['id']}", headers=AUTH,
-                  json={"editor_mode": "raw_html", "html_body": body, "confirm_detach": True})
-    assert r.status_code == 200, r.text

@@ -25,7 +25,7 @@ export function Modal({ title, children, actions, onClose, wide = false }) {
   );
 }
 
-export function VisualToRawModal({ compiledHtml, onConfirm, onCancel }) {
+export function VisualToRawModal({ saves, replacesRaw, onConfirm, onCancel }) {
   return (
     <Modal
       title="Switch to Raw HTML?"
@@ -36,24 +36,22 @@ export function VisualToRawModal({ compiledHtml, onConfirm, onCancel }) {
             Cancel
           </button>
           <button type="button" className="sob-btn primary" onClick={onConfirm}>
-            Edit HTML
+            {saves ? "Save and edit HTML" : "Edit HTML"}
           </button>
         </>
       }
     >
       <p className="sob-meta">
-        Visual layout compiles to Outlook-safe table HTML. You can edit the HTML directly; the visual snapshot is
-        preserved separately when you save.
+        You will edit the HTML the server builds from this design, with merge fields for each licensed user.
+        The visual design is kept so you can restore it.
+        {saves ? " Continuing saves the current visual design first." : ""}
+        {replacesRaw ? " That replaces the raw HTML saved for this template." : ""}
       </p>
-      <pre className="sob-readonly-html" aria-label="Compiled HTML preview">
-        {compiledHtml.slice(0, 4000)}
-        {compiledHtml.length > 4000 ? "\n…" : ""}
-      </pre>
     </Modal>
   );
 }
 
-export function RawToVisualModal({ onRestore, onFresh, onStay }) {
+export function RawToVisualModal({ canRestore, onRestore, onFresh, onStay }) {
   return (
     <Modal
       title="Open Visual designer"
@@ -66,17 +64,21 @@ export function RawToVisualModal({ onRestore, onFresh, onStay }) {
           <button type="button" className="sob-btn ghost" onClick={onFresh}>
             Start fresh template
           </button>
-          <button type="button" className="sob-btn primary" onClick={onRestore}>
-            Restore last Visual
-          </button>
+          {canRestore ? (
+            <button type="button" className="sob-btn primary" onClick={onRestore}>
+              Restore last Visual
+            </button>
+          ) : null}
         </>
       }
     >
       <p className="sob-meta">Choose how to return to the visual editor.</p>
       <ul className="sob-list">
-        <li>
-          <strong>Restore last Visual</strong> — uses the saved visual snapshot JSON.
-        </li>
+        {canRestore ? (
+          <li>
+            <strong>Restore last Visual</strong> — uses the saved visual design.
+          </li>
+        ) : null}
         <li>
           <strong>Start fresh</strong> — pick a starter layout (discards current Raw HTML in the editor).
         </li>

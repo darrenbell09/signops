@@ -1,8 +1,10 @@
 // Guided setup (Easy / Advanced) over the console's existing actions. Progress lives in memory.
 import { $, button, el, setStatus } from "./common.js";
+import { row } from "./ui.js";
 import { blockedReason, stepAfterSwitch, stepFacts, stepsFor } from "./setup-steps.js";
 
 let ctx = null;
+let generation = 0;
 const G = { mode: "", step: "brand", skipped: new Set(), busy: false };
 
 export function initGuide(context) {
@@ -10,6 +12,7 @@ export function initGuide(context) {
 }
 
 export function clearGuide() {
+  generation += 1;
   $("#panel-setup").replaceChildren();
 }
 
@@ -105,11 +108,14 @@ function flow() {
   return [wrap];
 }
 
-async function attempt(work) {
+// Runs a save, then `after` unless the console was locked meanwhile.
+async function attempt(work, after) {
   if (G.busy) return;
   G.busy = true;
+  const mine = generation;
   try {
     await work();
+    if (mine === generation) after();
   } catch (err) {
     setStatus(err.message, "err");
   } finally {
@@ -132,10 +138,7 @@ function brandForm(org, next) {
   field("Accent color", "accent_color", { type: "color" });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    attempt(async () => {
-      await ctx.saveOrg(Object.fromEntries(new FormData(form)));
-      next();
-    });
+    attempt(() => ctx.saveOrg(Object.fromEntries(new FormData(form))), next);
   });
   return form;
 }
@@ -149,12 +152,11 @@ function upload(label, accept, submitLabel, send) {
     submit.textContent = "Uploading…";
     try {
       await send(input.files[0]);
-      showGuide();
     } finally {
       submit.disabled = false;
       submit.textContent = submitLabel;
     }
-  }), { disabled: true });
+  }, showGuide), { disabled: true });
   input.addEventListener("change", () => {
     name.textContent = input.files[0]?.name || "No file chosen";
     submit.disabled = !input.files[0];
@@ -189,9 +191,7 @@ function stepContent(id, facts, { state, channels }) {
   } else if (id === "deliver") {
     const list = el("div", "", "rows");
     for (const c of channels) {
-      const r = el("div", "", "row");
-      r.append(el("span", c.name, "row-text"), el("span", c.label, `badge ${c.kind}`.trim()));
-      list.append(r);
+      list.append(row(c.name, c.delivers ? "" : "Legal footer only", el("span", c.label, `badge ${c.kind}`.trim())));
     }
     out.push(list, links(open("Open deploy", "rollout"), open("Export manually", "preview")));
   } else {

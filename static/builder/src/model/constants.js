@@ -15,7 +15,7 @@ export const PALETTE = [
   { type: "contact", label: "Contact", hint: "Email & phone" },
   { type: "social", label: "Social", hint: "Linked icons" },
   { type: "cta", label: "CTA", hint: "Promo button" },
-  { type: "divider_legal", label: "Divider & legal", hint: "Line + disclaimer" },
+  { type: "divider_legal", label: "Legal notice", hint: "The active legal notice" },
 ];
 
 /** Exact server MERGE_TOKENS allowlist (app/visual.py) — chips must match or save 422s. */

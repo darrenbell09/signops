@@ -1,5 +1,5 @@
 // Steps for guided setup inside the console. The pre-login /setup wizard is separate.
-import { allRules, coverage, directoryConnected } from "./overview.js";
+import { allRules, coverage, deliveryChannels, directoryConnected } from "./overview.js";
 
 const STEPS = [
   { id: "brand", title: "Organization", lede: "The name and colors used across your signatures." },
@@ -32,7 +32,7 @@ export function stepFacts(id, { state, rules, dirStatus, channels }) {
   const legal = state.legal.find((n) => n.is_active);
   const logo = state.assets.find((a) => a.id === state.org.logo_asset_id);
   const ruleCount = allRules(rules).length;
-  const live = channels.filter((c) => c.kind === "ok").length;
+  const { live, total } = deliveryChannels(channels);
   const internal = state.org.internal_signature_mode || "same";
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const facts = {
@@ -44,7 +44,7 @@ export function stepFacts(id, { state, rules, dirStatus, channels }) {
     rules: [ruleCount > 0, count(ruleCount, "rule")],
     internal: [internal !== "same", internal === "same" ? "Same as external mail" : `Internal mode: ${internal}`],
     signin: [!!state.sso, state.sso ? "IT sign-in is on" : "IT sign-in is off"],
-    deliver: [live > 0, `${live} of ${channels.length} channels on`],
+    deliver: [live > 0, `${live} of ${total} delivery channels on`],
   };
   const [done, summary] = facts[id] || [false, ""];
   return { done, summary };

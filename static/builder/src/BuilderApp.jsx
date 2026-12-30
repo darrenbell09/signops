@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { TopBar } from "./components/TopBar.jsx";
 import { LeftRail } from "./components/LeftRail.jsx";
 import { CenterPreview } from "./components/CenterPreview.jsx";
@@ -6,13 +6,14 @@ import { RightInspector } from "./components/RightInspector.jsx";
 import { RawHtmlPane } from "./components/RawHtmlPane.jsx";
 import { RawToVisualModal, VisualToRawModal } from "./components/Modals.jsx";
 import { TemplateGalleryModal } from "./components/Gallery.jsx";
-import { compileVisualHtmlBody } from "./compile/html.js";
+import { needsVisualSave, restorableJson, savePayload } from "./model/payload.js";
 import { addBlock, cloneDoc, defaultDocument, deleteBlock, updateBlock } from "./model/document.js";
-import { STARTER_LAYOUTS } from "./model/starters.js";
+import { STARTER_LAYOUTS, hasLegalBlock, withTemplateCta } from "./model/starters.js";
 import { validateVisualJson } from "./model/validate.js";
 
 export function BuilderApp({ opts }) {
   const tpl = opts.template || {};
+  const [saved, setSaved] = useState(tpl);
   const [name, setName] = useState(tpl.name || "New template");
   const [editorMode, setEditorMode] = useState(tpl.editor_mode || "visual");
   const [doc, setDoc] = useState(() => parseVisualJson(tpl.visual_json) || defaultDocument());
@@ -28,15 +29,22 @@ export function BuilderApp({ opts }) {
   const [edited, setEdited] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [deliverabilityWarnings, setDeliverabilityWarnings] = useState([]);
-  // Set when the Visual → Raw HTML confirm modal succeeds; required by the API.
-  const [confirmDetach, setConfirmDetach] = useState(false);
 
   const selectedBlock = selectedBlockId ? doc.blocks[selectedBlockId] : null;
 
-  const compiledHtml = useMemo(
-    () => compileVisualHtmlBody(doc, { employee: null, brandKitSummary: opts.brandKitSummary, audience, messageKind, narrow }),
-    [doc, opts.brandKitSummary, audience, messageKind, narrow]
-  );
+  const snapshot = JSON.stringify([name, editorMode, doc, rawHtml]);
+  const [baseline, setBaseline] = useState(snapshot);
+  const dirty = snapshot !== baseline;
+  useEffect(() => {
+    opts.onDirtyChange?.(dirty);
+    if (!dirty) return undefined;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [opts, dirty]);
+
+  const fromRaw = editorMode === "raw_html" || (editorMode === "classic" && saved.editor_mode === "raw_html");
+  const openLayouts = () => (fromRaw ? setModal({ type: "r2v" }) : setShowGallery(true));
 
   const fetchDeliverability = useCallback(
     async (ctx) => {
@@ -62,7 +70,7 @@ export function BuilderApp({ opts }) {
         setDeliverabilityWarnings([]);
       }
     },
-    [opts, name, compiledHtml]
+    [opts, name]
   );
 
   const applyMode = useCallback(
@@ -76,45 +84,49 @@ export function BuilderApp({ opts }) {
   const handleModeClick = (mode) => {
     if (mode === editorMode) return;
     if (mode === "raw_html" && editorMode === "visual") {
-      setModal({ type: "v2r", html: compiledHtml });
+      setModal({ type: "v2r" });
       return;
     }
-    if (mode === "visual" && editorMode === "raw_html") {
+    if (mode === "visual" && fromRaw) {
       setModal({ type: "r2v" });
       return;
     }
     applyMode(mode);
   };
 
-  const handleSave = async () => {
+  // Stores the design and returns the saved template, or null after showing the error.
+  const persist = async (mode) => {
     setSaveError("");
-    if (editorMode === "visual") {
+    if (mode === "visual") {
       const v = validateVisualJson(doc);
       if (!v.ok) {
         setSaveError(`Template JSON invalid: ${v.error}`);
-        return;
+        return null;
       }
     }
     setSaving(true);
     try {
-      const payload = {
-        name,
-        editor_mode: editorMode,
-        visual_json: editorMode === "visual" ? JSON.stringify(doc) : tpl.visual_json,
-        // The server compiles visual documents itself.
-        html_body: editorMode === "raw_html" ? rawHtml : null,
-        compact_html: tpl.compact_html ?? null,
-        confirm_detach:
-          confirmDetach ||
-          (editorMode === "raw_html" && (tpl.editor_mode || "classic") === "visual"),
-      };
-      await opts.onSave?.(payload);
+      const result = await opts.onSave?.(savePayload(saved, { name, editorMode: mode, doc, rawHtml }));
+      if (result) setSaved(result);
+      setBaseline(snapshot);
+      return result || null;
     } catch (err) {
       setSaveError(err.message || "Couldn't save this template.");
+      return null;
     } finally {
       setSaving(false);
     }
   };
+
+  const detach = async () => {
+    setModal(null);
+    const source = needsVisualSave(saved, doc) ? await persist("visual") : saved;
+    if (!source?.html_body) return;
+    setRawHtml(source.html_body);
+    applyMode("raw_html", { from: "visual" });
+  };
+
+  const restorable = parseVisualJson(restorableJson(saved));
 
   const onInsertMerge = (blockId, token) => {
     const block = doc.blocks[blockId];
@@ -135,11 +147,14 @@ export function BuilderApp({ opts }) {
         onNameChange={setName}
         onModeClick={handleModeClick}
         onTemplates={opts.onNavigateTemplates}
-        onLayouts={() => setShowGallery(true)}
-        onSave={handleSave}
+        onLayouts={openLayouts}
+        onSave={() => persist(editorMode)}
         saving={saving}
       />
       {saveError ? <p className="sob-error" role="alert">{saveError}</p> : null}
+      {editorMode === "visual" && opts.brandKitSummary?.has_legal && !hasLegalBlock(doc) ? (
+        <p className="sob-warning" role="status">This design has no Legal notice block, so the active legal notice won't be included.</p>
+      ) : null}
       {editorMode === "classic" ? (
         <div className="sob-classic-placeholder">
           <h2>This signature uses the Classic layout</h2>
@@ -150,7 +165,7 @@ export function BuilderApp({ opts }) {
                 Open Classic settings
               </button>
             ) : null}
-            <button type="button" className="sob-btn primary" onClick={() => setShowGallery(true)}>
+            <button type="button" className="sob-btn primary" onClick={openLayouts}>
               Choose a layout
             </button>
           </div>
@@ -161,7 +176,7 @@ export function BuilderApp({ opts }) {
           <LeftRail
             brandKitSummary={opts.brandKitSummary}
             selectedBlockId={selectedBlockId}
-            onAddBlock={(type) => { setEdited(true); setDoc(addBlock(doc, type)); }}
+            onAddBlock={(type) => { setEdited(true); const next = addBlock(doc, type); setDoc(type === "cta" ? withTemplateCta(next, tpl, [next.root.at(-1)]) : next); }}
             onSelectBlock={setSelectedBlockId}
             rootIds={doc.root}
             blocks={doc.blocks}
@@ -219,26 +234,22 @@ export function BuilderApp({ opts }) {
       ) : null}
       {modal?.type === "v2r" ? (
         <VisualToRawModal
-          compiledHtml={modal.html}
+          saves={needsVisualSave(saved, doc)}
+          replacesRaw={saved.editor_mode === "raw_html"}
           onCancel={() => setModal(null)}
-          onConfirm={() => {
-            setRawHtml(modal.html);
-            setConfirmDetach(true);
-            setModal(null);
-            applyMode("raw_html", { from: "visual", visual_snapshot_json: doc });
-          }}
+          onConfirm={detach}
         />
       ) : null}
       {modal?.type === "r2v" ? (
         <RawToVisualModal
+          canRestore={!!restorable}
           onStay={() => setModal(null)}
           onFresh={() => {
             setModal(null);
             setShowGallery(true);
           }}
           onRestore={() => {
-            const snap = parseVisualJson(tpl.visual_snapshot_json) || parseVisualJson(tpl.visual_json);
-            if (snap) setDoc(snap);
+            setDoc(restorable);
             setModal(null);
             applyMode("visual", { from: "raw_html", restored: true });
           }}
@@ -246,7 +257,7 @@ export function BuilderApp({ opts }) {
       ) : null}
       {showGallery ? (
         <TemplateGalleryModal
-          layouts={STARTER_LAYOUTS}
+          layouts={STARTER_LAYOUTS.map((l) => ({ ...l, doc: withTemplateCta(l.doc, tpl) }))}
           brandKitSummary={opts.brandKitSummary}
           replaces={editorMode === "visual" && doc.root.length > 0 && (!opts.startWithGallery || edited)}
           onClose={() => setShowGallery(false)}

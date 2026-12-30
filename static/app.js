@@ -40,7 +40,7 @@ const SCREENS = { dashboard: showDashboard, setup: showGuide, signatures: showSi
 
 function activateTab(name, { load = true } = {}) {
   showRoute(name);
-  if (!load || !state.org) return;
+  if (!load || !state.org || !state.sessionUnlocked) return;
   SCREENS[name]?.();
   if (name === "rules") showRules();
   if (name === "audit") {
@@ -61,14 +61,15 @@ function activateTab(name, { load = true } = {}) {
 initShell((name) => activateTab(name));
 initPalette(paletteCommands);
 
-const CHANNELS = [["rolloutOutlook", "Outlook add-in"], ["rolloutGmail", "Gmail push"],
-  ["rolloutServerRule", "Exchange Online notice"], ["rolloutServerRuleGoogle", "Google Workspace notice"]];
+// The last two add a legal footer only; they don't deliver signatures.
+const CHANNELS = [["rolloutOutlook", "Outlook add-in", true], ["rolloutGmail", "Gmail push", true],
+  ["rolloutServerRule", "Exchange Online notice", false], ["rolloutServerRuleGoogle", "Google Workspace notice", false]];
 
 // Reuses the status that renderRolloutConnectors already worked out.
 function overviewData() {
-  const channels = CHANNELS.map(([id, name]) => {
+  const channels = CHANNELS.map(([id, name, delivers]) => {
     const b = document.getElementById(`${id}Status`);
-    return { name, label: b.textContent, kind: ["ok", "err"].find((k) => b.classList.contains(k)) || "" };
+    return { name, delivers, label: b.textContent, kind: ["ok", "err"].find((k) => b.classList.contains(k)) || "" };
   });
   return { state, channels, ...rulesSnapshot() };
 }
@@ -98,12 +99,25 @@ function paletteCommands() {
   ];
 }
 
-function editTemplate(id) {
+// Closes an open designer, asking first when it holds unsaved edits.
+async function leaveDesigner() {
+  if ($("#builderRoot").hidden) return true;
+  if (designer.dirty && !(await confirmAction({
+    title: "Discard unsaved design changes?",
+    message: "Your edits in the designer haven't been saved.",
+    action: "Discard changes",
+    danger: true,
+  }))) return false;
+  closeVisualDesigner();
+  return true;
+}
+
+async function editTemplate(id) {
   const tpl = state.templates.find((t) => t.id === id);
-  if (!tpl) return;
-  if (!$("#builderRoot").hidden) closeVisualDesigner();
+  if (!tpl || !(await leaveDesigner())) return false;
   fillTemplateForm(tpl);
   activateTab("template");
+  return true;
 }
 
 initSignatures({
@@ -111,26 +125,30 @@ initSignatures({
   go: activateTab,
   fillPreview,
   edit: editTemplate,
-  design: (id) => {
-    editTemplate(id);
-    openVisualDesigner();
+  design: async (id) => {
+    if (!$("#builderRoot").hidden && designer.id === id) activateTab("template");
+    else if (await editTemplate(id)) openVisualDesigner();
   },
-  create: (blank) => {
-    if (!$("#builderRoot").hidden) closeVisualDesigner();
+  create: async (blank) => {
+    if (!(await leaveDesigner())) return;
     $("#templatePicker").value = "";
     fillTemplateForm(null);
     activateTab("template");
     openVisualDesigner(blank ? { visual_json: blankDocument() } : { startWithGallery: true });
   },
   users: (id) => filterPeople("template", id),
-  duplicate: async (body) => {
-    const saved = await api("/api/templates", jsonBody("POST", body));
-    state.templates = await api("/api/templates");
-    const editing = $("#templateForm").id.value;
-    renderTemplatePicker(Number(editing));
-    if (!editing) $("#templatePicker").value = "";
-    renderRollout();
-    renderPeopleFilters();
+  duplicate: async ([body, detach]) => {
+    let saved = await api("/api/templates", jsonBody("POST", body));
+    try {
+      if (detach) saved = await api(`/api/templates/${saved.id}`, jsonBody("PATCH", detach));
+    } finally {
+      state.templates = await api("/api/templates");
+      const editing = $("#templateForm").id.value;
+      renderTemplatePicker(Number(editing));
+      if (!editing) $("#templatePicker").value = "";
+      renderRollout();
+      renderPeopleFilters();
+    }
     return saved;
   },
 });
@@ -207,12 +225,13 @@ function setSessionUnlocked(unlocked) {
   $("#coverageMeta").hidden = !unlocked;
   if (!unlocked) {
     closePalette();
+    if (state.org) $("#orgName").textContent = "IT-controlled signatures";
     clearDashboard();
     clearGuide();
     clearSignatures();
     clearAccess();
     closeInspector();
-  } else if (state.org && SCREENS[activeRoute()]) activateTab(activeRoute());
+  } else if (state.org && (SCREENS[activeRoute()] || activeRoute() === "audit")) activateTab(activeRoute());
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   if (!state.adminRequired) {
@@ -325,6 +344,11 @@ function parseInternalDomainsInput(raw) {
 }
 
 function fillOrgForm(org) {
+  fillBrandFields(org);
+  fillInternalFields(org);
+}
+
+function fillBrandFields(org) {
   const form = $("#orgForm");
   form.name.value = org.name || "";
   form.website_url.value = org.website_url || "";
@@ -334,6 +358,9 @@ function fillOrgForm(org) {
   $("#accentColorHex").value = String(form.accent_color.value).toUpperCase();
   form.font_stack.value = org.font_stack || "Arial, Helvetica, sans-serif";
   $$("#fontPresets .chip").forEach((c) => c.classList.toggle("active", c.dataset.font === form.font_stack.value));
+}
+
+function fillInternalFields(org) {
   const internal = $("#internalForm");
   const mode = org.internal_signature_mode || "same";
   internal.internal_signature_mode.value = ["same", "compact", "none"].includes(mode) ? mode : "same";
@@ -695,6 +722,8 @@ $("#templateForm").addEventListener("submit", async (e) => {
 // ---- Phase 5 Visual Designer ---------------------------------------------------------------
 
 let builderLoaded = false;
+// The template the open designer saves to, independent of the Classic form.
+let designer = { id: null, dirty: false };
 
 async function ensureBuilderModule() {
   if (builderLoaded && window.SignOpsBuilder) return window.SignOpsBuilder;
@@ -707,8 +736,8 @@ async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
   const root = $("#builderRoot");
   const classic = $("#classicTemplateLayout");
   const form = $("#templateForm");
-  const id = form?.id?.value;
-  const tpl = state.templates.find((t) => t.id === Number(id)) || {
+  const session = { id: Number(form?.id?.value) || null, dirty: false };
+  const tpl = state.templates.find((t) => t.id === session.id) || {
     name: form?.name?.value || "New template",
     editor_mode: "visual",
     visual_json: null,
@@ -726,36 +755,42 @@ async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
     $("#closeVisualDesigner").hidden = false;
     $("#openVisualDesigner").hidden = true;
     SignOpsBuilder.unmount?.();
+    designer = session;
     SignOpsBuilder.mount(root, {
       template: tpl,
       startWithGallery,
       brandKitSummary: {
         name: kit?.brand_name || kit?.name || state.org?.name || "",
-        logo_url: logo?.public_url || "",
+        logo_url: logo?.provider === "local" ? `/assets/${logo.provider_ref}` : logo?.public_url || "",
+        has_legal: state.legal.some((n) => n.is_active),
+        cta_label: tpl.cta_label || "",
+        cta_url: tpl.cta_url || "",
         website_url: kit?.website_url || state.org?.website_url || "",
         primary_color: kit?.primary_color || state.org?.primary_color,
         accent_color: kit?.accent_color || state.org?.accent_color,
       },
       employees: (state.employees || []).filter((e) => e.active !== false).slice(0, 200),
-      fetchPreview: async (body) => api("/api/templates/preview", jsonBody("POST", body)),
+      fetchPreview: async (body) => api("/api/templates/preview", jsonBody("POST", {
+        ...body, cta_label: tpl.cta_label || "", cta_url: tpl.cta_url || "", brand_kit_id: tpl.brand_kit_id ?? null,
+      })),
       onSave: async (payload) => {
-        const body = { ...payload };
-        const tid = form.id.value;
-        const saved = tid
-          ? await api(`/api/templates/${tid}`, jsonBody("PATCH", body))
-          : await api("/api/templates", jsonBody("POST", body));
+        const saved = session.id
+          ? await api(`/api/templates/${session.id}`, jsonBody("PATCH", payload))
+          : await api("/api/templates", jsonBody("POST", payload));
+        session.id = saved.id;
         state.templates = await api("/api/templates");
         fillTemplateForm(state.templates.find((t) => t.id === saved.id));
         renderRollout();
         renderPeopleFilters();
-        setStatus("Visual template saved.", "ok");
+        setStatus("Template saved.", "ok");
         clearPreviewCache();
+        return saved;
       },
-      onNavigateTemplates: () => {
-        closeVisualDesigner();
-        activateTab("signatures");
+      onDirtyChange: (dirty) => { session.dirty = dirty; },
+      onNavigateTemplates: async () => {
+        if (await leaveDesigner()) activateTab("signatures");
       },
-      onOpenClassic: () => closeVisualDesigner(),
+      onOpenClassic: () => leaveDesigner(),
       onModeChange: () => {},
     });
   } catch (err) {
@@ -775,7 +810,7 @@ function closeVisualDesigner() {
 }
 
 $("#openVisualDesigner")?.addEventListener("click", () => openVisualDesigner());
-$("#closeVisualDesigner")?.addEventListener("click", () => closeVisualDesigner());
+$("#closeVisualDesigner")?.addEventListener("click", () => leaveDesigner());
 
 // ---- legal, people, assets, rollout -------------------------------------------------------
 
@@ -888,20 +923,6 @@ function brandKitSelect(emp) {
   for (const kit of state.brandKits) {
     kitSelect.append(option(kit.id, brandKitLabel(kit), emp.brand_kit_id === kit.id));
   }
-  kitSelect.addEventListener("change", async () => {
-    const raw = kitSelect.value;
-    const brand_kit_id = raw ? Number(raw) : null;
-    try {
-      const updated = await api(`/api/employees/${emp.id}/brand-kit`, jsonBody("PUT", { brand_kit_id }));
-      const idx = state.employees.findIndex((e) => e.id === emp.id);
-      if (idx >= 0) state.employees[idx] = updated;
-      clearPreviewCache();
-      setStatus(`Brand kit updated for ${emp.email}.`, "ok");
-    } catch (err) {
-      kitSelect.value = emp.brand_kit_id ? String(emp.brand_kit_id) : "";
-      setStatus(err.message, "err");
-    }
-  });
   return kitSelect;
 }
 
@@ -917,7 +938,7 @@ function inspect(emp, opener) {
   if (state.rulesEnabled && rulesAvailable()) actions.push(["Why this signature?", () => openExplain(emp.id, opener)]);
   if (state.outlookAddin === "on") actions.push(["Delegates", () => openSharedMailbox(emp, opener)]);
   inspectEmployee(emp, { name: fullName(emp), template: templateLabel(emp), assignedBy: assignedByLabel(emp),
-    brandKit: brandKitSelect(emp), actions });
+    brandKit: brandKitSelect(emp), actions, onSaved: clearPreviewCache });
 }
 
 function renderEmployees() {
@@ -1289,7 +1310,8 @@ async function loadAll() {
   fillOrgForm(org);
   resetBrandKitForm();
   renderBrandKits();
-  fillTemplateForm(templates.find((t) => t.is_default) || templates[0] || null);
+  if ($("#builderRoot").hidden) fillTemplateForm(templates.find((t) => t.is_default) || templates[0] || null);
+  else if (designer.id) fillTemplateForm(templates.find((t) => t.id === designer.id) || null);
   renderLegal();
   renderPeopleFilters();
   renderEmployees();
@@ -1308,13 +1330,11 @@ async function loadAll() {
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));
 
+// Refills only the form that owns these fields, so edits in the other one survive.
 async function saveOrg(fields) {
   state.org = await api("/api/org", jsonBody("PATCH", fields));
-  orgSaved();
-}
-
-function orgSaved() {
-  fillOrgForm(state.org);
+  if ("internal_domains" in fields) fillInternalFields(state.org);
+  else fillBrandFields(state.org);
   revealConsole(state.org.name);
   clearPreviewCache();
   setStatus("Organization brand saved.", "ok");

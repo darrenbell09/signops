@@ -41,7 +41,7 @@ function defaultBlock(type) {
     case "social":
       return { type: "social", ...base, props: { linkedin: true, x: false, website: true } };
     case "cta":
-      return { type: "cta", external_only: true, props: { label: "{{cta_label}}", url: "{{cta_url}}" } };
+      return { type: "cta", external_only: true, props: { label: "Learn more", url: "{{website_url}}" } };
     case "divider_legal":
       return { type: "divider_legal", ...base, props: { show_divider: true, external_only_legal: false } };
     case "columns":

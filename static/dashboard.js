@@ -2,7 +2,7 @@
 import { $, api, button, el, fmt, num, plural } from "./common.js";
 import { auditLabel, recentEvents } from "./audit.js";
 import { pageHead, row, section } from "./ui.js";
-import { allRules, checklist, coverage } from "./overview.js";
+import { allRules, checklist, coverage, deliveryChannels } from "./overview.js";
 
 let ctx = null;
 let generation = 0;
@@ -51,13 +51,13 @@ function render(data, activity) {
     out.push(box);
   }
 
-  const live = channels.filter((c) => c.kind === "ok").length;
+  const { live, total } = deliveryChannels(channels);
   const metrics = el("dl", "", "metrics");
   metrics.append(
     metric("Licensed users covered", `${num(covered)} / ${num(active)}`),
     metric("Signatures", num(state.templates.length)),
     metric("Assignment rules", rules ? num(allRules(rules).length) : "—"),
-    metric("Delivery channels on", `${live} / ${channels.length}`),
+    metric("Delivery channels on", `${live} / ${total}`),
   );
   out.push(metrics);
 
@@ -66,7 +66,7 @@ function render(data, activity) {
   if (!checklistHidden) left.append(checklistSection(checklist(data)));
   left.append(section("Recent activity", button("View audit log", "link", () => ctx.go("audit")), activity));
   const list = el("div", "", "rows");
-  list.append(...channels.map((c) => row(c.name, "", el("span", c.label, `badge ${c.kind}`.trim()))));
+  list.append(...channels.map((c) => row(c.name, c.delivers ? "" : "Legal footer only", el("span", c.label, `badge ${c.kind}`.trim()))));
   right.append(section("Delivery", button("Manage", "link", () => ctx.go("rollout")), list));
   const grid = el("div", "", "split");
   grid.append(left, right);

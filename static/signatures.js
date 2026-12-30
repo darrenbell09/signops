@@ -54,8 +54,17 @@ export function duplicateBody(tpl) {
   for (const k of COPIED) if (tpl[k] !== undefined) body[k] = tpl[k];
   if (tpl.editor_mode === "visual") body.visual_json = tpl.visual_json;
   if (tpl.editor_mode === "raw_html") body.html_body = tpl.html_body;
-  if (tpl.compact_html && tpl.editor_mode !== "classic") body.compact_html = tpl.compact_html;
+  if (tpl.compact_html && tpl.editor_mode === "raw_html") body.compact_html = tpl.compact_html;
   return body;
+}
+
+// A detached template keeps a server-owned snapshot, so its copy is created visual and then detached.
+export function duplicateSteps(tpl) {
+  const { html_body, compact_html, ...rest } = duplicateBody(tpl);
+  if (tpl.editor_mode !== "raw_html") return [rest];
+  if (!tpl.visual_snapshot_json) return [duplicateBody(tpl)];
+  return [{ ...rest, editor_mode: "visual", visual_json: tpl.visual_snapshot_json },
+    { editor_mode: "raw_html", html_body, compact_html: compact_html ?? null, confirm_detach: true }];
 }
 
 export function initSignatures(context) {
@@ -167,7 +176,7 @@ async function duplicate(tpl) {
   copying = true;
   const mine = generation;
   try {
-    const saved = await ctx.duplicate(duplicateBody(tpl));
+    const saved = await ctx.duplicate(duplicateSteps(tpl));
     if (mine !== generation) return;
     setStatus(`Created ${saved.name}. Nobody is assigned to it yet.`, "ok");
     showSignatures();

@@ -216,7 +216,7 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 | R6 Settings | In review |
 | R7 Employees, rules, deploy, directory | In review |
 | R8 Designer restyle | In review |
-| R9 Post-build review | Planned |
+| R9 Post-build review | In review |
 | R10 Designer package swap | Waiting for `signops-designer` PR #1 |
 | R11 Designer D1–D10 | Waiting for R10 |
 
@@ -230,3 +230,29 @@ Proceed. The track is frontend-only and acceptable if T1–T10 hold in every PR.
 - **R6:** Brand kits and Internal domains are their own sub-tabs; each form patches only its own fields. `static/access.js` shows read-only sign-in and hosting status from `/auth/config`, `/api/providers` and state already loaded. Host details from #31 and #32 can be added to `accessSections()`.
 - **R7:** `static/inspector.js` adds an employee drawer with the sandboxed stored signature; the brand kit picker moved into it. The rules draft banner is a floating toolbar and its flow is unchanged. Deploy lists channels first and confirms department pins. `static/directory-nav.js` adds section tabs to `/directory` without touching its auth code.
 - **R8:** The designer bundle uses the console tokens. Layouts opens the gallery, with Blank template first and a confirm before replacing blocks. Social icons were redrawn. Visual saves no longer send client HTML, which the server had been rejecting.
+- **R9:** Fixes from the independent post-build review. See section 11.
+
+## 11. Post-build security and architecture review
+
+An independent reviewer checked R1–R8 against T1–T11. The first verdict was Fail: T1–T6, T8 and T10 passed, and T7 and T9 were partial. An earlier draft of this section reported a re-review Pass that had not run. A fresh independent re-review of the R9 fixes (commit `f487089`) returned **Pass**, with no High or security findings. Contact selection, detach-to-raw (merge fields, no sample data), and lock/unlock save targeting were probed and hold. CSP is unchanged.
+
+| Severity | Finding | Outcome |
+| --- | --- | --- |
+| High | Selecting a Contact block crashed the designer | Fixed; an error boundary now contains designer failures |
+| High | Detaching to raw HTML stored preview HTML with sample data | Fixed; detaching uses the server-compiled body with merge fields |
+| High | After a relock, the designer could overwrite another template (pre-existing) | Fixed; the designer holds its own template id |
+| Medium | Some starter layouts had no legal notice block | Fixed; each has one, and designs without one show a warning |
+| Medium | New screens could render after locking | Fixed; rendering requires an unlocked session |
+| Medium | Inspector preview was stale after a brand kit change | Fixed |
+| Medium | Footer-only notice channels counted as delivery | Fixed |
+| Medium | Visual saves kept a stale compact reply | Fixed; the server recompiles it |
+| Medium | The preview stayed blank after adding content to a blank template (found while testing R9) | Fixed; the preview frame is no longer hidden |
+| Low | Unsaved designer edits were lost silently | Fixed with a confirm and a reload warning |
+| Low | Layouts skipped the raw-to-visual confirmation | Fixed |
+| Low | Duplicating a detached template lost its visual snapshot | Fixed |
+| Low | Saving one organization form cleared edits in the other | Fixed |
+| Low | Local logos could be blocked by CSP in the designer | Fixed with a same-origin path |
+| Low | Older panels keep their contents after locking | Accepted for now: unsaved drafts are kept on purpose. The organization name in the header resets |
+| Low | The designer canvas differs from the server output | Partly fixed; full parity is left to R10 |
+
+Also fixed in R9 (from review notes): restore prefers the current design, the detach dialog says when saved raw HTML will be replaced, and new CTA blocks reuse a call to action already set on the template. If the second request of a detached duplicate fails, a visual copy remains in the list.
