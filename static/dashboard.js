@@ -47,10 +47,19 @@ function render(data, activity) {
   const { active, covered } = coverage(state.employees, state.templates);
   const gaps = coverageGaps(state.employees, state.templates);
   const pct = active ? ((covered / active) * 100).toFixed(1) : "0.0";
+  const connected = directoryConnected(dirStatus);
+  const checklistNode = checklistHidden ? el("div") : setupBlock(checklist(data), (tab) => ctx.go(tab), () => { checklistHidden = true; });
+  if (!connected) {
+    const top = el("div", "", "ov-two-col ov-empty-top");
+    top.append(checklistNode, coverageEmpty());
+    const lower = el("div", "", "ov-two-col");
+    lower.append(sigPanel(state), activityBlock(activity, rules, (tab) => ctx.go(tab), { hideDrift: true }));
+    return [pageHead(orgName, provider), top, lower];
+  }
   const lower = el("div", "", "ov-two-col");
   lower.append(
     activityBlock(activity, rules, (tab) => ctx.go(tab)),
-    checklistHidden ? el("div") : setupBlock(checklist(data), (tab) => ctx.go(tab), () => { checklistHidden = true; }),
+    checklistNode,
   );
   const hero = el("section", "", "ov-hero", { "aria-labelledby": "ov-hero-title" });
   hero.append(
@@ -58,6 +67,12 @@ function render(data, activity) {
     coveragePanel({ active, covered, pct, gaps, rules, dirStatus, channels, provider }),
   );
   return [pageHead(orgName, provider), hero, lower];
+}
+
+function coverageEmpty() {
+  const panel = el("div", "", "ov-cov ov-cov-empty");
+  panel.append(el("p", "Connect a directory to see coverage", "meta"));
+  return panel;
 }
 
 function pageHead(orgName, provider) {
@@ -114,10 +129,14 @@ function sigPanel(state) {
   const head = el("div", "", "ov-sig-head");
   head.append(el("h2", "Live signature", "eyebrow", { id: "ov-sig-title" }));
   const people = state.employees.filter((e) => e.active !== false);
-  if (!previewEmployeeId && people[0]) previewEmployeeId = people[0].id;
+  const sample = !people.length;
+  if (sample) previewEmployeeId = null;
+  else if (!previewEmployeeId && people[0]) previewEmployeeId = people[0].id;
   const picker = el("select", "", "ov-user-picker", { "aria-label": "Previewing as licensed user" });
-  if (!people.length) picker.append(el("option", "No licensed users yet", "", { value: "" }));
-  else {
+  if (sample) {
+    picker.append(el("option", "Alex Sample", "", { value: "" }));
+    head.append(el("span", "Sample", "ov-badge"));
+  } else {
     for (const e of people.slice(0, 50)) {
       const label = [e.first_name, e.last_name].filter(Boolean).join(" ") || e.email;
       const opt = el("option", `${label}${e.department ? ` · ${e.department}` : ""}`, "", { value: String(e.id) });
@@ -237,6 +256,7 @@ function covStats({ rules, dirStatus, channels, provider }) {
   dd.append(el("span", num(drift), "cov-stat-num"), el("span", ` ${drift === 1 ? "change" : "changes"}`, "cov-stat-unit"));
   if (drift) dd.append(button("Review", "pill-action", () => ctx.go("rules")));
   driftStat.append(dd);
+  driftStat.hidden = !drift;
 
   const prov = el("div", "", "cov-stat cov-stat-provider");
   prov.append(el("dt", provider));
@@ -256,6 +276,7 @@ function covStats({ rules, dirStatus, channels, provider }) {
     el("span", " active", "cov-stat-unit"),
   );
   rollout.append(el("dt", "Assignment rules"), rdd);
+  rollout.hidden = !rules || allRules(rules).length === 0;
   dl.append(driftStat, prov, rollout);
   return dl;
 }

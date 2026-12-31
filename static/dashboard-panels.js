@@ -2,7 +2,7 @@
 import { $, api, button, el, fmt, plural, sandboxFrame } from "./common.js";
 import { auditLabel } from "./audit.js";
 
-export function activityBlock(activity, rules, go) {
+export function activityBlock(activity, rules, go, { hideDrift = false } = {}) {
   const sec = el("section", "", "block ov-block", { "aria-labelledby": "activity-title" });
   const head = el("div", "", "block-head");
   head.append(
@@ -19,6 +19,7 @@ export function activityBlock(activity, rules, go) {
     role: "tab", id: "tab-drift", "aria-controls": "panel-drift", "aria-selected": "false", tabindex: "-1",
   });
   tabDrift.append("Drift queue ", el("span", String(driftCount), "tab-count mono"));
+  tabDrift.hidden = hideDrift || !driftCount;
   const panelRecent = el("div", "", "ov-tabpanel", {
     role: "tabpanel", id: "panel-activity", "aria-labelledby": "tab-activity",
   });
@@ -113,15 +114,18 @@ export async function refreshLivePreview({
     const ids = isVariant ? ["full", "compact"] : ["light", "dark"];
     buttons.forEach((b, i) => b.setAttribute("aria-checked", ids[i] === current ? "true" : "false"));
   }
-  if (!employeeId) {
-    mail.replaceChildren(el("p", "Add licensed users to see a live signature preview.", "meta"));
-    return;
-  }
   mail.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
-    const data = await api(
-      `/api/employees/${employeeId}/signature?include_legal=1&variant=${encodeURIComponent(variant)}`,
-    );
+    const tpl = templates.find((t) => t.is_default) || templates[0];
+    const data = employeeId
+      ? await api(`/api/employees/${employeeId}/signature?include_legal=1&variant=${encodeURIComponent(variant)}`)
+      : tpl
+        ? await api(`/api/templates/${tpl.id}/preview?include_legal=1&variant=${encodeURIComponent(variant)}`)
+        : null;
+    if (!data) {
+      mail.replaceChildren(el("p", "Choose a default signature to preview Alex Sample.", "meta"));
+      return;
+    }
     if (mine !== generation()) return;
     const frame = sandboxFrame(
       data.preview_html || data.html,

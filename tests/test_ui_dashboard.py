@@ -21,6 +21,9 @@ def test_dashboard_is_the_landing_screen():
     assert 'href="/static/dashboard.css"' in read("index.html")
     assert "aria-expanded" in code("dashboard.js")
     assert "coverageGaps" in code("overview.js")
+    assert "Connect a directory to see coverage" in code("dashboard.js")
+    assert "Alex Sample" in code("dashboard.js")
+    assert "/api/templates/" in code("dashboard-panels.js")
 
 
 @needs_node

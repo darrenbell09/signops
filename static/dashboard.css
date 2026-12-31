@@ -6,7 +6,9 @@
   font-weight: 600;
   margin: 0;
 }
-.ov-page-head .page-sub { margin: 4px 0 0; color: var(--so-muted); }
+.ov-page-head .page-sub { margin: 4px 0 0; color: var(--so-faint); }
+.ov-cov-empty { padding: var(--so-space-4); }
+.ov-cov-empty .meta { margin: 0; color: var(--so-faint); }
 
 .ov-hero {
   display: grid;
@@ -22,7 +24,7 @@
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--so-muted);
+  color: var(--so-faint);
 }
 
 .ov-sig-panel {
@@ -316,6 +318,7 @@
   color: var(--so-ok);
 }
 .check.is-done .check-mark { background: var(--so-ok-soft); border-color: var(--so-ok); }
+.check.is-done .check-label { color: var(--so-muted); }
 .check.is-next .check-label { font-weight: 600; }
 .check-label { flex: 1; min-width: 0; }
 .check-meta { color: var(--so-muted); }
