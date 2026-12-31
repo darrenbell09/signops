@@ -2311,10 +2311,6 @@ var SignOpsDesigner = (() => {
     };
     mini.append(
       action("Move up", "up", () => actions.moveBlock(block.id, -1), "Alt+\u2191"),
-      action("Move down", "down", () => actions.moveBlock(block.id, 1), "Alt+\u2193")
-    );
-    mini.append(
-      action("Move up", "up", () => actions.moveBlock(block.id, -1), "Alt+\u2191"),
       action("Move down", "down", () => actions.moveBlock(block.id, 1), "Alt+\u2193"),
       action("Duplicate", "copy", () => actions.duplicate(block.id), "\u2318D"),
       action("Delete", "trash", () => actions.remove(block.id), "Del")
