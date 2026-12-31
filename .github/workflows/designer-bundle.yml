@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - name: Diff SignOps token copies against the pinned designer SoT
         env:
-          DESIGNER_SHA: 4f6f54d373ffa18197277b8c7177bf1bf6d53c8c
+          DESIGNER_SHA: 01796c7bb4166b881c628bdd261cc2de40290754
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_TERMINAL_PROMPT: "0"
@@ -82,7 +82,7 @@ jobs:
       - name: Fetch the pinned designer source
         if: steps.scope.outputs.code == 'true'
         env:
-          DESIGNER_SHA: 4f6f54d373ffa18197277b8c7177bf1bf6d53c8c
+          DESIGNER_SHA: 01796c7bb4166b881c628bdd261cc2de40290754
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_TERMINAL_PROMPT: "0"

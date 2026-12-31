@@ -236,10 +236,18 @@ var SignOpsDesigner = (() => {
     { key: "department", label: "Department", group: "employee" },
     { key: "office", label: "Office", group: "employee" },
     { key: "company", label: "Company", group: "employee" },
-    { key: "photo_url", label: "Photo URL", group: "employee" },
-    { key: "linkedin_url", label: "LinkedIn URL", group: "employee" },
-    { key: "x_url", label: "X URL", group: "employee" },
-    { key: "website_url", label: "Website URL", group: "employee" },
+    { key: "photo_url", label: "Photo", group: "employee" },
+    { key: "website_url", label: "Website", group: "employee" },
+    { key: "linkedin_url", label: "LinkedIn", group: "social" },
+    { key: "x_url", label: "X", group: "social" },
+    { key: "github_url", label: "GitHub", group: "social" },
+    { key: "facebook_url", label: "Facebook", group: "social" },
+    { key: "instagram_url", label: "Instagram", group: "social" },
+    { key: "youtube_url", label: "YouTube", group: "social" },
+    { key: "tiktok_url", label: "TikTok", group: "social" },
+    { key: "threads_url", label: "Threads", group: "social" },
+    { key: "bluesky_url", label: "Bluesky", group: "social" },
+    { key: "mastodon_url", label: "Mastodon", group: "social" },
     { key: "brand_name", label: "Brand name", group: "brand" },
     { key: "cta_label", label: "Call to action", group: "brand" },
     { key: "cta_url", label: "Call to action URL", group: "brand" }
@@ -2223,10 +2231,13 @@ var SignOpsDesigner = (() => {
       event.dataTransfer?.setData("text/plain", `block:${block.id}`);
       card.classList.add("dragging");
       card.closest(".sod-root")?.classList.add("sod-dragging");
+      window.getSelection()?.removeAllRanges();
     });
     card.addEventListener("dragend", () => {
       card.classList.remove("dragging");
       card.closest(".sod-root")?.classList.remove("sod-dragging");
+      window.getSelection()?.removeAllRanges();
+      actions.selectBlock("");
     });
     card.setAttribute("role", "button");
     card.setAttribute("aria-label", `${block.type} block`);
@@ -2274,20 +2285,6 @@ var SignOpsDesigner = (() => {
       });
       edit.addEventListener("blur", () => actions.commitText(block.id, edit.textContent ?? ""));
       body.append(edit);
-      const tokens = el("div", { class: "sod-tokens sod-inline-tokens" });
-      for (const token of FIELD_TOKENS.slice(0, 4)) {
-        const chip = el("button", { class: "sod-token", type: "button" }, `{{${token.key}}}`);
-        chip.addEventListener("mousedown", (event) => event.preventDefault());
-        chip.addEventListener("click", (event) => {
-          event.stopPropagation();
-          const next = `${edit.textContent ?? ""}{{${token.key}}}`;
-          edit.textContent = next;
-          actions.draftText(block.id, next);
-          edit.focus();
-        });
-        tokens.append(chip);
-      }
-      body.append(tokens);
     } else {
       body.innerHTML = renderRows([rowFromBlocks([block])], {
         person: state.person,
@@ -2312,22 +2309,14 @@ var SignOpsDesigner = (() => {
       });
       return btn;
     };
-    const colLeft = el("button", { type: "button", "aria-label": "Move to column left", "data-hint": "Column left" }, "\u25C0");
-    colLeft.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.shiftColumn(block.id, -1);
-    });
-    const colRight = el("button", { type: "button", "aria-label": "Move to column right", "data-hint": "Column right" }, "\u25B6");
-    colRight.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.shiftColumn(block.id, 1);
-    });
     mini.append(
-      action("Move up", "up", () => actions.moveBlock(block.id, -1)),
-      action("Move down", "down", () => actions.moveBlock(block.id, 1)),
-      colLeft,
-      colRight,
-      action("Duplicate", "copy", () => actions.duplicate(block.id)),
+      action("Move up", "up", () => actions.moveBlock(block.id, -1), "Alt+\u2191"),
+      action("Move down", "down", () => actions.moveBlock(block.id, 1), "Alt+\u2193")
+    );
+    mini.append(
+      action("Move up", "up", () => actions.moveBlock(block.id, -1), "Alt+\u2191"),
+      action("Move down", "down", () => actions.moveBlock(block.id, 1), "Alt+\u2193"),
+      action("Duplicate", "copy", () => actions.duplicate(block.id), "\u2318D"),
       action("Delete", "trash", () => actions.remove(block.id), "Del")
     );
     if (block.type === "text" || block.type === "legal") {
@@ -2645,6 +2634,24 @@ var SignOpsDesigner = (() => {
       if (hit) onPick(hit[1]);
     });
   }
+  var TEXT_STYLES = [
+    { label: "Display", detail: "20px bold", fontSize: 20, fontWeight: 700, bold: true },
+    { label: "Name", detail: "16px bold", fontSize: 16, fontWeight: 700, bold: true },
+    { label: "Role", detail: "13px", fontSize: 13, fontWeight: 400, bold: false },
+    { label: "Body", detail: "14px", fontSize: 14, fontWeight: 400, bold: false },
+    { label: "Meta", detail: "12px", fontSize: 12, fontWeight: 400, bold: false }
+  ];
+  function textStylePresets(current, onPick) {
+    const group = el("div", { class: "sod-seg", role: "group", "aria-label": "Text style" });
+    for (const preset of TEXT_STYLES) {
+      const pressed = current.fontSize === preset.fontSize && current.fontWeight === preset.fontWeight;
+      const btn = el("button", { type: "button" }, `${preset.label} \xB7 ${preset.detail}`);
+      btn.setAttribute("aria-pressed", pressed ? "true" : "false");
+      btn.addEventListener("click", () => onPick(preset));
+      group.append(btn);
+    }
+    return group;
+  }
   function upload(body, actions, onFile) {
     const send = actions.upload;
     if (!send) return;
@@ -2755,21 +2762,35 @@ var SignOpsDesigner = (() => {
         area.addEventListener("input", () => actions.patchBlock(selected.id, { content: area.value }));
         area.addEventListener("blur", () => actions.commitText?.());
         body.append(field3("Text", area));
-        const tokens = el("div", { class: "sod-tokens" });
-        for (const token of FIELD_TOKENS) {
-          const chip = el("button", { class: "sod-token", type: "button" }, `{{${token.key}}}`);
-          chip.addEventListener("mousedown", (event) => event.preventDefault());
-          chip.addEventListener("click", () => {
-            const area2 = body.querySelector("textarea");
-            const base = area2?.value ?? selected.content;
-            const next = `${base}{{${token.key}}}`;
-            if (area2) area2.value = next;
-            actions.patchBlock(selected.id, { content: next });
-            actions.commitText?.();
-          });
-          tokens.append(chip);
-        }
-        body.append(el("p", { class: "sod-label" }, "INSERT FIELD"), tokens);
+        const groups = [
+          { id: "employee", title: "Employee" },
+          { id: "social", title: "Social" },
+          { id: "brand", title: "Brand kit" }
+        ];
+        const insert = section("Insert field", false, (tokenBody) => {
+          for (const group of groups) {
+            const tokens = FIELD_TOKENS.filter((token) => token.group === group.id);
+            if (!tokens.length) continue;
+            tokenBody.append(el("p", { class: "sod-label" }, group.title));
+            const list = el("div", { class: "sod-tokens" });
+            for (const token of tokens) {
+              const chip = el("button", { class: "sod-token sod-token-friendly", type: "button" }, token.label);
+              chip.title = `{{${token.key}}}`;
+              chip.addEventListener("mousedown", (event) => event.preventDefault());
+              chip.addEventListener("click", () => {
+                const box = body.querySelector("textarea");
+                const base = box?.value ?? selected.content;
+                const next = `${base}{{${token.key}}}`;
+                if (box) box.value = next;
+                actions.patchBlock(selected.id, { content: next });
+                actions.commitText?.();
+              });
+              list.append(chip);
+            }
+            tokenBody.append(list);
+          }
+        });
+        body.append(insert);
       }
       if (selected.type === "logo" || selected.type === "photo") {
         body.append(field3("Source", segment2([selected.type === "logo" ? "brand" : "person", "custom"], selected.source, (source) => {
@@ -2820,20 +2841,41 @@ var SignOpsDesigner = (() => {
       if (selected.type === "spacer") {
         body.append(slider("Height", selected.height, 4, 48, (height) => actions.patchBlock(selected.id, { height })));
       }
-      const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
-      if (textual || selected.type === "divider") body.append(field3("Color (Brand kit)", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
-      if (selected.type !== "social" && selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
+      if (selected.type === "text" || selected.type === "legal") {
+        body.append(field3("Text style", textStylePresets(selected.style, (style) => patchStyle(style))));
+      }
+      if (selected.type !== "social" && selected.type !== "logo" && selected.type !== "photo") {
+        body.append(field3("Color (Brand kit)", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
         body.append(field3("Spacing", spacingPreset(selected.spacing.padding, (padding) => {
           actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } });
         })));
-      }
-      if (selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
         body.append(field3("Alignment", segment2(["left", "center", "right"], selected.style.align, (align) => {
           if (align === "left" || align === "center" || align === "right") patchStyle({ align });
         })));
+        if (selected.type !== "text" && selected.type !== "legal" && selected.type !== "spacer") {
+          body.append(slider("Size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
+        }
       }
-      if (textual || selected.type === "banner") body.append(slider("Font size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
       body.append(check("External recipients only", selected.external_only === true, (external_only) => actions.patchBlock(selected.id, { external_only })));
+      if (actions.shiftColumn) {
+        const moves = el("div", { class: "sod-seg" });
+        const left = el("button", { class: "sod-btn", type: "button" }, "Column left");
+        const right = el("button", { class: "sod-btn", type: "button" }, "Column right");
+        left.addEventListener("click", () => actions.shiftColumn?.(selected.id, -1));
+        right.addEventListener("click", () => actions.shiftColumn?.(selected.id, 1));
+        moves.append(left, right);
+        body.append(field3("Column", moves));
+      }
+      if (selected.type === "text" || selected.type === "legal") {
+        body.append(el("p", { class: "sod-label" }, "FIELDS IN THIS BLOCK"));
+        const used = el("div", { class: "sod-tokens" });
+        const keys = [...selected.content.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map((m) => m[1]);
+        for (const key of [...new Set(keys)]) {
+          used.append(el("span", { class: "sod-token" }, key));
+        }
+        if (!keys.length) used.append(el("span", { class: "sod-note" }, "No field tokens yet."));
+        body.append(used);
+      }
     }));
     const advanced = section("Advanced", actions.advancedOpen === true, (body) => {
       const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
@@ -2882,11 +2924,11 @@ var SignOpsDesigner = (() => {
   var PALETTE = [
     { type: "logo", label: "Logo" },
     { type: "photo", label: "Photo" },
-    { type: "text", label: "Text" },
-    { type: "contact", label: "Contact" },
-    { type: "social", label: "Social" },
-    { type: "banner", label: "Banner" },
-    { type: "legal", label: "Legal" },
+    { type: "text", label: "Name & title" },
+    { type: "contact", label: "Contact rows" },
+    { type: "social", label: "Social icons" },
+    { type: "banner", label: "Banner / CTA" },
+    { type: "legal", label: "Legal text" },
     { type: "divider", label: "Divider" },
     { type: "spacer", label: "Spacer" }
   ];
@@ -2925,6 +2967,7 @@ var SignOpsDesigner = (() => {
     let showHistory = false;
     let showChecks = false;
     let advancedOpen = false;
+    let toolboxTab = "blocks";
     let savedNote = "";
     let focusInline = false;
     const editSession = createEditSession();
@@ -3186,25 +3229,88 @@ var SignOpsDesigner = (() => {
       card.append(button);
       return card;
     }
+    function addPaletteBlock(type) {
+      const block = newBlock(type, options);
+      selectedId = block.id;
+      focusInline = block.type === "text" || block.type === "legal";
+      setTree(appendBlock(tree(), block));
+    }
     function toolbox() {
       const pane = el("div", { class: "sod-pane left" });
+      const tabs = el("div", { class: "sod-toolbox-tabs sod-tab-track", role: "tablist", "aria-label": "Palette" });
+      for (const [id, label] of [["blocks", "Blocks"], ["fields", "Fields"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button", role: "tab" }, label);
+        btn.setAttribute("aria-selected", toolboxTab === id ? "true" : "false");
+        btn.setAttribute("aria-pressed", toolboxTab === id ? "true" : "false");
+        btn.addEventListener("click", () => {
+          toolboxTab = id;
+          render();
+        });
+        tabs.append(btn);
+      }
+      pane.append(tabs);
+      if (toolboxTab === "fields") {
+        pane.append(el("p", { class: "sod-note" }, "Drag a field chip onto a text block, or click to copy the token."));
+        const chips = el("div", { class: "sod-tokens" });
+        for (const token of FIELD_TOKENS.filter((item) => item.group === "employee" || item.group === "brand").slice(0, 16)) {
+          const chip = el("button", { class: "sod-field-chip", type: "button", draggable: "true" }, token.label);
+          chip.title = `{{${token.key}}}`;
+          chip.addEventListener("dragstart", (event) => {
+            event.dataTransfer?.setData("text/plain", `field:{{${token.key}}}`);
+          });
+          chip.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(`{{${token.key}}}`);
+              savedNote = `Copied {{${token.key}}}`;
+              render();
+            } catch {
+              savedNote = `Token {{${token.key}}}`;
+              render();
+            }
+          });
+          chips.append(chip);
+        }
+        pane.append(chips);
+        return pane;
+      }
       pane.append(el("p", { class: "sod-label" }, "BLOCKS"));
       const palette = el("div", { class: "sod-palette" });
       for (const item of PALETTE) {
         const tile = el("button", { class: "sod-tool", type: "button", draggable: "true" });
         tile.append(icon(item.type), el("span", {}, item.label));
+        tile.title = "Drag onto the canvas, or press Enter to add";
         tile.addEventListener("dragstart", (event) => {
           event.dataTransfer?.setData("text/plain", `palette:${item.type}`);
+          wrap.classList.add("sod-dragging");
         });
-        tile.addEventListener("click", () => {
-          const block = newBlock(item.type, options);
-          selectedId = block.id;
-          focusInline = block.type === "text" || block.type === "legal";
-          setTree(appendBlock(tree(), block));
+        tile.addEventListener("dragend", () => wrap.classList.remove("sod-dragging"));
+        tile.addEventListener("click", () => addPaletteBlock(item.type));
+        tile.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            addPaletteBlock(item.type);
+          }
         });
         palette.append(tile);
       }
+      const twoCol = el("button", { class: "sod-tool", type: "button" });
+      twoCol.append(icon("divider"), el("span", {}, "2 columns"));
+      twoCol.title = "Add a two-column row";
+      twoCol.addEventListener("click", () => {
+        const left = newBlock("text", options);
+        const right = newBlock("contact", options);
+        selectedId = left.id;
+        setTree([...tree(), createRow([createColumn([left], 50), createColumn([right], 50)])]);
+      });
+      palette.append(twoCol);
       pane.append(palette);
+      const browse = el("button", { class: "sod-btn sod-browse-layouts", type: "button" }, "Browse starter layouts");
+      browse.addEventListener("click", () => {
+        showGallery = true;
+        showHistory = false;
+        render();
+      });
+      pane.append(browse);
       pane.append(el("p", { class: "sod-label" }, "ROWS"));
       tree().forEach((row, index) => {
         const btn = el("button", { class: "sod-layer", type: "button" }, `Row ${index + 1} \xB7 ${row.columns.length} col`);
@@ -3239,10 +3345,10 @@ var SignOpsDesigner = (() => {
         {
           selectBlock: (id) => {
             commitText();
-            selectedId = id;
+            selectedId = id || null;
             selectedRowId = null;
             selectedColumnId = null;
-            focusInline = true;
+            focusInline = Boolean(id);
             render();
           },
           selectRow: (id) => {
@@ -3286,17 +3392,35 @@ var SignOpsDesigner = (() => {
       );
     }
     function applyDrop(payload, target) {
+      window.getSelection()?.removeAllRanges();
+      if (payload.startsWith("field:")) {
+        const token = payload.slice("field:".length);
+        if (target.kind === "beside" || target.kind === "stack") {
+          const blockId = target.kind === "beside" ? target.blockId : void 0;
+          const at = blockId ? findBlock(tree(), blockId) : null;
+          if (at && (at.type === "text" || at.type === "legal")) {
+            setTree(updateBlock(tree(), at.id, { content: `${at.content} ${token}`.trim() }));
+            selectedId = null;
+            return;
+          }
+        }
+        const block = newBlock("text", options);
+        if (block.type === "text") block.content = token;
+        selectedId = null;
+        setTree(placeBlock(tree(), block, target));
+        return;
+      }
       if (payload.startsWith("palette:")) {
         const type = payload.slice("palette:".length);
         if (!PALETTE.some((item) => item.type === type)) return;
         const block = newBlock(type, options);
-        selectedId = block.id;
+        selectedId = null;
         setTree(placeBlock(tree(), block, target));
         return;
       }
       if (payload.startsWith("block:")) {
         const id = payload.slice("block:".length);
-        selectedId = id;
+        selectedId = null;
         setTree(moveBlock(tree(), id, target));
         return;
       }
@@ -3305,7 +3429,8 @@ var SignOpsDesigner = (() => {
         const from = tree().findIndex((row) => row.id === id);
         if (from < 0) return;
         const to = from < target.index ? target.index - 1 : target.index;
-        selectedRowId = id;
+        selectedRowId = null;
+        selectedId = null;
         setTree(moveRow(tree(), id, to));
       }
     }
@@ -3346,6 +3471,7 @@ var SignOpsDesigner = (() => {
         },
         setPreset: (rowId, preset) => setTree(setRowPreset(tree(), rowId, preset)),
         addColumn: (rowId) => setTree(addColumn(tree(), rowId)),
+        shiftColumn: (id, delta) => setTree(shiftBlockColumn(tree(), id, delta)),
         moveRow: (rowId, delta) => {
           const index = tree().findIndex((item) => item.id === rowId);
           setTree(moveRow(tree(), rowId, Math.max(0, index + delta)));
