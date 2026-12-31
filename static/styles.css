@@ -521,11 +521,13 @@ dialog::backdrop { background: rgba(17, 24, 28, 0.2); backdrop-filter: blur(3px)
 }
 .drawer-head h2 { margin: 0; font-size: 18px; letter-spacing: -0.03em; }
 .drawer-close {
-  flex: none; width: 32px; height: 32px; margin: 0; padding: 0;
+  /* Beat Basecoat .dialog>*>button absolute chrome so × stays in the header flex row. */
+  position: static; inset: auto; flex: none; align-self: center;
+  width: 32px; height: 32px; margin: 0; padding: 0; opacity: 1;
   border: 0; border-radius: 6px; background: transparent; box-shadow: none;
   color: var(--so-faint); font: 500 22px/1 var(--so-font); cursor: pointer;
 }
-.drawer-close:hover { background: var(--hover); color: var(--ink); }
+.drawer-close:hover { background: var(--hover); color: var(--ink); opacity: 1; }
 .drawer-foot {
   display: flex; gap: 10px; justify-content: space-between; align-items: center;
   border: 0; padding-top: var(--space-4); margin-top: auto;
