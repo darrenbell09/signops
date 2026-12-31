@@ -227,10 +227,10 @@ index 9a54bdb..c2b658f 100644
    advanced.addEventListener("toggle", () => actions.setAdvancedOpen?.(advanced.open));
    pane.append(advanced);
 diff --git a/src/editor/mount.ts b/src/editor/mount.ts
-index 38eb19d..829a5f4 100644
+index 67bc76d..550d732 100644
 --- a/src/editor/mount.ts
 +++ b/src/editor/mount.ts
-@@ -5,7 +5,6 @@ import {
+@@ -14,7 +14,6 @@ import {
    activeTree,
    addColumn,
    appendBlock,
@@ -238,7 +238,7 @@ index 38eb19d..829a5f4 100644
    duplicateBlock,
    duplicateRow,
    moveBlock,
-@@ -28,6 +27,7 @@ import { STARTERS, blankDocument } from "../model/starters.ts";
+@@ -37,6 +36,7 @@ import { STARTERS, blankDocument } from "../model/starters.ts";
  import { FIELD_TOKENS, SAMPLE_BRAND, SAMPLE_PERSON } from "../model/tokens.ts";
  import type { Block, BlockType, BrandKit, DarkModeColors, DropTarget, LayoutRow, Person, RenderVariant, SignatureDocument, WidthPreset } from "../model/types.ts";
  import { renderHtml, renderRows } from "../render/html.ts";
@@ -246,7 +246,7 @@ index 38eb19d..829a5f4 100644
  import { renderCanvas } from "./canvas.ts";
  import { el, isTypingTarget } from "./dom.ts";
  import { commitEdit, createEditSession, draftEdit } from "./editing.ts";
-@@ -44,12 +44,12 @@ export type ThemePreview = "light" | "dark";
+@@ -54,12 +54,12 @@ export type ThemePreview = "light" | "dark";
  export type PreviewMode = ClientPreview | "gmail" | "dark";
  export type MobilePane = "blocks" | "canvas" | "style";
  
@@ -261,7 +261,7 @@ index 38eb19d..829a5f4 100644
    onClose?: () => void;
    /** Optional host chrome appended at the end of the designer top bar (rebuilt each render). */
    topEnd?: () => HTMLElement;
-@@ -86,7 +86,17 @@ function fitEditorPreviews(root: HTMLElement, zoom: ZoomLevel, mobile: boolean):
+@@ -96,7 +96,17 @@ function fitEditorPreviews(root: HTMLElement, zoom: ZoomLevel, mobile: boolean):
  export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}): DesignerHandle {
    const person = options.person ?? SAMPLE_PERSON;
    let brand = { ...(options.brand ?? SAMPLE_BRAND) };
@@ -277,10 +277,10 @@ index 38eb19d..829a5f4 100644
 +    reported = json;
 +    options.onChange?.(json);
 +  };
-   let versions: VersionRecord[] = [snapshotVersion(history.present, "Opened")];
-   let selectedId: string | null = firstBlockId(history.present.newMessage);
-   let selectedRowId: string | null = null;
-@@ -133,9 +143,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+   let versions: VersionRecord[] = options.document
+     ? sampleVersionHistory(history.present)
+     : [snapshotVersion(history.present, "Opened", { status: "current", author: "Nia Voss" })];
+@@ -147,9 +157,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      if (area && document.activeElement !== area) area.value = content;
      const inline = wrap.querySelector<HTMLElement>(".sod-inline");
      if (inline && document.activeElement !== inline && inline.textContent !== content) inline.textContent = content;
@@ -292,8 +292,8 @@ index 38eb19d..829a5f4 100644
 +    notify();
      wrap.replaceChildren();
      wrap.append(topBar(), previewBar());
-     if (showGallery) {
-@@ -213,16 +226,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     wrap.append(mobileTabs());
+@@ -220,16 +233,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      sendTest.disabled = true;
      sendTest.title = "Send test needs a wired SignOps endpoint.";
      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Publish", "data-hint": "Publish", "data-key": shortcutLabel("S") }, "Publish");
@@ -312,7 +312,7 @@ index 38eb19d..829a5f4 100644
      actions.append(modeTrack, undoBtn, redoBtn);
      if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
      actions.append(historyBtn, sendTest, saveBtn);
-@@ -231,6 +236,29 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -238,6 +243,29 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      return bar;
    }
  
@@ -342,43 +342,45 @@ index 38eb19d..829a5f4 100644
    function previewBar(): HTMLElement {
      const bar = el("div", { class: "sod-bar" });
      const left = el("div", { class: "sod-bar-group" });
-@@ -324,9 +352,9 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
-     }
-     for (const preset of LAYOUT_PRESETS) {
-       if (preset.id === "blank") continue;
--      grid.append(galleryCard(preset.name, preset.blurb, preset.rows(), () => {
-+      grid.append(galleryCard(preset.name, preset.blurb, hostRows(preset.rows(), options), () => {
-         const next = cloneDocument(history.present);
--        const rows = preset.rows();
+@@ -320,21 +348,26 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     if (kind === "layout") {
+       const preset = LAYOUT_PRESETS.find((item) => item.id === id);
+       if (!preset) return;
+-      const next = cloneDocument(history.present);
+-      const rows = preset.rows();
+-      selectedId = firstBlockId(rows);
+-      showGallery = false;
+-      commit(withTree(next, variant, rows));
++      void applyLayout(() => {
++        const next = cloneDocument(history.present);
 +        const rows = hostRows(preset.rows(), options);
-         selectedId = firstBlockId(rows);
-         showGallery = false;
-         commit(withTree(next, variant, rows));
-@@ -334,12 +362,12 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
++        selectedId = firstBlockId(rows);
++        showGallery = false;
++        commit(withTree(next, variant, rows));
++      });
+       return;
      }
-     for (const starter of STARTERS) {
-       if (starter.id === "blank") continue;
--      const rows = variant === "reply" ? starter.document.reply : starter.document.newMessage;
-+      const next = hostStarter(starter.document, options);
-+      const rows = variant === "reply" ? next.reply : next.newMessage;
-       grid.append(galleryCard(starter.name, starter.blurb, rows, () => {
--        history = createHistory({ ...cloneDocument(starter.document), name: starter.name });
--        selectedId = firstBlockId(history.present.newMessage);
-+        selectedId = firstBlockId(activeTree(next, variant));
-         showGallery = false;
--        render();
-+        commit(next);
-       }));
-     }
-     box.append(grid);
-@@ -352,13 +380,13 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
-     thumb.innerHTML = renderRows(rows, { person, brand, variant: "newMessage" });
-     card.append(el("h3", {}, name), el("p", { class: "sod-note" }, blurb), thumb);
-     const button = el("button", { class: "sod-btn primary", type: "button" }, "Use layout");
--    button.addEventListener("click", use);
-+    button.addEventListener("click", () => void applyLayout(use));
-     card.append(button);
-     return card;
+     const starter = STARTERS.find((item) => item.id === id) ?? STARTERS[0];
+     if (!starter) return;
+-    history = createHistory({ ...cloneDocument(starter.document), name: starter.name });
+-    versions = sampleVersionHistory(history.present);
+-    selectedVersionId = versions[0]?.id ?? null;
+-    selectedId = firstBlockId(history.present.newMessage);
+-    showGallery = false;
+-    render();
++    void applyLayout(() => {
++      const next = hostStarter({ ...cloneDocument(starter.document), name: starter.name }, options);
++      history = createHistory(next);
++      versions = sampleVersionHistory(history.present);
++      selectedVersionId = versions[0]?.id ?? null;
++      selectedId = firstBlockId(history.present.newMessage);
++      showGallery = false;
++      render();
++    });
+   }
+ 
+   function gallery(): HTMLElement {
+@@ -428,7 +461,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
    }
  
    function addPaletteBlock(type: BlockType): void {
@@ -387,7 +389,7 @@ index 38eb19d..829a5f4 100644
      selectedId = block.id;
      focusInline = block.type === "text" || block.type === "legal";
      setTree(appendBlock(tree(), block));
-@@ -426,8 +454,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -496,8 +529,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      twoCol.append(icon("divider"), el("span", {}, "2 columns"));
      twoCol.title = "Add a two-column row";
      twoCol.addEventListener("click", () => {
@@ -398,7 +400,7 @@ index 38eb19d..829a5f4 100644
        selectedId = left.id;
        setTree([...tree(), createRow([createColumn([left], 50), createColumn([right], 50)])]);
      });
-@@ -536,7 +564,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -606,7 +639,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
            return;
          }
        }
@@ -407,7 +409,7 @@ index 38eb19d..829a5f4 100644
        if (block.type === "text") block.content = token;
        selectedId = null;
        setTree(placeBlock(tree(), block, target));
-@@ -545,7 +573,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -615,7 +648,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
      if (payload.startsWith("palette:")) {
        const type = payload.slice("palette:".length) as BlockType;
        if (!PALETTE.some((item) => item.type === type)) return;
@@ -416,7 +418,7 @@ index 38eb19d..829a5f4 100644
        selectedId = null;
        setTree(placeBlock(tree(), block, target));
        return;
-@@ -585,6 +613,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+@@ -655,6 +688,7 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
          commitText: () => {
            commitText();
          },
@@ -424,8 +426,8 @@ index 38eb19d..829a5f4 100644
          advancedOpen,
          setAdvancedOpen: (open) => {
            advancedOpen = open;
-@@ -654,14 +683,13 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
-     return box;
+@@ -785,14 +819,13 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
+     return drawer;
    }
  
 +  const scope = keyScope(wrap);
@@ -443,15 +445,993 @@ index 38eb19d..829a5f4 100644
        return;
      }
      if (isTypingTarget(event.target) && !(event.ctrlKey || event.metaKey)) return;
-@@ -768,6 +796,8 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
-       return renderHtml(history.present, { person, brand, variant: nextVariant });
-     },
-     destroy() {
+diff --git a/src/editor/mount.ts.orig b/src/editor/mount.ts.orig
+new file mode 100644
+index 0000000..829a5f4
+--- /dev/null
++++ b/src/editor/mount.ts.orig
+@@ -0,0 +1,806 @@
++import { createHistory, pushHistory, redo, snapshotVersion, undo, type HistoryState, type VersionRecord } from "../model/history.ts";
++import { defaultDarkModeColors } from "../model/darkMode.ts";
++import { createColumn, createRow, findBlock, findColumn, findRow, firstBlockId } from "../model/layout.ts";
++import {
++  activeTree,
++  addColumn,
++  appendBlock,
++  duplicateBlock,
++  duplicateRow,
++  moveBlock,
++  moveBlockBy,
++  moveRow,
++  placeBlock,
++  removeBlock,
++  removeRow,
++  setColumnWidths,
++  setRowPreset,
++  shiftBlockColumn,
++  updateBlock,
++  updateColumn,
++  updateRow,
++  withTree,
++} from "../model/ops.ts";
++import { cloneDocument, parseDocument, serializeDocument } from "../model/parse.ts";
++import { LAYOUT_PRESETS } from "../model/presets.ts";
++import { STARTERS, blankDocument } from "../model/starters.ts";
++import { FIELD_TOKENS, SAMPLE_BRAND, SAMPLE_PERSON } from "../model/tokens.ts";
++import type { Block, BlockType, BrandKit, DarkModeColors, DropTarget, LayoutRow, Person, RenderVariant, SignatureDocument, WidthPreset } from "../model/types.ts";
++import { renderHtml, renderRows } from "../render/html.ts";
++import { hasBlocks, hostRows, hostStarter, keyScope, newBlock, type HostOptions } from "../signops.ts";
++import { renderCanvas } from "./canvas.ts";
++import { el, isTypingTarget } from "./dom.ts";
++import { commitEdit, createEditSession, draftEdit } from "./editing.ts";
++import { fitCanvas, fitFrame } from "./fitPreview.ts";
++import { icon } from "./icons.ts";
++import { renderDeliverabilityPanel } from "./deliverabilityPanel.ts";
++import { renderInspector } from "./inspector.ts";
++import { shortcutLabel } from "./platform.ts";
++import { DEFAULT_ZOOM, type ZoomLevel } from "./zoom.ts";
++
++export type ClientPreview = "outlook-desktop" | "outlook-web" | "mobile";
++export type ThemePreview = "light" | "dark";
++/** Legacy union kept for older hosts; prefer ClientPreview + ThemePreview. */
++export type PreviewMode = ClientPreview | "gmail" | "dark";
++export type MobilePane = "blocks" | "canvas" | "style";
++
++export type DesignerOptions = HostOptions & {
++  document?: unknown;
++  person?: Person;
++  brand?: BrandKit;
++  startInGallery?: boolean;
++  onSave?: (json: string) => void | Promise<void>;
++  onClose?: () => void;
++  /** Optional host chrome appended at the end of the designer top bar (rebuilt each render). */
++  topEnd?: () => HTMLElement;
++};
++
++export type DesignerHandle = {
++  load: (input: unknown) => void;
++  save: () => string;
++  renderHtml: (variant?: RenderVariant) => string;
++  destroy: () => void;
++};
++
++const PALETTE: { type: BlockType; label: string }[] = [
++  { type: "logo", label: "Logo" },
++  { type: "photo", label: "Photo" },
++  { type: "text", label: "Name & title" },
++  { type: "contact", label: "Contact rows" },
++  { type: "social", label: "Social icons" },
++  { type: "banner", label: "Banner / CTA" },
++  { type: "legal", label: "Legal text" },
++  { type: "divider", label: "Divider" },
++  { type: "spacer", label: "Spacer" },
++];
++
++function fitEditorPreviews(root: HTMLElement, zoom: ZoomLevel, mobile: boolean): void {
++  for (const frame of Array.from(root.querySelectorAll<HTMLElement>(".sod-thumb"))) fitFrame(frame);
++  // Fixed zoom levels use CSS classes (no inline transforms). Fit mode may scale the drop target.
++  if (zoom === "fit" && !mobile) {
++    const drop = root.querySelector<HTMLElement>(".sod-drop");
++    if (drop) fitCanvas(drop);
++  }
++}
++
++export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}): DesignerHandle {
++  const person = options.person ?? SAMPLE_PERSON;
++  let brand = { ...(options.brand ?? SAMPLE_BRAND) };
++  const opened = options.document ? parseDocument(options.document) : blankDocument();
++  let history: HistoryState = createHistory({ ...opened, name: options.name ?? opened.name });
++  let saving = false;
++  let destroyed = false;
++  let reported = serializeDocument(history.present);
++  const notify = () => {
++    const json = serializeDocument(history.present);
++    if (json === reported) return;
++    reported = json;
++    options.onChange?.(json);
++  };
++  let versions: VersionRecord[] = [snapshotVersion(history.present, "Opened")];
++  let selectedId: string | null = firstBlockId(history.present.newMessage);
++  let selectedRowId: string | null = null;
++  let selectedColumnId: string | null = null;
++  let variant: RenderVariant = "newMessage";
++  let client: ClientPreview = "outlook-desktop";
++  let theme: ThemePreview = "light";
++  let zoom: ZoomLevel = DEFAULT_ZOOM;
++  let showFields = true;
++  let mobilePane: MobilePane = "canvas";
++  let showGallery = options.startInGallery ?? !options.document;
++  let showHistory = false;
++  let showChecks = false;
++  let advancedOpen = false;
++  let toolboxTab: "blocks" | "fields" = "blocks";
++  let savedNote = "";
++  let focusInline = false;
++  const editSession = createEditSession();
++
++  const wrap = el("div", { class: "sod-root" });
++  root.replaceChildren(wrap);
++
++  const tree = () => activeTree(history.present, variant);
++  const commitText = () => {
++    const result = commitEdit(editSession, history.present);
++    if (result.changed && result.origin) {
++      history = {
++        past: [...history.past, result.origin].slice(-50),
++        present: history.present,
++        future: [],
++      };
++    }
++  };
++  const commit = (next: SignatureDocument) => {
++    commitText();
++    history = pushHistory(history, next);
++    savedNote = "";
++    render();
++  };
++  const setTree = (next: LayoutRow[]) => commit(withTree(history.present, variant, next));
++  const draftText = (id: string, content: string) => {
++    history = { ...history, present: draftEdit(editSession, history.present, variant, id, content) };
++    const area = wrap.querySelector<HTMLTextAreaElement>(".sod-pane.right textarea");
++    if (area && document.activeElement !== area) area.value = content;
++    const inline = wrap.querySelector<HTMLElement>(".sod-inline");
++    if (inline && document.activeElement !== inline && inline.textContent !== content) inline.textContent = content;
++    notify();
++  };
++
++  function render(): void {
++    if (destroyed) return;
++    notify();
++    wrap.replaceChildren();
++    wrap.append(topBar(), previewBar());
++    if (showGallery) {
++      wrap.append(gallery());
++      fitEditorPreviews(wrap, zoom, client === "mobile");
++      return;
++    }
++    if (showHistory) {
++      wrap.append(historyView());
++      return;
++    }
++    wrap.append(mobileTabs());
++    const grid = el("div", { class: "sod-grid", "data-pane": mobilePane });
++    grid.append(toolbox(), canvas(), inspector());
++    wrap.append(grid);
++    fitEditorPreviews(wrap, zoom, client === "mobile");
++    if (focusInline) {
++      focusInline = false;
++      const inline = wrap.querySelector<HTMLElement>(".sod-inline");
++      if (inline) {
++        inline.focus();
++        const range = document.createRange();
++        range.selectNodeContents(inline);
++        range.collapse(false);
++        const selection = window.getSelection();
++        selection?.removeAllRanges();
++        selection?.addRange(range);
++      }
++    }
++  }
++
++  function topBar(): HTMLElement {
++    const bar = el("div", { class: "sod-top" });
++    const titleWrap = el("div", { class: "sod-top-title" });
++    const back = el("button", { class: "sod-back", type: "button" }, "← Templates");
++    back.addEventListener("click", () => {
++      commitText();
++      options.onClose?.();
++    });
++    titleWrap.append(back, el("h2", {}, history.present.name), el("span", { class: "sod-draft" }, "Draft"));
++    const actions = el("div", { class: "sod-actions" });
++    const modeTrack = el("div", { class: "sod-tabs sod-tab-track" });
++    for (const [id, label] of [["visual", "Visual"], ["html", "HTML"]] as const) {
++      const btn = el("button", { class: "sod-tab", type: "button" }, label);
++      btn.setAttribute("aria-pressed", id === "visual" ? "true" : "false");
++      if (id === "html") {
++        btn.disabled = true;
++        btn.title = "HTML mode editing is not available in this build yet.";
++      }
++      modeTrack.append(btn);
++    }
++    const undoBtn = el("button", { class: "sod-icon-btn", type: "button", "aria-label": "Undo", "data-hint": "Undo", "data-key": shortcutLabel("Z") });
++    undoBtn.append(icon("undo"));
++    undoBtn.disabled = history.past.length === 0;
++    undoBtn.addEventListener("click", () => {
++      commitText();
++      history = undo(history);
++      render();
++    });
++    const redoBtn = el("button", { class: "sod-icon-btn", type: "button", "aria-label": "Redo", "data-hint": "Redo", "data-key": shortcutLabel("redo") });
++    redoBtn.append(icon("redo"));
++    redoBtn.disabled = history.future.length === 0;
++    redoBtn.addEventListener("click", () => {
++      commitText();
++      history = redo(history);
++      render();
++    });
++    const historyBtn = el("button", { class: "sod-btn", type: "button" }, "Version history");
++    historyBtn.addEventListener("click", () => {
++      showHistory = true;
++      showGallery = false;
++      render();
++    });
++    const sendTest = el("button", { class: "sod-btn", type: "button" }, "Send test to me");
++    sendTest.disabled = true;
++    sendTest.title = "Send test needs a wired SignOps endpoint.";
++    const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Publish", "data-hint": "Publish", "data-key": shortcutLabel("S") }, "Publish");
++    saveBtn.disabled = saving || showGallery;
++    saveBtn.addEventListener("click", () => { void persist(); });
++    actions.append(modeTrack, undoBtn, redoBtn);
++    if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
++    actions.append(historyBtn, sendTest, saveBtn);
++    if (options.topEnd) actions.append(options.topEnd());
++    bar.append(titleWrap, actions);
++    return bar;
++  }
++
++  async function persist(): Promise<void> {
++    if (saving || showGallery) return;
++    commitText();
++    const sent = history.present;
++    saving = true;
++    savedNote = "Saving…";
++    render();
++    try {
++      await options.onSave?.(serializeDocument(sent));
++      versions = [snapshotVersion(sent, "Saved"), ...versions];
++      savedNote = history.present === sent ? "Saved" : "";
++    } catch {
++      savedNote = "Not saved";
++    }
++    saving = false;
++    render();
++  }
++
++  async function applyLayout(use: () => void): Promise<void> {
++    if (hasBlocks(tree()) && options.confirmReplace && !(await options.confirmReplace())) return;
++    use();
++  }
++
++  function previewBar(): HTMLElement {
++    const bar = el("div", { class: "sod-bar" });
++    const left = el("div", { class: "sod-bar-group" });
++    const previewAs = el("button", {
++      class: "sod-preview-as",
++      type: "button",
++      "aria-haspopup": "listbox",
++      "aria-label": `Preview as ${person.display_name || person.email}`,
++    });
++    const label = person.display_name
++      ? `${person.display_name}${person.job_title ? ` · ${person.job_title}` : ""}`
++      : person.email;
++    previewAs.append(
++      el("span", { class: "sod-preview-as-label" }, "Preview as"),
++      el("strong", {}, label),
++      el("span", { class: "sod-preview-as-chevron", "aria-hidden": "true" }, "▾"),
++    );
++    previewAs.title = "Person picker is wired by the host console.";
++    previewAs.disabled = true;
++    const variantTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Message type" });
++    for (const [id, label] of [["newMessage", "New email"], ["reply", "Reply"]] as const) {
++      const btn = el("button", { class: "sod-tab", type: "button" }, label);
++      btn.setAttribute("aria-pressed", variant === id ? "true" : "false");
++      btn.addEventListener("click", () => {
++        variant = id;
++        selectedId = firstBlockId(activeTree(history.present, id));
++        render();
++      });
++      variantTrack.append(btn);
++    }
++    left.append(previewAs, variantTrack);
++    const right = el("div", { class: "sod-bar-group" });
++    const clientTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Client preview" });
++    for (const [id, label] of [["outlook-desktop", "Outlook desktop"], ["outlook-web", "Outlook web"], ["mobile", "Mobile"]] as const) {
++      const btn = el("button", { class: "sod-tab", type: "button" }, label);
++      btn.setAttribute("aria-pressed", client === id ? "true" : "false");
++      btn.addEventListener("click", () => {
++        client = id;
++        render();
++      });
++      clientTrack.append(btn);
++    }
++    const themeTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Preview theme" });
++    for (const [id, label] of [["light", "Light"], ["dark", "Dark"]] as const) {
++      const btn = el("button", { class: "sod-tab", type: "button" }, label);
++      btn.setAttribute("aria-pressed", theme === id ? "true" : "false");
++      btn.addEventListener("click", () => {
++        theme = id;
++        render();
++      });
++      themeTrack.append(btn);
++    }
++    const fieldsBtn = el("button", { class: "sod-tab", type: "button" }, "Show fields");
++    fieldsBtn.setAttribute("aria-pressed", showFields ? "true" : "false");
++    fieldsBtn.addEventListener("click", () => {
++      showFields = !showFields;
++      render();
++    });
++    right.append(clientTrack, themeTrack, fieldsBtn);
++    bar.append(left, right);
++    return bar;
++  }
++
++  function mobileTabs(): HTMLElement {
++    const bar = el("div", { class: "sod-mobile-tabs sod-tab-track" });
++    for (const [id, label] of [["blocks", "Blocks"], ["canvas", "Canvas"], ["style", "Style"]] as const) {
++      const btn = el("button", { class: "sod-tab", type: "button" }, label);
++      btn.setAttribute("aria-pressed", mobilePane === id ? "true" : "false");
++      btn.addEventListener("click", () => {
++        mobilePane = id;
++        render();
++      });
++      bar.append(btn);
++    }
++    return bar;
++  }
++
++  function gallery(): HTMLElement {
++    const box = el("div");
++    box.append(el("p", { class: "sod-note sod-gallery-note" }, "Start from a layout or a finished starter. Previews use the current brand kit."));
++    const grid = el("div", { class: "sod-gallery" });
++    const blank = LAYOUT_PRESETS.find((preset) => preset.id === "blank") ?? LAYOUT_PRESETS[0];
++    if (blank) {
++      grid.append(galleryCard(blank.name, blank.blurb, blank.rows(), () => {
++        const next = cloneDocument(history.present);
++        const rows = blank.rows();
++        selectedId = firstBlockId(rows);
++        showGallery = false;
++        commit(withTree(next, variant, rows));
++      }));
++    }
++    for (const preset of LAYOUT_PRESETS) {
++      if (preset.id === "blank") continue;
++      grid.append(galleryCard(preset.name, preset.blurb, hostRows(preset.rows(), options), () => {
++        const next = cloneDocument(history.present);
++        const rows = hostRows(preset.rows(), options);
++        selectedId = firstBlockId(rows);
++        showGallery = false;
++        commit(withTree(next, variant, rows));
++      }));
++    }
++    for (const starter of STARTERS) {
++      if (starter.id === "blank") continue;
++      const next = hostStarter(starter.document, options);
++      const rows = variant === "reply" ? next.reply : next.newMessage;
++      grid.append(galleryCard(starter.name, starter.blurb, rows, () => {
++        selectedId = firstBlockId(activeTree(next, variant));
++        showGallery = false;
++        commit(next);
++      }));
++    }
++    box.append(grid);
++    return box;
++  }
++
++  function galleryCard(name: string, blurb: string, rows: LayoutRow[], use: () => void): HTMLElement {
++    const card = el("article", { class: "sod-card" });
++    const thumb = el("div", { class: "sod-thumb" });
++    thumb.innerHTML = renderRows(rows, { person, brand, variant: "newMessage" });
++    card.append(el("h3", {}, name), el("p", { class: "sod-note" }, blurb), thumb);
++    const button = el("button", { class: "sod-btn primary", type: "button" }, "Use layout");
++    button.addEventListener("click", () => void applyLayout(use));
++    card.append(button);
++    return card;
++  }
++
++  function addPaletteBlock(type: BlockType): void {
++    const block = newBlock(type, options);
++    selectedId = block.id;
++    focusInline = block.type === "text" || block.type === "legal";
++    setTree(appendBlock(tree(), block));
++  }
++
++  function toolbox(): HTMLElement {
++    const pane = el("div", { class: "sod-pane left" });
++    const tabs = el("div", { class: "sod-toolbox-tabs sod-tab-track", role: "tablist", "aria-label": "Palette" });
++    for (const [id, label] of [["blocks", "Blocks"], ["fields", "Fields"]] as const) {
++      const btn = el("button", { class: "sod-tab", type: "button", role: "tab" }, label);
++      btn.setAttribute("aria-selected", toolboxTab === id ? "true" : "false");
++      btn.setAttribute("aria-pressed", toolboxTab === id ? "true" : "false");
++      btn.addEventListener("click", () => {
++        toolboxTab = id;
++        render();
++      });
++      tabs.append(btn);
++    }
++    pane.append(tabs);
++    if (toolboxTab === "fields") {
++      pane.append(el("p", { class: "sod-note" }, "Drag a field chip onto a text block, or click to copy the token."));
++      const chips = el("div", { class: "sod-tokens" });
++      for (const token of FIELD_TOKENS.filter((item) => item.group === "employee" || item.group === "brand").slice(0, 16)) {
++        const chip = el("button", { class: "sod-field-chip", type: "button", draggable: "true" }, token.label);
++        chip.title = `{{${token.key}}}`;
++        chip.addEventListener("dragstart", (event) => {
++          event.dataTransfer?.setData("text/plain", `field:{{${token.key}}}`);
++        });
++        chip.addEventListener("click", async () => {
++          try {
++            await navigator.clipboard.writeText(`{{${token.key}}}`);
++            savedNote = `Copied {{${token.key}}}`;
++            render();
++          } catch {
++            savedNote = `Token {{${token.key}}}`;
++            render();
++          }
++        });
++        chips.append(chip);
++      }
++      pane.append(chips);
++      return pane;
++    }
++    pane.append(el("p", { class: "sod-label" }, "BLOCKS"));
++    const palette = el("div", { class: "sod-palette" });
++    for (const item of PALETTE) {
++      const tile = el("button", { class: "sod-tool", type: "button", draggable: "true" });
++      tile.append(icon(item.type), el("span", {}, item.label));
++      tile.title = "Drag onto the canvas, or press Enter to add";
++      tile.addEventListener("dragstart", (event) => {
++        event.dataTransfer?.setData("text/plain", `palette:${item.type}`);
++        wrap.classList.add("sod-dragging");
++      });
++      tile.addEventListener("dragend", () => wrap.classList.remove("sod-dragging"));
++      tile.addEventListener("click", () => addPaletteBlock(item.type));
++      tile.addEventListener("keydown", (event) => {
++        if (event.key === "Enter") {
++          event.preventDefault();
++          addPaletteBlock(item.type);
++        }
++      });
++      palette.append(tile);
++    }
++    const twoCol = el("button", { class: "sod-tool", type: "button" });
++    twoCol.append(icon("divider"), el("span", {}, "2 columns"));
++    twoCol.title = "Add a two-column row";
++    twoCol.addEventListener("click", () => {
++      const left = newBlock("text", options);
++      const right = newBlock("contact", options);
++      selectedId = left.id;
++      setTree([...tree(), createRow([createColumn([left], 50), createColumn([right], 50)])]);
++    });
++    palette.append(twoCol);
++    pane.append(palette);
++    const browse = el("button", { class: "sod-btn sod-browse-layouts", type: "button" }, "Browse starter layouts");
++    browse.addEventListener("click", () => {
++      showGallery = true;
++      showHistory = false;
++      render();
++    });
++    pane.append(browse);
++    pane.append(el("p", { class: "sod-label" }, "ROWS"));
++    tree().forEach((row, index) => {
++      const btn = el("button", { class: "sod-layer", type: "button" }, `Row ${index + 1} · ${row.columns.length} col`);
++      btn.setAttribute("aria-selected", selectedRowId === row.id ? "true" : "false");
++      btn.addEventListener("click", () => {
++        commitText();
++        selectedRowId = row.id;
++        selectedId = null;
++        selectedColumnId = null;
++        render();
++      });
++      pane.append(btn);
++    });
++    return pane;
++  }
++
++  function canvas(): HTMLElement {
++    return renderCanvas(
++      {
++        rows: tree(),
++        selectedId,
++        selectedRowId,
++        selectedColumnId,
++        person,
++        brand,
++        appearance: theme,
++        mobile: client === "mobile",
++        reply: variant === "reply",
++        darkMode: history.present.darkMode ?? defaultDarkModeColors(),
++        zoom,
++        showFields,
++        warnDarkLogo: brand.logoDarkOnTransparent === true,
++      },
++      {
++        selectBlock: (id) => {
++          commitText();
++          selectedId = id || null;
++          selectedRowId = null;
++          selectedColumnId = null;
++          focusInline = Boolean(id);
++          render();
++        },
++        selectRow: (id) => {
++          commitText();
++          selectedRowId = id;
++          selectedId = null;
++          selectedColumnId = null;
++          render();
++        },
++        selectColumn: (id) => {
++          commitText();
++          selectedColumnId = id;
++          selectedId = null;
++          selectedRowId = null;
++          render();
++        },
++        draftText,
++        commitText: (id, content) => {
++          draftText(id, content);
++          commitText();
++        },
++        drop: (payload, target) => applyDrop(payload, target),
++        moveBlock: (id, delta) => setTree(moveBlockBy(tree(), id, delta)),
++        shiftColumn: (id, delta) => setTree(shiftBlockColumn(tree(), id, delta)),
++        duplicate: (id) => setTree(duplicateBlock(tree(), id)),
++        remove: (id) => {
++          selectedId = null;
++          setTree(removeBlock(tree(), id));
++        },
++        resize: (rowId, widths) => setTree(setColumnWidths(tree(), rowId, widths)),
++        patchStyle: (id, patch) => {
++          const block = findBlock(tree(), id);
++          if (!block) return;
++          setTree(updateBlock(tree(), id, { style: { ...block.style, ...patch } }));
++        },
++        setZoom: (next) => {
++          zoom = next;
++          render();
++        },
++      },
++    );
++  }
++
++  function applyDrop(payload: string, target: DropTarget): void {
++    window.getSelection()?.removeAllRanges();
++    if (payload.startsWith("field:")) {
++      const token = payload.slice("field:".length);
++      if (target.kind === "beside" || target.kind === "stack") {
++        const blockId = target.kind === "beside" ? target.blockId : undefined;
++        const at = blockId ? findBlock(tree(), blockId) : null;
++        if (at && (at.type === "text" || at.type === "legal")) {
++          setTree(updateBlock(tree(), at.id, { content: `${at.content} ${token}`.trim() }));
++          selectedId = null;
++          return;
++        }
++      }
++      const block = newBlock("text", options);
++      if (block.type === "text") block.content = token;
++      selectedId = null;
++      setTree(placeBlock(tree(), block, target));
++      return;
++    }
++    if (payload.startsWith("palette:")) {
++      const type = payload.slice("palette:".length) as BlockType;
++      if (!PALETTE.some((item) => item.type === type)) return;
++      const block = newBlock(type, options);
++      selectedId = null;
++      setTree(placeBlock(tree(), block, target));
++      return;
++    }
++    if (payload.startsWith("block:")) {
++      const id = payload.slice("block:".length);
++      selectedId = null;
++      setTree(moveBlock(tree(), id, target));
++      return;
++    }
++    if (payload.startsWith("row:") && target.kind === "row") {
++      const id = payload.slice("row:".length);
++      const from = tree().findIndex((row) => row.id === id);
++      if (from < 0) return;
++      const to = from < target.index ? target.index - 1 : target.index;
++      selectedRowId = null;
++      selectedId = null;
++      setTree(moveRow(tree(), id, to));
++    }
++  }
++
++  function inspector(): HTMLElement {
++    const pane = el("div", { class: "sod-pane right" });
++    if (!showChecks) {
++      const selected = selectedId ? findBlock(tree(), selectedId) : null;
++      const row = selectedRowId ? findRow(tree(), selectedRowId) : null;
++      const columnHit = selectedColumnId ? findColumn(tree(), selectedColumnId) : null;
++      renderInspector(pane, brand, selected, row ?? columnHit?.row ?? null, columnHit?.column ?? null, {
++        patchBlock: (id, patch) => {
++          const keys = Object.keys(patch);
++          if (keys.length === 1 && "content" in patch && typeof patch.content === "string") {
++            draftText(id, patch.content);
++            return;
++          }
++          setTree(updateBlock(tree(), id, patch));
++        },
++        commitText: () => {
++          commitText();
++        },
++        upload: options.onUpload,
++        advancedOpen,
++        setAdvancedOpen: (open) => {
++          advancedOpen = open;
++        },
++        patchRow: (id, patch) => setTree(updateRow(tree(), id, patch)),
++        patchColumn: (id, patch) => setTree(updateColumn(tree(), id, patch)),
++        patchDarkMode: (darkMode: DarkModeColors) => {
++          commit({ ...history.present, darkMode, updatedAt: new Date().toISOString() });
++        },
++        setPreset: (rowId, preset: WidthPreset) => setTree(setRowPreset(tree(), rowId, preset)),
++        addColumn: (rowId) => setTree(addColumn(tree(), rowId)),
++        shiftColumn: (id, delta) => setTree(shiftBlockColumn(tree(), id, delta)),
++        moveRow: (rowId, delta) => {
++          const index = tree().findIndex((item) => item.id === rowId);
++          setTree(moveRow(tree(), rowId, Math.max(0, index + delta)));
++        },
++        duplicateRow: (rowId) => setTree(duplicateRow(tree(), rowId)),
++        removeRow: (rowId) => {
++          selectedRowId = null;
++          setTree(removeRow(tree(), rowId));
++        },
++      }, history.present.darkMode ?? defaultDarkModeColors());
++    } else {
++      pane.append(el("p", { class: "sod-label" }, "CHECKS"));
++      pane.append(el("p", { class: "sod-note" }, "Deliverability lives under the inspector. Toggle Checks off to edit block properties."));
++    }
++    pane.append(
++      renderDeliverabilityPanel(history.present, person, brand, {
++        selectBlock: (id) => {
++          selectedId = id;
++          selectedRowId = null;
++          selectedColumnId = null;
++          showChecks = false;
++          render();
++        },
++        useLightLogoVariant: () => {
++          brand = { ...brand, logoDarkOnTransparent: false };
++          savedNote = "Using light logo variant for this session";
++          render();
++        },
++      }),
++    );
++    return pane;
++  }
++
++  function historyView(): HTMLElement {
++    const box = el("div", { class: "sod-history" });
++    const list = el("div", { class: "sod-pane left" });
++    list.append(el("p", { class: "sod-label" }, "HISTORY"));
++    for (const version of versions) {
++      const btn = el("button", { class: "sod-layer", type: "button" }, `${version.label} · ${version.savedAt.slice(0, 16)}`);
++      btn.addEventListener("click", () => {
++        history = createHistory(version.document);
++        showHistory = false;
++        render();
++      });
++      list.append(btn);
++    }
++    const detail = el("div", { class: "sod-canvas" });
++    const back = el("button", { class: "sod-btn", type: "button" }, "Back");
++    back.addEventListener("click", () => {
++      showHistory = false;
++      render();
++    });
++    detail.append(back);
++    box.append(list, detail);
++    return box;
++  }
++
++  const scope = keyScope(wrap);
++  const onKey = (event: KeyboardEvent) => {
++    if (showGallery || !scope.owns(event)) return;
++    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
++      event.preventDefault();
++      if (event.target instanceof HTMLInputElement) event.target.blur();
++      void persist();
++      return;
++    }
++    if (isTypingTarget(event.target) && !(event.ctrlKey || event.metaKey)) return;
++    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && event.shiftKey) {
++      event.preventDefault();
++      commitText();
++      history = redo(history);
++      render();
++      return;
++    }
++    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
++      event.preventDefault();
++      commitText();
++      history = undo(history);
++      render();
++      return;
++    }
++    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
++      event.preventDefault();
++      commitText();
++      history = redo(history);
++      render();
++      return;
++    }
++    if (isTypingTarget(event.target)) return;
++    if (event.key === "Escape") {
++      selectedId = null;
++      selectedRowId = null;
++      selectedColumnId = null;
++      render();
++      return;
++    }
++    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !event.altKey) {
++      const ids = tree().flatMap((row) => row.columns.flatMap((column) => column.blocks.map((block) => block.id)));
++      if (!ids.length) return;
++      event.preventDefault();
++      const index = selectedId ? ids.indexOf(selectedId) : -1;
++      const next = event.key === "ArrowDown" ? Math.min(ids.length - 1, index + 1) : Math.max(0, index <= 0 ? 0 : index - 1);
++      selectedId = ids[next] ?? ids[0] ?? null;
++      selectedRowId = null;
++      selectedColumnId = null;
++      render();
++      return;
++    }
++    if (selectedRowId && (event.key === "Delete" || event.key === "Backspace")) {
++      event.preventDefault();
++      const id = selectedRowId;
++      selectedRowId = null;
++      setTree(removeRow(tree(), id));
++      return;
++    }
++    if (selectedRowId && event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
++      event.preventDefault();
++      const index = tree().findIndex((row) => row.id === selectedRowId);
++      setTree(moveRow(tree(), selectedRowId, Math.max(0, index + (event.key === "ArrowUp" ? -1 : 1))));
++      return;
++    }
++    if (selectedRowId && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
++      event.preventDefault();
++      setTree(duplicateRow(tree(), selectedRowId));
++      return;
++    }
++    if (!selectedId) return;
++    if (event.key === "Delete" || event.key === "Backspace") {
++      event.preventDefault();
++      const id = selectedId;
++      selectedId = null;
++      setTree(removeBlock(tree(), id));
++      return;
++    }
++    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
++      event.preventDefault();
++      setTree(duplicateBlock(tree(), selectedId));
++      return;
++    }
++    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
++      event.preventDefault();
++      setTree(moveBlockBy(tree(), selectedId, event.key === "ArrowUp" ? -1 : 1));
++      return;
++    }
++    if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
++      event.preventDefault();
++      setTree(shiftBlockColumn(tree(), selectedId, event.key === "ArrowLeft" ? -1 : 1));
++    }
++  };
++
++  const onResize = () => fitEditorPreviews(wrap, zoom, client === "mobile");
++  window.addEventListener("keydown", onKey);
++  window.addEventListener("resize", onResize);
++  render();
++
++  return {
++    load(input: unknown) {
++      history = createHistory(parseDocument(input));
++      selectedId = firstBlockId(history.present.newMessage);
++      showGallery = false;
++      render();
++    },
++    save() {
++      commitText();
++      return serializeDocument(history.present);
++    },
++    renderHtml(nextVariant = variant) {
++      return renderHtml(history.present, { person, brand, variant: nextVariant });
++    },
++    destroy() {
 +      destroyed = true;
 +      scope.stop();
-       window.removeEventListener("keydown", onKey);
-       window.removeEventListener("resize", onResize);
-       root.replaceChildren();
++      window.removeEventListener("keydown", onKey);
++      window.removeEventListener("resize", onResize);
++      root.replaceChildren();
++    },
++  };
++}
+diff --git a/src/editor/mount.ts.rej b/src/editor/mount.ts.rej
+new file mode 100644
+index 0000000..3bcf535
+--- /dev/null
++++ b/src/editor/mount.ts.rej
+@@ -0,0 +1,169 @@
++--- src/editor/mount.ts
+++++ src/editor/mount.ts
++@@ -97,7 +107,11 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
++   const person = options.person ?? SAMPLE_PERSON;
++   let brand = { ...(options.brand ?? SAMPLE_BRAND) };
++   let history: HistoryState = createHistory(options.document ? parseDocument(options.document) : blankDocument());
++-  let versions: VersionRecord[] = [snapshotVersion(history.present, "Opened")];
+++  let versions: VersionRecord[] = options.document
+++    ? sampleVersionHistory(history.present)
+++    : [snapshotVersion(history.present, "Opened", { status: "current", author: "Nia Voss" })];
+++  let selectedVersionId: string | null = versions[0]?.id ?? null;
+++  let galleryPick: string | null = STARTERS.some((item) => item.id === "classic") ? "starter:classic" : STARTERS[0] ? `starter:${STARTERS[0].id}` : null;
++   let selectedId: string | null = firstBlockId(history.present.newMessage);
++   let selectedRowId: string | null = null;
++   let selectedColumnId: string | null = null;
++@@ -311,52 +318,115 @@ export function mountDesigner(root: HTMLElement, options: DesignerOptions = {}):
++     return bar;
++   }
++ 
+++  function applyGalleryPick(): void {
+++    const [kind, id] = (galleryPick ?? "").split(":");
+++    if (kind === "layout") {
+++      const preset = LAYOUT_PRESETS.find((item) => item.id === id);
+++      if (!preset) return;
+++      const next = cloneDocument(history.present);
+++      const rows = preset.rows();
+++      selectedId = firstBlockId(rows);
+++      showGallery = false;
+++      commit(withTree(next, variant, rows));
+++      return;
+++    }
+++    const starter = STARTERS.find((item) => item.id === id) ?? STARTERS[0];
+++    if (!starter) return;
+++    history = createHistory({ ...cloneDocument(starter.document), name: starter.name });
+++    versions = sampleVersionHistory(history.present);
+++    selectedVersionId = versions[0]?.id ?? null;
+++    selectedId = firstBlockId(history.present.newMessage);
+++    showGallery = false;
+++    render();
+++  }
+++
++   function gallery(): HTMLElement {
++-    const box = el("div");
++-    box.append(el("p", { class: "sod-note sod-gallery-note" }, "Start from a layout or a finished starter. Previews use the current brand kit."));
+++    const overlay = el("div", { class: "sod-modal", role: "dialog", "aria-modal": "true", "aria-label": "Choose a starting layout" });
+++    const panel = el("div", { class: "sod-modal-panel" });
+++    const head = el("div", { class: "sod-modal-head" });
+++    head.append(el("h2", {}, "Choose a starting layout"));
+++    const closeX = el("button", { class: "sod-modal-x", type: "button", "aria-label": "Close" }, "×");
+++    const closeGallery = () => {
+++      showGallery = false;
+++      render();
+++    };
+++    closeX.addEventListener("click", closeGallery);
+++    head.append(closeX);
+++    const body = el("div", { class: "sod-modal-body" });
+++    body.append(
+++      el(
+++        "p",
+++        { class: "sod-note" },
+++        `Rendered with the ${brand.company || brand.name} brand kit and ${person.display_name || "sample person"}. Example data.`,
+++      ),
+++    );
++     const grid = el("div", { class: "sod-gallery" });
++-    const blank = LAYOUT_PRESETS.find((preset) => preset.id === "blank") ?? LAYOUT_PRESETS[0];
++-    if (blank) {
++-      grid.append(galleryCard(blank.name, blank.blurb, blank.rows(), () => {
++-        const next = cloneDocument(history.present);
++-        const rows = blank.rows();
++-        selectedId = firstBlockId(rows);
++-        showGallery = false;
++-        commit(withTree(next, variant, rows));
++-      }));
++-    }
++-    for (const preset of LAYOUT_PRESETS) {
++-      if (preset.id === "blank") continue;
++-      grid.append(galleryCard(preset.name, preset.blurb, preset.rows(), () => {
++-        const next = cloneDocument(history.present);
++-        const rows = preset.rows();
++-        selectedId = firstBlockId(rows);
++-        showGallery = false;
++-        commit(withTree(next, variant, rows));
++-      }));
++-    }
++     for (const starter of STARTERS) {
++-      if (starter.id === "blank") continue;
++       const rows = variant === "reply" ? starter.document.reply : starter.document.newMessage;
++-      grid.append(galleryCard(starter.name, starter.blurb, rows, () => {
++-        history = createHistory({ ...cloneDocument(starter.document), name: starter.name });
++-        selectedId = firstBlockId(history.present.newMessage);
++-        showGallery = false;
++-        render();
++-      }));
+++      const pick = `starter:${starter.id}`;
+++      grid.append(
+++        galleryCard(pick, starter.name, starter.blurb, rows, starter.id === "classic", () => {
+++          galleryPick = pick;
+++          render();
+++        }),
+++      );
++     }
++-    box.append(grid);
++-    return box;
+++    for (const preset of LAYOUT_PRESETS) {
+++      if (preset.id === "blank") continue;
+++      const pick = `layout:${preset.id}`;
+++      grid.append(
+++        galleryCard(pick, preset.name, preset.blurb, preset.rows(), false, () => {
+++          galleryPick = pick;
+++          render();
+++        }),
+++      );
+++    }
+++    body.append(grid);
+++    const footer = el("div", { class: "sod-modal-footer" });
+++    const close = el("button", { class: "sod-btn", type: "button" }, "Close");
+++    close.addEventListener("click", closeGallery);
+++    const use = el("button", { class: "sod-btn primary", type: "button" }, "Use layout");
+++    use.disabled = !galleryPick;
+++    use.addEventListener("click", () => applyGalleryPick());
+++    footer.append(close, use);
+++    panel.append(head, body, footer);
+++    overlay.append(panel);
+++    overlay.addEventListener("click", (event) => {
+++      if (event.target === overlay) closeGallery();
+++    });
+++    return overlay;
++   }
++ 
++-  function galleryCard(name: string, blurb: string, rows: LayoutRow[], use: () => void): HTMLElement {
++-    const card = el("article", { class: "sod-card" });
+++  function galleryCard(
+++    id: string,
+++    name: string,
+++    blurb: string,
+++    rows: LayoutRow[],
+++    isDefault: boolean,
+++    onPick: () => void,
+++  ): HTMLElement {
+++    const selected = galleryPick === id;
+++    const card = el("article", { class: `sod-card${selected ? " is-selected" : ""}` });
+++    card.setAttribute("aria-pressed", selected ? "true" : "false");
+++    card.tabIndex = 0;
+++    card.addEventListener("click", onPick);
+++    card.addEventListener("keydown", (event) => {
+++      if (event.key === "Enter" || event.key === " ") {
+++        event.preventDefault();
+++        onPick();
+++      }
+++    });
+++    const head = el("div", { class: "sod-card-head" });
+++    head.append(el("h3", {}, name));
+++    if (isDefault) head.append(el("span", { class: "sod-badge sod-badge-ok" }, "Default"));
++     const thumb = el("div", { class: "sod-thumb" });
++-    thumb.innerHTML = renderRows(rows, { person, brand, variant: "newMessage" });
++-    card.append(el("h3", {}, name), el("p", { class: "sod-note" }, blurb), thumb);
++-    const button = el("button", { class: "sod-btn primary", type: "button" }, "Use layout");
++-    button.addEventListener("click", use);
++-    card.append(button);
+++    thumb.innerHTML = renderRows(rows, {
+++      person,
+++      brand,
+++      variant: "newMessage",
+++      galleryPlaceholders: !brand.logoUrl || !person.photo_url,
+++    });
+++    card.append(head, el("p", { class: "sod-note" }, blurb), thumb);
++     return card;
++   }
++ 
 diff --git a/src/editor/socialInspector.ts b/src/editor/socialInspector.ts
 index 6b9639a..204c682 100644
 --- a/src/editor/socialInspector.ts
@@ -564,7 +1544,7 @@ index 7001ec5..956dab0 100644
    if (key in person) {
      const value = person[key as keyof Person];
 diff --git a/src/model/types.ts b/src/model/types.ts
-index dd705aa..baae893 100644
+index e1b6d6d..baae893 100644
 --- a/src/model/types.ts
 +++ b/src/model/types.ts
 @@ -59,6 +59,7 @@ type BlockBase = {
@@ -601,19 +1581,307 @@ index dd705aa..baae893 100644
    label: string;
    group: "employee" | "social" | "brand";
  };
-@@ -245,6 +249,10 @@ export type RenderOptions = {
+@@ -245,6 +249,8 @@ export type RenderOptions = {
    appearance?: RenderAppearance;
    mobile?: boolean;
    darkMode?: DarkModeColors;
 +  width?: number;
 +  fluid?: boolean;
+   /** Gallery thumbs only: draw dashed logo/photo tiles when media is missing. */
+   galleryPlaceholders?: boolean;
+ };
+diff --git a/src/model/types.ts.orig b/src/model/types.ts.orig
+new file mode 100644
+index 0000000..baae893
+--- /dev/null
++++ b/src/model/types.ts.orig
+@@ -0,0 +1,267 @@
++export const SCHEMA_VERSION = 2 as const;
++export const LEGACY_SCHEMA_VERSION = 1 as const;
++
++export type BrandColor = "primary" | "accent" | "ink" | "muted";
++export type BrandFont = "brand" | "arial" | "georgia";
++export type Align = "left" | "center" | "right";
++export type VAlign = "top" | "middle" | "bottom";
++export type ContactLayout = "inline" | "stack";
++export type SocialNetwork =
++  | "linkedin"
++  | "x"
++  | "github"
++  | "facebook"
++  | "instagram"
++  | "youtube"
++  | "tiktok"
++  | "threads"
++  | "bluesky"
++  | "mastodon"
++  | "website";
++export type ImageSource = "brand" | "person" | "custom";
++export type SocialIconStyle = "brand" | "mono" | "badge-circle" | "badge-square";
++export type SocialLink = { kind: "token"; token: string } | { kind: "url"; url: string };
++export type SocialItem = {
++  id: string;
++  network: SocialNetwork;
++  link: SocialLink;
++};
++export type BannerMode = "button" | "image";
++export type LineStyle = "solid" | "dashed" | "dotted";
++export type LabelStyle = "none" | "short" | "full";
++export type WidthPreset = "1" | "1:1" | "1:2" | "2:1" | "1:1:1" | "1:1:1:1";
++
++export type BlockStyle = {
++  color: BrandColor;
++  font: BrandFont;
++  fontSize: number;
++  fontWeight: number;
++  lineHeight: number;
++  letterSpacing: number;
++  align: Align;
++  bold: boolean;
++  paddingY: number;
++  link: string;
++};
++
++export type Visibility = {
++  hideOnReply: boolean;
++  hideOnMobile: boolean;
++};
++
++export type BoxSpacing = {
++  padding: number;
++  margin: number;
++};
++
++type BlockBase = {
++  id: string;
++  style: BlockStyle;
++  spacing: BoxSpacing;
++  visibility: Visibility;
++  external_only?: boolean;
++};
++
++export type LogoBlock = BlockBase & {
++  type: "logo";
++  width: number;
++  href: string;
++  source: ImageSource;
++  src: string;
++  radius: number;
++  alt: string;
++};
++
++export type PhotoBlock = BlockBase & {
++  type: "photo";
++  size: number;
++  source: ImageSource;
++  src: string;
++  radius: number;
++  alt: string;
++  href: string;
++};
++
++export type TextBlock = BlockBase & {
++  type: "text";
++  content: string;
++};
++
++export type ContactBlock = BlockBase & {
++  type: "contact";
++  fields: string[];
++  separator: string;
++  layout: ContactLayout;
++  icons: boolean;
++  labelStyle: LabelStyle;
++};
++
++export type SocialBlock = BlockBase & {
++  type: "social";
++  networks: SocialItem[];
++  iconStyle: SocialIconStyle;
++  size: number;
++  color: BrandColor;
++  iconGap: number;
++};
++
++export type BannerBlock = BlockBase & {
++  type: "banner";
++  mode: BannerMode;
++  label: string;
++  href: string;
++  imageUrl: string;
++  background: BrandColor;
++  color: BrandColor;
++  padX: number;
++  padY: number;
++};
++
++export type LegalBlock = BlockBase & {
++  type: "legal";
++  content: string;
++};
++
++export type DividerBlock = BlockBase & {
++  type: "divider";
++  lineStyle: LineStyle;
++  thickness: number;
++  widthPercent: number;
++};
++
++export type SpacerBlock = BlockBase & {
++  type: "spacer";
++  height: number;
++};
++
++export type Block =
++  | LogoBlock
++  | PhotoBlock
++  | TextBlock
++  | ContactBlock
++  | SocialBlock
++  | BannerBlock
++  | LegalBlock
++  | DividerBlock
++  | SpacerBlock;
++
++export type BlockType = Block["type"];
++
++export type LayoutColumn = {
++  id: string;
++  width: number;
++  blocks: Block[];
++  spacing: BoxSpacing;
++  background: string;
++  borderWidth: number;
++  borderColor: string;
++  valign: VAlign;
++};
++
++export type LayoutRow = {
++  id: string;
++  columns: LayoutColumn[];
++  valign: VAlign;
++  gap: number;
++  spacing: BoxSpacing;
++  background: string;
++  borderWidth: number;
++  borderColor: string;
++  visibility: Visibility;
++  external_only?: boolean;
++};
++
++export type DarkModeColors = {
++  text: string;
++  muted: string;
++  link: string;
++  icon: string;
++};
++
++export type SignatureDocument = {
++  schemaVersion: typeof SCHEMA_VERSION;
++  id: string;
++  name: string;
++  brandKitId: string;
++  darkMode: DarkModeColors;
++  newMessage: LayoutRow[];
++  reply: LayoutRow[];
++  updatedAt: string;
++};
++
++export type BrandKit = {
++  id: string;
++  name: string;
++  company: string;
++  primary: string;
++  accent: string;
++  ink: string;
++  muted: string;
++  fontStack: string;
++  logoUrl: string;
++  bannerUrl: string;
++  websiteUrl: string;
++  disclaimer: string;
++  logoDarkOnTransparent: boolean;
++  ctaLabel?: string;
++  ctaUrl?: string;
++};
++
++export type Person = {
++  id: string;
++  display_name: string;
++  first_name: string;
++  last_name: string;
++  job_title: string;
++  email: string;
++  phone: string;
++  mobile: string;
++  department: string;
++  office: string;
++  company: string;
++  photo_url: string;
++  linkedin_url: string;
++  x_url: string;
++  github_url: string;
++  facebook_url: string;
++  instagram_url: string;
++  youtube_url: string;
++  tiktok_url: string;
++  threads_url: string;
++  bluesky_url: string;
++  mastodon_url: string;
++  website_url: string;
++};
++
++export type FieldToken = {
++  key: keyof Person | "brand_name" | "website_url" | "cta_label" | "cta_url";
++  label: string;
++  group: "employee" | "social" | "brand";
++};
++
++export type RenderVariant = "newMessage" | "reply";
++export type RenderAppearance = "light" | "dark";
++
++export type RenderOptions = {
++  person: Person;
++  brand: BrandKit;
++  variant: RenderVariant;
++  appearance?: RenderAppearance;
++  mobile?: boolean;
++  darkMode?: DarkModeColors;
++  width?: number;
++  fluid?: boolean;
 +  /** Gallery thumbs only: draw dashed logo/photo tiles when media is missing. */
 +  galleryPlaceholders?: boolean;
- };
- 
- export type DeliverabilityWarning = {
++};
++
++export type DeliverabilityWarning = {
++  code: string;
++  blockId: string | null;
++  message: string;
++};
++
++export type DropTarget =
++  | { kind: "row"; index: number }
++  | { kind: "stack"; columnId: string; index: number }
++  | { kind: "beside"; blockId: string; side: "left" | "right" };
+diff --git a/src/model/types.ts.rej b/src/model/types.ts.rej
+new file mode 100644
+index 0000000..b994b12
+--- /dev/null
++++ b/src/model/types.ts.rej
+@@ -0,0 +1,11 @@
++--- src/model/types.ts
+++++ src/model/types.ts
++@@ -245,6 +245,8 @@ export type RenderOptions = {
++   appearance?: RenderAppearance;
++   mobile?: boolean;
++   darkMode?: DarkModeColors;
+++  /** Gallery thumbs only: draw dashed logo/photo tiles when media is missing. */
+++  galleryPlaceholders?: boolean;
++ };
++ 
++ export type DeliverabilityWarning = {
 diff --git a/src/render/html.ts b/src/render/html.ts
-index 7d01e19..23b2272 100644
+index 26ed841..23b2272 100644
 --- a/src/render/html.ts
 +++ b/src/render/html.ts
 @@ -1,5 +1,6 @@
@@ -631,22 +1899,15 @@ index 7d01e19..23b2272 100644
  
  type Paint = {
    person: Person;
-@@ -26,8 +26,14 @@ type Paint = {
+@@ -26,6 +26,7 @@ type Paint = {
    mobile: boolean;
    variantReply: boolean;
    darkColors: DarkModeColors;
 +  width: number;
-+  galleryPlaceholders: boolean;
+   galleryPlaceholders: boolean;
  };
  
-+function mediaPlaceholder(label: string, width: number, height: number): string {
-+  return `<span style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:${width}px;height:${height}px;border:1px dashed #9AA6A1;border-radius:4px;background:#F4F6F6;color:#5F6965;font:500 11px Arial, Helvetica, sans-serif">${escapeHtml(label)}</span>`;
-+}
-+
- function safeHex(value: string, fallback: string): string {
-   return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
- }
-@@ -91,6 +97,7 @@ function hidden(visibility: { hideOnReply: boolean; hideOnMobile: boolean }, pai
+@@ -96,6 +97,7 @@ function hidden(visibility: { hideOnReply: boolean; hideOnMobile: boolean }, pai
  }
  
  function cellStyle(block: Block, paint: Paint): string {
@@ -654,7 +1915,7 @@ index 7d01e19..23b2272 100644
    return [
      `color:${colorOf(paint, block.style.color)}`,
      `font-family:${fontOf(paint.brand, block.style.font)}`,
-@@ -99,8 +106,7 @@ function cellStyle(block: Block, paint: Paint): string {
+@@ -104,8 +106,7 @@ function cellStyle(block: Block, paint: Paint): string {
      `text-align:${block.style.align}`,
      `line-height:${block.style.lineHeight}`,
      `letter-spacing:${block.style.letterSpacing}px`,
@@ -664,7 +1925,7 @@ index 7d01e19..23b2272 100644
    ].join(";");
  }
  
-@@ -113,13 +119,6 @@ function personValue(person: Person, field: string, brand: BrandKit): string {
+@@ -118,13 +119,6 @@ function personValue(person: Person, field: string, brand: BrandKit): string {
    return "";
  }
  
@@ -678,7 +1939,7 @@ index 7d01e19..23b2272 100644
  function imageSrc(source: "brand" | "person" | "custom", custom: string, paint: Paint, kind: "logo" | "photo"): string {
    if (source === "custom") return safeImageSrc(custom);
    if (kind === "logo" || source === "brand") return safeImageSrc(paint.brand.logoUrl);
-@@ -132,46 +131,44 @@ function wrapLink(href: string, inner: string, paint: Paint): string {
+@@ -137,50 +131,44 @@ function wrapLink(href: string, inner: string, paint: Paint): string {
    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
  }
  
@@ -698,17 +1959,19 @@ index 7d01e19..23b2272 100644
      case "logo": {
        const src = imageSrc(block.source, block.src, paint, "logo");
 -      const alt = escapeHtml(block.alt || paint.brand.company);
+-      const radius = block.radius ? `border-radius:${block.radius}px;` : "";
+-      const image = src
+-        ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.width}" style="display:block;border:0;width:${block.width}px;height:auto;${radius}" />`
+-        : paint.galleryPlaceholders
 +      if (!src) {
 +        return paint.galleryPlaceholders
-+          ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45)))
+           ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45)))
+-          : `<span style="${style};font-weight:700">${escapeHtml(paint.brand.company)}</span>`;
 +          : "";
 +      }
 +      const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.brand.company);
 +      const w = Math.min(block.width, cell);
-       const radius = block.radius ? `border-radius:${block.radius}px;` : "";
--      const image = src
--        ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.width}" style="display:block;border:0;width:${block.width}px;height:auto;${radius}" />`
--        : `<span style="${style};font-weight:700">${escapeHtml(paint.brand.company)}</span>`;
++      const radius = block.radius ? `border-radius:${block.radius}px;` : "";
 +      const image = `<img src="${escapeHtml(src)}" alt="${alt}" width="${w}" style="display:block;border:0;width:${w}px;height:auto;${radius}" />`;
        // Dark mode: plate only the logo image when the brand mark is dark-on-transparent.
 -      // Never stretch a light plate across the whole logo row — the row stays dark.
@@ -733,7 +1996,9 @@ index 7d01e19..23b2272 100644
        const radius = `border-radius:${block.radius}px;`;
 -      const body = src
 -        ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`
--        : `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="center" valign="middle" width="${block.size}" height="${block.size}" style="background:${safeHex(paint.brand.primary, "#0B3D2E")};color:#FFFFFF;font-family:${safeFontStack(paint.brand.fontStack)};font-size:${Math.max(12, Math.round(block.size / 2.8))}px;font-weight:700;width:${block.size}px;height:${block.size}px;${radius}">${escapeHtml(initialsOf(paint.person.display_name))}</td></tr></table>`;
+-        : paint.galleryPlaceholders
+-          ? mediaPlaceholder("Photo", block.size, block.size)
+-          : `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="center" valign="middle" width="${block.size}" height="${block.size}" style="background:${safeHex(paint.brand.primary, "#0B3D2E")};color:#FFFFFF;font-family:${safeFontStack(paint.brand.fontStack)};font-size:${Math.max(12, Math.round(block.size / 2.8))}px;font-weight:700;width:${block.size}px;height:${block.size}px;${radius}">${escapeHtml(initialsOf(paint.person.display_name))}</td></tr></table>`;
 +      const body = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`;
        return wrapLink(block.href || block.style.link, body, paint);
      }
@@ -746,7 +2011,7 @@ index 7d01e19..23b2272 100644
        return wrapLink(block.style.link, body, paint);
      }
      case "contact": {
-@@ -179,18 +176,10 @@ function renderBlock(block: Block, paint: Paint): string {
+@@ -188,18 +176,10 @@ function renderBlock(block: Block, paint: Paint): string {
          .map((field) => {
            const value = personValue(paint.person, field, paint.brand).trim();
            if (!value) return "";
@@ -768,7 +2033,7 @@ index 7d01e19..23b2272 100644
          })
          .filter(Boolean);
        if (!parts.length) return "";
-@@ -204,17 +193,15 @@ function renderBlock(block: Block, paint: Paint): string {
+@@ -213,17 +193,15 @@ function renderBlock(block: Block, paint: Paint): string {
        const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint.brand.bannerUrl : ""));
        const inner =
          block.mode === "image" && img
@@ -790,7 +2055,7 @@ index 7d01e19..23b2272 100644
        const color = colorOf(paint, block.style.color);
        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\u00a0</td></tr></table>`;
      }
-@@ -235,44 +222,46 @@ function paintBackground(background: string, paint: Paint): string {
+@@ -244,44 +222,46 @@ function paintBackground(background: string, paint: Paint): string {
    const r = n >> 16;
    const g = (n >> 8) & 255;
    const b = n & 255;
@@ -849,12 +2114,12 @@ index 7d01e19..23b2272 100644
  }
  
  export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
-@@ -283,16 +272,18 @@ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
+@@ -292,17 +272,18 @@ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
      mobile: options.mobile === true,
      variantReply: options.variant === "reply",
      darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
 +    width: options.width ?? TABLE_WIDTH,
-+    galleryPlaceholders: options.galleryPlaceholders === true,
+     galleryPlaceholders: options.galleryPlaceholders === true,
    };
    const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
    const body = rows.map((row) => renderRow(row, paint)).join("");
@@ -870,6 +2135,356 @@ index 7d01e19..23b2272 100644
    return renderRows(rows, { ...options, darkMode: options.darkMode ?? doc.darkMode });
  }
  
+diff --git a/src/render/html.ts.orig b/src/render/html.ts.orig
+new file mode 100644
+index 0000000..23b2272
+--- /dev/null
++++ b/src/render/html.ts.orig
+@@ -0,0 +1,292 @@
++import { defaultDarkModeColors, resolveDarkModeColors } from "../model/darkMode.ts";
++import { mergeText } from "../model/tokens.ts";
++import { TABLE_WIDTH, contactLabel, hasBlocks, joinedText } from "../signops.ts";
++import type {
++  Block,
++  BrandKit,
++  DarkModeColors,
++  LayoutColumn,
++  LayoutRow,
++  Person,
++  RenderAppearance,
++  RenderOptions,
++  SignatureDocument,
++} from "../model/types.ts";
++import { escapeHtml, safeImageSrc, safeUrl, sanitizeHtml } from "../sanitize/html.ts";
++import { renderSocialBlock } from "./social.ts";
++
++const DARK_SURFACE = "#1C2426";
++const LIGHT_SURFACE = "#FFFFFF";
++const LOGO_PLATE = "#F4F6F6";
++
++type Paint = {
++  person: Person;
++  brand: BrandKit;
++  appearance: RenderAppearance;
++  mobile: boolean;
++  variantReply: boolean;
++  darkColors: DarkModeColors;
++  width: number;
++  galleryPlaceholders: boolean;
++};
++
++function mediaPlaceholder(label: string, width: number, height: number): string {
++  return `<span style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:${width}px;height:${height}px;border:1px dashed #9AA6A1;border-radius:4px;background:#F4F6F6;color:#5F6965;font:500 11px Arial, Helvetica, sans-serif">${escapeHtml(label)}</span>`;
++}
++
++function safeHex(value: string, fallback: string): string {
++  return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
++}
++
++function safeFontStack(value: string): string {
++  return /^[A-Za-z0-9 ,'-]+$/.test(value) ? value : "Arial, Helvetica, sans-serif";
++}
++
++function colorOf(paint: Paint, key: Block["style"]["color"]): string {
++  if (paint.appearance === "dark") {
++    switch (key) {
++      case "primary":
++        return paint.darkColors.link;
++      case "accent":
++        return safeHex(paint.brand.accent, "#C45C26");
++      case "muted":
++        return paint.darkColors.muted;
++      case "ink":
++        return paint.darkColors.text;
++      default: {
++        const exhaustive: never = key;
++        return exhaustive;
++      }
++    }
++  }
++  switch (key) {
++    case "primary":
++      return safeHex(paint.brand.primary, "#0B3D2E");
++    case "accent":
++      return safeHex(paint.brand.accent, "#C45C26");
++    case "muted":
++      return safeHex(paint.brand.muted, "#4B5B60");
++    case "ink":
++      return safeHex(paint.brand.ink, "#121715");
++    default: {
++      const exhaustive: never = key;
++      return exhaustive;
++    }
++  }
++}
++
++function fontOf(brand: BrandKit, key: Block["style"]["font"]): string {
++  switch (key) {
++    case "brand":
++      return safeFontStack(brand.fontStack);
++    case "arial":
++      return "Arial, Helvetica, sans-serif";
++    case "georgia":
++      return "Georgia, Times, serif";
++    default: {
++      const exhaustive: never = key;
++      return exhaustive;
++    }
++  }
++}
++
++function hidden(visibility: { hideOnReply: boolean; hideOnMobile: boolean }, paint: Paint): boolean {
++  if (paint.variantReply && visibility.hideOnReply) return true;
++  if (paint.mobile && visibility.hideOnMobile) return true;
++  return false;
++}
++
++function cellStyle(block: Block, paint: Paint): string {
++  const pad = block.spacing.padding + block.spacing.margin;
++  return [
++    `color:${colorOf(paint, block.style.color)}`,
++    `font-family:${fontOf(paint.brand, block.style.font)}`,
++    `font-size:${block.style.fontSize}px`,
++    `font-weight:${block.style.fontWeight}`,
++    `text-align:${block.style.align}`,
++    `line-height:${block.style.lineHeight}`,
++    `letter-spacing:${block.style.letterSpacing}px`,
++    `padding:${Math.max(pad, 2)}px ${pad}px`,
++  ].join(";");
++}
++
++function personValue(person: Person, field: string, brand: BrandKit): string {
++  if (field === "website_url") return person.website_url || brand.websiteUrl;
++  if (field in person) {
++    const value = person[field as keyof Person];
++    return typeof value === "string" ? value : "";
++  }
++  return "";
++}
++
++function imageSrc(source: "brand" | "person" | "custom", custom: string, paint: Paint, kind: "logo" | "photo"): string {
++  if (source === "custom") return safeImageSrc(custom);
++  if (kind === "logo" || source === "brand") return safeImageSrc(paint.brand.logoUrl);
++  return safeImageSrc(paint.person.photo_url);
++}
++
++function wrapLink(href: string, inner: string, paint: Paint): string {
++  const url = safeUrl(mergeText(href, paint.person, paint.brand));
++  if (!url) return inner;
++  return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
++}
++
++function renderBlock(block: Block, paint: Paint, cell: number): string {
++  if (hidden(block.visibility, paint)) return "";
++  const style = cellStyle(block, paint);
++  switch (block.type) {
++    case "logo": {
++      const src = imageSrc(block.source, block.src, paint, "logo");
++      if (!src) {
++        return paint.galleryPlaceholders
++          ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45)))
++          : "";
++      }
++      const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.brand.company);
++      const w = Math.min(block.width, cell);
++      const radius = block.radius ? `border-radius:${block.radius}px;` : "";
++      const image = `<img src="${escapeHtml(src)}" alt="${alt}" width="${w}" style="display:block;border:0;width:${w}px;height:auto;${radius}" />`;
++      // Dark mode: plate only the logo image when the brand mark is dark-on-transparent.
++      const plated =
++        paint.appearance === "dark" && paint.brand.logoDarkOnTransparent
++          ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;display:inline-table"><tr><td style="background:${LOGO_PLATE};padding:4px;line-height:0;width:${w}px">${image}</td></tr></table>`
++          : paint.appearance === "dark"
++            ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td style="background:${DARK_SURFACE};padding:6px">${image}</td></tr></table>`
++            : image;
++      return wrapLink(block.href || block.style.link, plated, paint);
++    }
++    case "photo": {
++      const src = imageSrc(block.source, block.src, paint, "photo");
++      if (!src) {
++        return paint.galleryPlaceholders ? mediaPlaceholder("Photo", block.size, block.size) : "";
++      }
++      const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.person.display_name);
++      const radius = `border-radius:${block.radius}px;`;
++      const body = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`;
++      return wrapLink(block.href || block.style.link, body, paint);
++    }
++    case "text": {
++      const text = joinedText(block.content, paint.person, paint.brand);
++      if (!text) return "";
++      const body = escapeHtml(text).replace(/\n/g, "<br>");
++      return wrapLink(block.style.link, body, paint);
++    }
++    case "contact": {
++      const parts = block.fields
++        .map((field) => {
++          const value = personValue(paint.person, field, paint.brand).trim();
++          if (!value) return "";
++          const prefix = `${block.icons ? "• " : ""}${contactLabel(field, block.labelStyle)}`;
++          const label = `${escapeHtml(prefix)}${escapeHtml(value)}`;
++          const url = field === "website_url" ? safeUrl(value) : "";
++          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf(paint, block.style.color)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
++        })
++        .filter(Boolean);
++      if (!parts.length) return "";
++      const separator = block.separator.replaceAll(" ", "\u00a0") || "\u00a0·\u00a0";
++      return parts.join(block.layout === "stack" ? "<br />" : escapeHtml(separator));
++    }
++    case "social":
++      return renderSocialBlock(block, paint.person, paint.brand, paint.appearance, paint.darkColors);
++    case "banner": {
++      const label = escapeHtml(mergeText(block.label, paint.person, paint.brand) || "Learn more");
++      const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint.brand.bannerUrl : ""));
++      const inner =
++        block.mode === "image" && img
++          ? `<img src="${escapeHtml(img)}" alt="${label}" width="${cell}" style="display:block;border:0;width:${cell}px;height:auto" />`
++          : `<span style="display:inline-block;background:${colorOf({ ...paint, appearance: "light" }, block.background)};color:#F2F4F7;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
++      return wrapLink(block.href || block.style.link, inner, paint);
++    }
++    case "legal": {
++      return escapeHtml(paint.brand.disclaimer);
++    }
++    case "divider": {
++      const width = Math.round((cell * block.widthPercent) / 100);
++      const color = colorOf(paint, block.style.color);
++      return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\u00a0</td></tr></table>`;
++    }
++    case "spacer":
++      return `<span style="font-size:0;line-height:${block.height}px">\u00a0</span>`;
++    default: {
++      const exhaustive: never = block;
++      return exhaustive;
++    }
++  }
++}
++
++function paintBackground(background: string, paint: Paint): string {
++  if (!background || paint.appearance !== "dark") return background;
++  const hex = background.trim().toUpperCase();
++  if (!/^#[0-9A-F]{6}$/.test(hex)) return background;
++  const n = Number.parseInt(hex.slice(1), 16);
++  const r = n >> 16;
++  const g = (n >> 8) & 255;
++  const b = n & 255;
++  if ((r * 299 + g * 587 + b * 114) / 1000 >= 200) return DARK_SURFACE;
++  return background;
++}
++
++function boxCss(background: string, borderWidth: number, borderColor: string, padding: number, margin: number, paint: Paint): string {
++  const parts = [`padding:${padding + margin}px`];
++  const fill = paintBackground(background, paint);
++  if (fill) parts.push(`background:${fill}`);
++  if (borderWidth > 0) parts.push(`border:${borderWidth}px solid ${borderColor || "#D0D5DD"}`);
++  return parts.join(";");
++}
++
++function renderColumn(column: LayoutColumn, paint: Paint, widthPx: number, valign: string): string {
++  const inner = column.blocks
++    .map((block) => {
++      let html = renderBlock(block, paint, widthPx);
++      if (block.style.align !== "left" && block.type !== "social") html = html.replace("display:block;", "display:inline-block;vertical-align:top;");
++      return html ? `<tr><td align="${block.style.align}" style="${cellStyle(block, paint)}">${html}</td></tr>` : "";
++    })
++    .join("");
++  const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%">${inner}</table>`;
++  return `<td width="${widthPx}" valign="${column.valign === "top" ? valign : column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin, paint)}">${table}</td>`;
++}
++
++function renderRow(row: LayoutRow, paint: Paint): string {
++  if (hidden(row.visibility, paint)) return "";
++  const gapTotal = row.gap * Math.max(0, row.columns.length - 1);
++  const usable = paint.width - gapTotal;
++  const cells: string[] = [];
++  const widths = row.columns.map((column) => Math.max(24, Math.round((usable * column.width) / 100)));
++  const drift = usable - widths.reduce((sum, width) => sum + width, 0);
++  if (widths.length) widths[widths.length - 1] = Math.max(24, (widths[widths.length - 1] ?? 24) + drift);
++  row.columns.forEach((column, index) => {
++    const widthPx = widths[index] ?? 24;
++    cells.push(renderColumn(column, paint, widthPx, row.valign));
++    if (index < row.columns.length - 1 && row.gap > 0) {
++      cells.push(`<td width="${row.gap}" style="width:${row.gap}px;font-size:0;line-height:0">\u00a0</td>`);
++    }
++  });
++  return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr>${cells.join("")}</tr></table></td></tr>`;
++}
++
++export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
++  const paint: Paint = {
++    person: options.person,
++    brand: options.brand,
++    appearance: options.appearance === "dark" ? "dark" : "light",
++    mobile: options.mobile === true,
++    variantReply: options.variant === "reply",
++    darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
++    width: options.width ?? TABLE_WIDTH,
++    galleryPlaceholders: options.galleryPlaceholders === true,
++  };
++  const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
++  const body = rows.map((row) => renderRow(row, paint)).join("");
++  return sanitizeHtml(
++    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${paint.width}" style="border-collapse:collapse;width:${options.fluid ? "100%" : `${paint.width}px`};background:${surface}">${body}</table>`,
++  );
++}
++
++export function renderHtml(doc: SignatureDocument, options: RenderOptions): string {
++  const rows = options.variant === "reply" && hasBlocks(doc.reply) ? doc.reply : doc.newMessage;
++  return renderRows(rows, { ...options, darkMode: options.darkMode ?? doc.darkMode });
++}
++
++export function renderBlocks(rows: LayoutRow[], person: Person, brand: BrandKit, appearance: RenderAppearance = "light"): string {
++  return renderRows(rows, { person, brand, variant: "newMessage", appearance });
++}
+diff --git a/src/render/html.ts.rej b/src/render/html.ts.rej
+new file mode 100644
+index 0000000..3a73681
+--- /dev/null
++++ b/src/render/html.ts.rej
+@@ -0,0 +1,46 @@
++--- src/render/html.ts
+++++ src/render/html.ts
++@@ -26,8 +26,13 @@ type Paint = {
++   mobile: boolean;
++   variantReply: boolean;
++   darkColors: DarkModeColors;
+++  galleryPlaceholders: boolean;
++ };
++ 
+++function mediaPlaceholder(label: string, width: number, height: number): string {
+++  return `<span style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:${width}px;height:${height}px;border:1px dashed #9AA6A1;border-radius:4px;background:#F4F6F6;color:#5F6965;font:500 11px Arial, Helvetica, sans-serif">${escapeHtml(label)}</span>`;
+++}
+++
++ function safeHex(value: string, fallback: string): string {
++   return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
++ }
++@@ -150,7 +155,9 @@ function renderBlock(block: Block, paint: Paint): string {
++       const radius = block.radius ? `border-radius:${block.radius}px;` : "";
++       const image = src
++         ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.width}" style="display:block;border:0;width:${block.width}px;height:auto;${radius}" />`
++-        : `<span style="${style};font-weight:700">${escapeHtml(paint.brand.company)}</span>`;
+++        : paint.galleryPlaceholders
+++          ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45)))
+++          : `<span style="${style};font-weight:700">${escapeHtml(paint.brand.company)}</span>`;
++       // Dark mode: plate only the logo image when the brand mark is dark-on-transparent.
++       // Never stretch a light plate across the whole logo row — the row stays dark.
++       const plated =
++@@ -165,7 +172,9 @@ function renderBlock(block: Block, paint: Paint): string {
++       const radius = `border-radius:${block.radius}px;`;
++       const body = src
++         ? `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`
++-        : `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="center" valign="middle" width="${block.size}" height="${block.size}" style="background:${safeHex(paint.brand.primary, "#0B3D2E")};color:#FFFFFF;font-family:${safeFontStack(paint.brand.fontStack)};font-size:${Math.max(12, Math.round(block.size / 2.8))}px;font-weight:700;width:${block.size}px;height:${block.size}px;${radius}">${escapeHtml(initialsOf(paint.person.display_name))}</td></tr></table>`;
+++        : paint.galleryPlaceholders
+++          ? mediaPlaceholder("Photo", block.size, block.size)
+++          : `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="center" valign="middle" width="${block.size}" height="${block.size}" style="background:${safeHex(paint.brand.primary, "#0B3D2E")};color:#FFFFFF;font-family:${safeFontStack(paint.brand.fontStack)};font-size:${Math.max(12, Math.round(block.size / 2.8))}px;font-weight:700;width:${block.size}px;height:${block.size}px;${radius}">${escapeHtml(initialsOf(paint.person.display_name))}</td></tr></table>`;
++       return wrapLink(block.href || block.style.link, body, paint);
++     }
++     case "text": {
++@@ -283,6 +292,7 @@ export function renderRows(rows: LayoutRow[], options: RenderOptions): string {
++     mobile: options.mobile === true,
++     variantReply: options.variant === "reply",
++     darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
+++    galleryPlaceholders: options.galleryPlaceholders === true,
++   };
++   const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
++   const body = rows.map((row) => renderRow(row, paint)).join("");
 diff --git a/src/render/social.ts b/src/render/social.ts
 index fc67d14..0d26d07 100644
 --- a/src/render/social.ts
