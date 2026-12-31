@@ -98,10 +98,23 @@ def num(value: float) -> str:
     return f"{value:g}"
 
 
+def resolve_color(semantic: str) -> str:
+    """Brand kit key → token/hex, or a validated custom ``#RRGGBB`` as-is."""
+    if semantic in COLORS:
+        return COLORS[semantic]
+    if len(semantic) == 7 and semantic[0] == "#" and all(
+        c in "0123456789abcdefABCDEF" for c in semantic[1:]
+    ):
+        return semantic
+    return COLORS["ink"]
+
+
 def font_css(style: dict) -> str:
+    """Text typography for both ``<td>`` and paste-safe inline wrappers."""
     css = (
         f"font-family:{FONTS[style['font']]};font-size:{style['fontSize']}px;"
-        f"line-height:{round(style['fontSize'] * style['lineHeight'])}px;color:{COLORS[style['color']]};"
+        f"line-height:{round(style['fontSize'] * style['lineHeight'])}px;"
+        f"color:{resolve_color(style['color'])};"
     )
     if style["fontWeight"] != 400:
         css += f"font-weight:{style['fontWeight']};"
@@ -110,8 +123,25 @@ def font_css(style: dict) -> str:
     return css
 
 
+def wrap_text(inner: str, style: dict, *, href: str = "") -> str:
+    """Wrap text in a styled ``<span>`` (or ``<a>``) so OWA paste keeps typography.
+
+    Clients that honour ``<td>`` styles still get them from the cell; paste into
+    Outlook on the web often drops td-level text styles, so the inline wrapper
+    carries the same font/size/color/weight/line-height.
+    """
+    if not inner:
+        return ""
+    css = font_css(style)
+    if href:
+        return link(href, inner, f"{css}text-decoration:none;")
+    return f'<span style="{css}">{inner}</span>'
+
+
 def color_attrs(semantic: str) -> str:
     """``class`` for dark-mode CSS targeting (inline color remains the light baseline)."""
+    if semantic not in COLORS:
+        return ""
     return f' class="{color_class(semantic)}"'
 
 

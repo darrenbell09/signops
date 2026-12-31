@@ -1511,8 +1511,8 @@ def preview_template_override(
 
 
 SAMPLE_PERSON = dict(
-    email="alex.sample@example.com", first_name="Alex", last_name="Sample", job_title="Account Executive",
-    department="Sales", phone="+1 555 0100", mobile="+1 555 0101", linkedin_url="https://www.linkedin.com/in/example",
+    email="alex.sample@example.com", first_name="Alex", last_name="Sample", job_title="Product Lead",
+    department="Product", phone="+1 555 0100", mobile="+1 555 0101", linkedin_url="https://www.linkedin.com/in/example",
     x_url="https://x.com/example", photo_url="",
 )
 

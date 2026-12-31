@@ -227,8 +227,8 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
   font: 500 12px var(--so-font); box-shadow: 0 0 0 1px var(--sod-line, var(--so-line));
 }
 .sod-host-more > summary::-webkit-details-marker { display: none; }
-.sod-host-more[open] > .sod-btn,
-.sod-host-more[open] > .btn {
+/* Position menu items below the summary trigger — never move the trigger itself. */
+.sod-host-more[open] > :not(summary) {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
   white-space: nowrap;
 }

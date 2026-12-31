@@ -1508,15 +1508,18 @@ export async function openExplain(employeeId, opener) {
   }
 
   async function load() {
-    dlg.replaceChildren(header(), el("p", "Loading…", "empty"));
+    const loading = el("div", "", "drawer-body");
+    loading.append(el("p", "Loading…", "empty"));
+    dlg.replaceChildren(header(), loading);
     try {
       data = await api(`/api/employees/${employeeId}/template-explain`);
       render();
     } catch (err) {
-      dlg.replaceChildren(header());
+      const body = el("div", "", "drawer-body");
       const box = el("p", `Couldn't load the explanation: ${err.message}. `, "status err", { role: "alert" });
       box.append(button("Retry", "btn", load));
-      dlg.append(box);
+      body.append(box);
+      dlg.replaceChildren(header(), body);
     }
   }
 
@@ -1551,16 +1554,17 @@ export async function openExplain(employeeId, opener) {
   }
 
   function render() {
-    dlg.replaceChildren(header());
+    const body = el("div", "", "drawer-body");
+    dlg.replaceChildren(header(), body);
     const d = data;
     const st = d.stored;
     const who = [d.name, d.email, SOURCE_NAME[d.source] || d.source];
     if (d.ou_paths?.length) who.push(d.ou_paths.join(", "));
     if (!d.active) who.push("Inactive");
-    dlg.append(el("p", who.filter(Boolean).join(" · "), "meta"));
-    dlg.append(el("p", `Stored template: ${st.template_name || "No template"} (assigned by ${assignedBy(st)}${st.assigned_at ? `, ${fmt(st.assigned_at)}` : ""})`));
+    body.append(el("p", who.filter(Boolean).join(" · "), "meta"));
+    body.append(el("p", `Stored template: ${st.template_name || "No template"} (assigned by ${assignedBy(st)}${st.assigned_at ? `, ${fmt(st.assigned_at)}` : ""})`));
     if (!d.active) {
-      dlg.append(el("p", "Inactive users are not evaluated. Their stored template is kept as is.", "status"));
+      body.append(el("p", "Inactive users are not evaluated. Their stored template is kept as is.", "status"));
     } else if (d.drift && d.resolved) {
       const box = el("div", "", "status");
       box.append(document.createTextNode(`Rules now resolve this person to ${d.resolved.template_name || "no template"}, but ${st.template_name || "no template"} is stored. It changes when drift is reviewed and applied. `));
@@ -1569,9 +1573,9 @@ export async function openExplain(employeeId, opener) {
         ctx.activateTab("rules");
         startReview("drift");
       }));
-      dlg.append(box);
+      body.append(box);
     }
-    dlg.append(el("h2", "Resolution, first match wins"));
+    body.append(el("h2", "Resolution, first match wins"));
     const wrap = el("div", "", "table-wrap");
     const table = el("table", "", "", { id: "explainTable" });
     const tb = el("tbody");
@@ -1585,12 +1589,12 @@ export async function openExplain(employeeId, opener) {
     }
     table.append(tb);
     wrap.append(table);
-    dlg.append(wrap);
-    if (d.source === "csv") dlg.append(el("p", "CSV users have no groups: only an override or the org default applies.", "meta"));
+    body.append(wrap);
+    if (d.source === "csv") body.append(el("p", "CSV users have no groups: only an override or the org default applies.", "meta"));
     const matched = d.levels.group_rules.filter((g) => g.enabled).length;
-    if (matched > 1) dlg.append(el("p", `Matched ${matched} group rules; won by priority.`, "meta"));
+    if (matched > 1) body.append(el("p", `Matched ${matched} group rules; won by priority.`, "meta"));
 
-    dlg.append(el("h2", "Override"));
+    body.append(el("h2", "Override"));
     const block = el("div", "", "", { id: "overrideBlock" });
     if (pending) {
       block.append(confirmBox());
@@ -1619,7 +1623,7 @@ export async function openExplain(employeeId, opener) {
       block.append(row);
     }
     if (inlineError) block.append(el("p", inlineError, "status err", { role: "alert" }));
-    dlg.append(block);
+    body.append(block);
     const foot = el("div", "", "drawer-foot");
     const right = el("div", "", "right");
     right.append(button("Close", "btn", () => dlg.close()));

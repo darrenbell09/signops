@@ -1,9 +1,11 @@
 // Pure helpers for the designer host: API payloads, canvas data and document checks.
 
 // Same person the server uses for previews (SAMPLE_PERSON in app/main.py).
+// Fixed sample person for canvas previews when no employee is selected.
+// Labelled "sample data" in the host UI; keep in sync with app.main.SAMPLE_PERSON.
 export const SAMPLE = {
-  email: "alex.sample@example.com", first_name: "Alex", last_name: "Sample", job_title: "Account Executive",
-  department: "Sales", phone: "+1 555 0100", mobile: "+1 555 0101",
+  email: "alex.sample@example.com", first_name: "Alex", last_name: "Sample", job_title: "Product Lead",
+  department: "Product", phone: "+1 555 0100", mobile: "+1 555 0101",
   linkedin_url: "https://www.linkedin.com/in/example", x_url: "https://x.com/example",
 };
 const FIELDS = ["first_name", "last_name", "job_title", "email", "phone", "mobile", "department", "office",
@@ -102,6 +104,8 @@ export function canvasPerson(emp) {
   person.id = String(e.id || "sample");
   person.display_name = [person.first_name, person.last_name].filter(Boolean).join(" ") || e.display_name || person.email;
   person.website_url = "";
+  // Host/canvas can tell sample data from a real licensed user.
+  person.is_sample = !emp;
   return person;
 }
 

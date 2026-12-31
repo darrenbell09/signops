@@ -36,7 +36,9 @@ export async function inspectEmployee(emp, { name, template, assignedBy, brandKi
   const foot = el("div", "", "drawer-foot");
   for (const [label, run] of actions) foot.append(button(label, "btn", () => { closeInspector(); run(); }));
   const note = el("p", "", "meta", { role: "status" });
-  dlg.append(head, tags, facts(personFacts(emp, { template, assignedBy })), kit, note, el("h2", "Signature"), preview, foot);
+  const body = el("div", "", "drawer-body");
+  body.append(tags, facts(personFacts(emp, { template, assignedBy })), kit, note, el("h2", "Signature"), preview);
+  dlg.append(head, body, foot);
   dlg.addEventListener("close", () => {
     dlg.remove();
     if (open === dlg) open = null;

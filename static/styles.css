@@ -248,7 +248,7 @@ main.shell { display: block; min-height: 0; } /* /setup and /login have no conso
 }
 .subtab {
   position: relative; z-index: 1; height: 30px; padding: 0 var(--space-3);
-  border: 0; border-radius: 5px; background: transparent; color: var(--muted);
+  border: 0; border-radius: 5px; background: transparent; color: var(--so-faint);
   font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: color var(--ease);
 }
@@ -456,7 +456,7 @@ details[open] > summary { margin-bottom: var(--space-2); }
 .deliverability-badge.is-warn { background: var(--badge-warn); }
 .deliverability-list { margin: 0 0 10px; padding-left: 1.2rem; }
 .preview-variant-toggle { display: inline-flex; gap: 2px; padding: 3px; background: rgba(17, 24, 28, 0.06); border-radius: 8px; }
-.preview-variant-btn { min-height: 28px; box-shadow: none; background: transparent; color: var(--muted); }
+.preview-variant-btn { min-height: 28px; box-shadow: none; background: transparent; color: var(--so-faint); }
 .preview-variant-btn.is-active { background: var(--surface); color: var(--ink); box-shadow: var(--elev-1); }
 #compactIncludeLegalLabel.is-disabled { opacity: 0.55; }
 
@@ -496,18 +496,36 @@ fieldset.internal-rules-toggles { padding-top: 0; border-top: 0; }
 .brand-kit-card-actions { margin-top: var(--space-3); }
 
 /* ---- Drawers ---- */
+/* Override Basecoat dialog chrome (opacity/transparent bg/absolute child buttons) so
+   content stays inside the right-hand panel and footer actions stay reachable. */
 dialog.drawer {
   margin: 8px 8px 8px auto; width: min(520px, calc(100vw - 16px)); max-width: 100vw;
   height: calc(100vh - 16px); max-height: calc(100vh - 16px); padding: 28px;
-  border: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--elev-3); color: var(--ink); overflow-y: auto;
+  border: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--elev-3);
+  color: var(--ink); opacity: 1; overflow: hidden;
+  display: flex; flex-direction: column; inset: auto; inset-block: auto;
+}
+dialog.drawer[open] { opacity: 1; }
+dialog.drawer > * {
+  max-width: none; scale: none; transform: none; opacity: 1;
+  position: static; inset: auto;
+}
+dialog.drawer > .drawer-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0;
+  margin: 0 0 var(--space-3);
 }
 dialog::backdrop { background: rgba(17, 24, 28, 0.2); backdrop-filter: blur(3px); }
-.drawer-head { display: flex; justify-content: space-between; gap: var(--space-3); align-items: flex-start; margin-bottom: var(--space-3); }
+.drawer-head { display: flex; justify-content: space-between; gap: var(--space-3); align-items: flex-start; margin-bottom: var(--space-3); flex: 0 0 auto; padding: 0; }
 .drawer-head h2 { margin: 0; font-size: 18px; letter-spacing: -0.03em; }
-.drawer-foot { display: flex; gap: 10px; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding-top: var(--space-4); margin-top: var(--space-5); flex-wrap: wrap; }
+.drawer-foot {
+  display: flex; gap: 10px; justify-content: space-between; align-items: center;
+  border-top: 1px solid var(--line); padding-top: var(--space-4); margin-top: auto;
+  flex-wrap: wrap; flex: 0 0 auto; background: var(--surface); position: relative; z-index: 1;
+}
 .drawer-foot .right { display: flex; gap: 10px; margin-left: auto; }
 .drawer .field { margin-bottom: var(--space-4); }
 .drawer .inline-form select { flex: 1; width: auto; }
+.drawer .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---- Confirm dialog ---- */
 dialog.modal { width: min(440px, calc(100vw - 32px)); padding: var(--space-5); border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--elev-3); }

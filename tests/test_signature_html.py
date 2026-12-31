@@ -130,7 +130,7 @@ def test_rendered_signature_passes_unchanged():
     assert 'href="https://acme.example"' in r.html
     assert 'target="_blank"' in r.html and "noopener" in r.html and "noreferrer" in r.html
     assert "font-size:0" in r.html and "mso-hide:all" in r.html
-    assert "Confidential.</div>" in r.html and "Confidential.SIGNOPS-LEGAL" not in r.html
+    assert "Confidential.</span></div>" in r.html and "Confidential.SIGNOPS-LEGAL" not in r.html
 
 
 def test_sanitizer_keeps_safe_anchor_target_rel_and_hidden():

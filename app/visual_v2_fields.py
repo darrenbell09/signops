@@ -133,13 +133,21 @@ def default_style() -> dict:
     }
 
 
+def brand_or_hex_color(value: Any, default: str = "ink") -> str:
+    """Brand kit key, or a validated custom ``#RRGGBB`` (designer custom colour picker)."""
+    if isinstance(value, str) and value in BRAND_COLORS:
+        return value
+    custom = hex_or_empty(value)
+    return custom if custom else default
+
+
 def parse_style(value: Any) -> dict:
     if value is None:
         return default_style()
     raw = as_dict(value, "style")
     weight = integer(raw.get("fontWeight"), 400, 700, 700 if raw.get("bold") is True else 400)
     return {
-        "color": choice(raw.get("color"), BRAND_COLORS, "ink"),
+        "color": brand_or_hex_color(raw.get("color"), "ink"),
         "font": choice(raw.get("font"), ("brand", "arial", "georgia"), "brand"),
         "fontSize": integer(raw.get("fontSize"), 10, 28, 13),
         "fontWeight": weight,

@@ -127,11 +127,15 @@ def hidden_dedup_marker_html(marker: str) -> str:
 def _line(label: str, value: str, color: str, font: str) -> str:
     if not value:
         return ""
+    # Inline span keeps type styles when OWA paste drops td-level font rules.
+    text = (
+        f"font-family:{_e(font)};font-size:12px;line-height:18px;color:{_e(color)};"
+    )
     return (
-        f'<tr><td style="font-family:{_e(font)};font-size:12px;line-height:18px;'
-        f'color:{_e(color)};padding:0 0 2px 0;">'
+        f'<tr><td style="{text}padding:0 0 2px 0;">'
+        f'<span style="{text}">'
         f'<span style="color:{LIGHT_MUTED};">{_e(label)}:</span> {_e(value)}'
-        f"</td></tr>"
+        f"</span></td></tr>"
     )
 
 
@@ -175,7 +179,9 @@ def _full_legal_row(ctx: RenderContext) -> str:
     return (
         f'<tr><td style="padding:14px 0 0 0;border-top:1px solid #EAECF0;">'
         f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
-        f'line-height:14px;color:{LIGHT_MUTED};">{ctx.legal_html}</div>'
+        f'line-height:14px;color:{LIGHT_MUTED};">'
+        f'<span style="font-family:{_e(ctx.font_stack)};font-size:10px;'
+        f'line-height:14px;color:{LIGHT_MUTED};">{ctx.legal_html}</span></div>'
         f"{hidden_dedup_marker_html(ctx.legal_marker)}"
         f"</td></tr>"
     )
@@ -190,7 +196,9 @@ def _compact_legal_block(ctx: RenderContext) -> str:
         return (
             f'<div style="padding:8px 0 0 0;border-top:1px solid #EAECF0;">'
             f'<div style="font-family:{_e(ctx.font_stack)};font-size:10px;'
-            f'line-height:14px;color:{LIGHT_MUTED};">{ctx.legal_html}</div>'
+            f'line-height:14px;color:{LIGHT_MUTED};">'
+            f'<span style="font-family:{_e(ctx.font_stack)};font-size:10px;'
+            f'line-height:14px;color:{LIGHT_MUTED};">{ctx.legal_html}</span></div>'
             f"{marker}</div>"
         )
     # Marker only: keeps transport-rule dedup without the wall-of-text on replies.
@@ -218,13 +226,17 @@ def render_compact_signature(ctx: RenderContext) -> str:
     )
     role_row = (
         f'<div style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
-        f'color:#344054;padding:0 0 2px 0;">{_e(role)}</div>'
+        f'color:#344054;padding:0 0 2px 0;">'
+        f'<span style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
+        f'color:#344054;">{_e(role)}</span></div>'
         if role
         else ""
     )
     contact_row = (
         f'<div style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
-        f'color:{LIGHT_INK};padding:0;">{contact}</div>'
+        f'color:{LIGHT_INK};padding:0;">'
+        f'<span style="font-family:{_e(ctx.font_stack)};font-size:12px;line-height:18px;'
+        f'color:{LIGHT_INK};">{contact}</span></div>'
         if contact
         else ""
     )
@@ -235,7 +247,8 @@ def render_compact_signature(ctx: RenderContext) -> str:
         f'<tr><td style="padding:8px 0 0 0;border-top:1px solid #EAECF0;">'
         f'<div style="font-family:{_e(ctx.font_stack)};font-size:14px;font-weight:bold;'
         f'line-height:20px;color:{_e(ctx.primary_color)};padding:0 0 2px 0;">'
-        f"{_e(name)}</div>"
+        f'<span style="font-family:{_e(ctx.font_stack)};font-size:14px;font-weight:bold;'
+        f'line-height:20px;color:{_e(ctx.primary_color)};">{_e(name)}</span></div>'
         f"{role_row}{contact_row}{legal}"
         f"</td></tr></table>"
     )
@@ -308,7 +321,9 @@ def render_signature(ctx: RenderContext, *, variant: str = "full") -> str:
         f'style="border-collapse:collapse;">'
         f'<tr><td style="font-family:{_e(ctx.font_stack)};font-size:16px;'
         f'font-weight:bold;color:{_e(ctx.primary_color)};padding:0 0 2px 0;">'
-        f"{_e(name)}</td></tr>"
+        f'<span style="font-family:{_e(ctx.font_stack)};font-size:16px;'
+        f'font-weight:bold;line-height:20px;color:{_e(ctx.primary_color)};">'
+        f"{_e(name)}</span></td></tr>"
         f"{details}"
         f"{_link_row(social_items, ctx.accent_color, ctx.font_stack)}"
         f"{cta}"

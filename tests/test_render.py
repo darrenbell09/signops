@@ -130,9 +130,10 @@ def test_legal_can_be_excluded():
 def test_dedup_marker_outside_visible_legal_font_and_layered_hide():
     """Outlook strips display:none; marker must not sit inside the 10px legal div."""
     html = render_signature(_ctx(legal_html="Unauthorized use is prohibited."))
-    assert "Unauthorized use is prohibited.</div>" in html
+    # Legal text sits in a paste-safe span inside the legal div; marker is a sibling.
+    assert "Unauthorized use is prohibited.</span></div>" in html
     assert "prohibited.SIGNOPS-LEGAL" not in html
-    assert "prohibited.</div>" in html
+    assert "prohibited.</span></div>" in html
     marker_html = hidden_dedup_marker_html("SIGNOPS-LEGAL")
     assert marker_html in html
     assert "font-size:0" in marker_html and "mso-hide:all" in marker_html
