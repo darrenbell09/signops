@@ -92,6 +92,11 @@
   --accent: var(--so-accent);
   --accent-hover: var(--so-accent-hover);
   --accent-soft: var(--so-accent-soft);
+  /* Basecoat / shadcn aliases — keep primary buttons on SignOps green, not blank white. */
+  --primary: var(--so-primary-btn);
+  --primary-foreground: #ffffff;
+  --color-primary: var(--so-primary-btn);
+  --color-primary-foreground: #ffffff;
   --ok: var(--so-ok);
   --ok-soft: var(--so-ok-soft);
   --warn: var(--so-warn);
@@ -316,13 +321,22 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
   transition: background-color var(--ease), box-shadow var(--ease), transform var(--spring);
 }
 .btn:hover { background: var(--surface2); }
-.btn.primary { background: var(--accent); color: #FFFFFF; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16); }
-.btn.primary:hover { background: var(--accent-hover); }
+.btn.primary { background: var(--so-primary-btn); background-color: var(--so-primary-btn); color: #FFFFFF; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16); }
+.btn.primary:hover:not(:disabled) { background: var(--so-primary-btn-hover); background-color: var(--so-primary-btn-hover); }
 .btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .btn.ghost:hover { background: var(--hover); }
 .btn.small { min-height: 28px; padding: 0 10px; font-size: var(--text-xs); }
 .btn.danger { color: var(--err); }
-.btn:disabled, .btn.primary:disabled { cursor: not-allowed; background: var(--so-surface-3); color: var(--so-ink); box-shadow: inset 0 0 0 1px var(--so-line-strong); }
+.btn:disabled { cursor: not-allowed; background: var(--so-surface-3); color: var(--so-muted); box-shadow: inset 0 0 0 1px var(--so-line-strong); opacity: 1; }
+/* Disabled primary: keep the brand fill, drop label to 50%, tooltip explains why. */
+.btn.primary:disabled, .btn.primary[aria-disabled="true"] {
+  cursor: not-allowed;
+  background: var(--so-primary-btn);
+  background-color: var(--so-primary-btn);
+  color: #FFFFFF;
+  opacity: 0.5;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16);
+}
 .link { border: 0; background: none; padding: 0; color: var(--accent-hover); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; text-align: left; }
 .badge {
   display: inline-block; padding: 2px 7px; border-radius: 4px; border: 0;

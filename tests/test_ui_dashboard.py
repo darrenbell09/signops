@@ -58,7 +58,14 @@ def test_faint_text_uses_the_aa_token():
     assert "--so-faint: #5F6965" in css
     assert "color: var(--so-faint)" in css
     assert ".btn.primary:disabled" in css
-    assert "color: var(--so-ink)" in css.split(".btn.primary:disabled", 1)[1][:180]
+    disabled = css.split(".btn.primary:disabled", 1)[1][:280]
+    assert "opacity: 0.5" in disabled
+    assert "var(--so-primary-btn)" in disabled
+    console = read("console.css")
+    assert ".btn.primary:disabled" in console
+    assert "palette-launch kbd" in console
+    assert ".is-done .tick" in console
+    assert "var(--so-ok)" in console.split(".is-done .tick", 1)[1][:160]
 
 
 def test_dashboard_api_contract(env):
