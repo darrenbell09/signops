@@ -16,6 +16,9 @@ def test_dashboard_is_the_landing_screen():
     assert 'class="panel active" id="panel-dashboard"' in read("index.html")
     assert "clearDashboard();" in code("app.js")
     assert "if (mine !== generation) return;" in code("dashboard.js")
+    assert ">Overview</button>" in read("index.html")
+    assert 'pageHead("Overview"' in code("dashboard.js")
+    assert ">Dashboard<" not in read("index.html")
 
 
 @needs_node
@@ -39,6 +42,23 @@ def test_recent_events_skip_per_user_rows():
     rows = '[{action: "template_assignment_changed"}, {action: "csv_import"}, {action: "x"}, {action: "y"}]'
     assert run_js("audit.js", f"m.recentEvents({rows}, 2).map((e) => m.auditLabel(e.action))") == ["CSV imported", "x"]
     assert run_js("audit.js", 'm.auditLabel("constructor")') == "constructor"
+
+
+@needs_node
+def test_delivery_channels_follow_the_tenant_provider():
+    assert run_js("overview.js", 'm.channelForProvider("rolloutGmail", "m365")') is False
+    assert run_js("overview.js", 'm.channelForProvider("rolloutOutlook", "m365")') is True
+    assert run_js("overview.js", 'm.channelForProvider("rolloutServerRule", "google")') is False
+    assert run_js("overview.js", 'm.channelForProvider("rolloutGmail", "google")') is True
+    assert run_js("overview.js", 'm.tenantProvider({providers: [{configured: true, provider: "m365"}]})') == "m365"
+
+
+def test_faint_text_uses_the_aa_token():
+    css = read("styles.css")
+    assert "--so-faint: #5F6965" in css
+    assert "color: var(--so-faint)" in css
+    assert ".btn.primary:disabled" in css
+    assert "color: var(--so-ink)" in css.split(".btn.primary:disabled", 1)[1][:180]
 
 
 def test_dashboard_api_contract(env):

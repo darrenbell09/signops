@@ -1,5 +1,5 @@
 // Audit log tab (screen 5). Details are raw key=value text from the server: textContent only.
-import { $, api, button, debounce, download, el, fmt, option, plural, setStatus } from "./common.js";
+import { $, api, button, debounce, download, el, fmtAudit, option, plural, setStatus } from "./common.js";
 
 const LABELS = {
   rules_previewed: "Rules previewed",
@@ -257,7 +257,7 @@ function renderTable(loading) {
   const tb = el("tbody");
   for (const e of rows) {
     const tr = el("tr");
-    tr.append(el("td", fmt(e.created_at)), el("td", e.actor));
+    tr.append(el("td", fmtAudit(e.created_at)), el("td", e.actor));
     tr.append(el("td", LABELS[e.action] || e.action, "", { title: e.action }));
     let extra = "";
     if (e.action === "rules_apply_refused") {

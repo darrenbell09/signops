@@ -16,6 +16,18 @@ export function directoryConnected(dirStatus) {
   return (dirStatus?.providers || []).some((p) => p.configured);
 }
 
+/** Configured identity provider for this tenant: "m365", "google", or "". */
+export function tenantProvider(dirStatus) {
+  const configured = (dirStatus?.providers || []).filter((p) => p.configured);
+  return configured.length === 1 ? configured[0].provider || "" : "";
+}
+
+export function channelForProvider(channelId, provider) {
+  if (provider === "m365") return channelId === "rolloutOutlook" || channelId === "rolloutServerRule";
+  if (provider === "google") return channelId === "rolloutGmail" || channelId === "rolloutServerRuleGoogle";
+  return false;
+}
+
 export function deliveryChannels(channels) {
   const all = channels.filter((c) => c.delivers);
   return { live: all.filter((c) => c.kind === "ok").length, total: all.length };

@@ -199,9 +199,9 @@ export async function download(path, filename) {
   URL.revokeObjectURL(url);
 }
 
-const DATE_FMT = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+const DATE_FMT = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
 
-// Server timestamps are naive UTC ISO strings; read them as UTC.
+// Server timestamps are naive UTC ISO strings; read them as UTC, then show the viewer's local zone.
 export function parseTs(ts) {
   if (!ts) return null;
   const s = /[zZ]|[+-]\d\d:?\d\d$/.test(ts) ? ts : `${ts}Z`;
@@ -212,9 +212,18 @@ export function fmt(ts) {
   const d = parseTs(ts);
   return d ? d.toLocaleString(undefined, DATE_FMT) : "—";
 }
+export function fmtAudit(ts) {
+  const d = parseTs(ts);
+  if (!d) return "—";
+  const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+    .formatToParts(d)
+    .find((part) => part.type === "timeZoneName")?.value;
+  const when = d.toLocaleString(undefined, DATE_FMT);
+  return zone ? `${when} ${zone}` : when;
+}
 export function fmtTime(ts) {
   const d = parseTs(ts);
-  return d ? d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "—";
+  return d ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "—";
 }
 export function num(n) {
   return Number(n || 0).toLocaleString();
