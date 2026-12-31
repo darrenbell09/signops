@@ -454,7 +454,7 @@ diff -ruN patch-a/src/editor/socialInspector.ts patch-b/src/editor/socialInspect
      if (value === "Fixed URL") {
        const url = item.link.kind === "url" ? item.link.url : "";
        patch(patchSocialItem(items, item.id, { link: { kind: "url", url } }));
-@@ -123,7 +123,7 @@
+@@ -115,7 +115,7 @@
      if (value === "Circle") patchBlock({ iconStyle: "badge-circle" });
      if (value === "Square") patchBlock({ iconStyle: "badge-square" });
    })));
@@ -462,7 +462,7 @@ diff -ruN patch-a/src/editor/socialInspector.ts patch-b/src/editor/socialInspect
 +  if (block.iconStyle !== "brand") pane.append(field("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
  }
  
- function styleLabel(style: SocialBlock["iconStyle"]): string {
+ function networkPicker(items: SocialItem[], patch: Patch): HTMLElement {
 diff -ruN patch-a/src/index.ts patch-b/src/index.ts
 --- patch-a/src/index.ts	2026-12-31 19:34:25.000000000 +0000
 +++ patch-b/src/index.ts	2026-12-31 19:35:05.720993775 +0000
@@ -846,14 +846,22 @@ diff -ruN patch-a/src/render/html.ts patch-b/src/render/html.ts
 diff -ruN patch-a/src/render/social.ts patch-b/src/render/social.ts
 --- patch-a/src/render/social.ts	2026-12-31 19:34:25.000000000 +0000
 +++ patch-b/src/render/social.ts	2026-12-31 19:35:05.724993817 +0000
-@@ -101,13 +101,13 @@
+@@ -95,20 +95,20 @@
+   return color;
+ }
+ 
+ export function brandSocialIconSrc(network: SocialItem["network"]): string {
+   // Brand PNGs bake a white rounded tile into the image, so the same asset
+   // stays readable on light and dark panes (no CSS / white-variant swap).
+-  return `./assets/social/brand/${network}.png`;
++  return `/static/designer/social/brand/${network}.png`;
+ }
+ 
+ export function socialIconSrc(item: SocialItem, block: SocialBlock, appearance: RenderAppearance): string {
    const network = item.network;
    switch (block.iconStyle) {
      case "brand":
--      if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `./assets/social/white/${network}.png`;
--      return `./assets/social/brand/${network}.png`;
-+      if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `/static/designer/social/white/${network}.png`;
-+      return `/static/designer/social/brand/${network}.png`;
+       return brandSocialIconSrc(network);
      case "mono":
 -      return `./assets/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;
 +      return `/static/designer/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;

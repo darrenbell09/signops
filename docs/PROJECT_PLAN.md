@@ -399,7 +399,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 ### Post-launch v0.4.1 backlog (planned — not shipped)
 
 - ~~**Dark-mode logo warning (Deliverability Check):**~~ **Done:** advisory `dark_logo_dark_mode` on template preview for local dark-on-transparent PNG logos.
-- **Email dark-mode colors (visual compile):** `color-scheme` meta + allowlisted `@media (prefers-color-scheme: dark)` / `[data-ogsc]` CSS, mid-contrast light inline baseline, designer dark text/link/icon overrides, dual social icon variants when `PUBLIC_BASE_URL` is https. Honest per-client support table in the README. Target: **v0.4.1**.
+- ~~**Email dark-mode colors (visual compile):**~~ **Done:** `color-scheme` meta + allowlisted `@media (prefers-color-scheme: dark)` / `[data-ogsc]` CSS, mid-contrast light inline baseline, designer dark text/link/icon overrides; brand social icons use tiled PNGs (Outlook-safe); mono sets still dual-swap when `PUBLIC_BASE_URL` is https.
 - **Admin "Update available" notice (opt-in / disableable):** when a newer GHCR release exists, show a non-blocking notice in the admin console with links to release notes and a copyable `docker compose pull && docker compose up -d` command. Disable with `SIGNOPS_UPDATE_CHECK=false`. Explicitly **no** `docker.sock` self-update button and **no** silent auto-updates — IT always runs the upgrade command themselves. **Not in the code yet;** do not set or document this env var as available.
 
 ### Tier 3 — Demand-driven (build when users ask)
@@ -414,6 +414,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
+| 2026-12-31 | Brand social icons bake a white rounded tile into the PNG so X/website/GitHub stay visible in Outlook on the web dark mode (which ignores CSS icon swaps). Mono sets keep the light/dark swap. Pin `signops-designer` @ a4df57a (designer #11). |
 | 2026-12-31 | Overview Activity timestamps show viewer-local time with short time-zone label (aligned with audit `fmtAudit`). |
 | 2026-12-31 | Collapse empty image columns when rendering signatures (#56): designer omits empty photo/logo columns and gaps; Python merge expands the surviving column to full width; pin `signops-designer` @ 621fcb6. |
 | 2026-12-30 | **v0.4.1 item:** email dark-mode colors for visual signatures — mid-contrast light inline baseline, `color-scheme` meta + `@media (prefers-color-scheme: dark)` / Outlook.com `[data-ogsc]` allowlisted CSS through the sanitizer, designer dark text/link/icon overrides with brand-derived defaults, dual social icon variants when `PUBLIC_BASE_URL` is https. Per-client support table in the README (Apple Mail / Outlook Mac+iOS adapt; Gmail often strips style and may invert; classic Outlook Windows stays light). |

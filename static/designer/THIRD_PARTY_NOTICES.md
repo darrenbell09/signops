@@ -17,7 +17,9 @@ Inter and JetBrains Mono are redistributed under the SIL Open Font License, Vers
 LinkedIn, X, GitHub, Facebook, Instagram, YouTube, TikTok, Threads, Bluesky, and Mastodon icons are rasterized from Simple Icons 13.21.0. The SVG paths are unmodified. Simple Icons is released under CC0 1.0.
 
 - Source: https://github.com/simple-icons/simple-icons
-- Files: `demo/assets/social/**/*.png`
+- Untiled glyph sources: `scripts/social-glyphs/brand/*.png`
+- Brand set used in signatures: `demo/assets/social/brand/*.png` (glyphs baked onto a white rounded tile via `scripts/raster-brand-tiles.py` for Outlook dark-mode contrast)
+- Other variants: `demo/assets/social/mono/**/*.png`, `demo/assets/social/white/*.png`
 - License: CC0 1.0 Universal
 
 The marks remain trademarks of their owners. Simple Icons 13.21.0 is the last release in that series that still includes the LinkedIn mark.
