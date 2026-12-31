@@ -143,6 +143,9 @@ initSignatures({
     if (!(await leaveDesigner())) return;
     $("#templatePicker").value = "";
     fillTemplateForm(null);
+    // Hide the classic form before the template tab paints so New Signature does not flash it.
+    $("#classicTemplateLayout").hidden = true;
+    document.body.classList.add("designer-open");
     activateTab("template");
     openVisualDesigner(blank ? { visual_json: blankDocument() } : { startWithGallery: true });
   },
@@ -652,7 +655,7 @@ function templateDraftBody() {
   const editing = state.templates.find((t) => t.id === Number(form.id.value)) || null;
   const variant = state.templatePreviewVariant === "compact" ? "compact" : "full";
   const kitRaw = form.brand_kit_id.value;
-  return {
+  const body = {
     name: form.name.value || "Draft",
     show_photo: form.show_photo.checked,
     show_logo: form.show_logo.checked,
@@ -668,6 +671,16 @@ function templateDraftBody() {
     compact_include_legal: form.compact_reply_enabled.checked && form.compact_include_legal.checked,
     variant,
   };
+  // Visual templates must preview their design JSON, not the classic field layout.
+  if (editing?.editor_mode === "visual" && editing.visual_json) {
+    body.editor_mode = "visual";
+    body.visual_json = editing.visual_json;
+  } else if (editing?.editor_mode === "raw_html" && editing.html_body) {
+    body.editor_mode = "raw_html";
+    body.html_body = editing.html_body;
+    if (editing.compact_html) body.compact_html = editing.compact_html;
+  }
+  return body;
 }
 
 async function refreshTemplatePreview() {
@@ -675,9 +688,15 @@ async function refreshTemplatePreview() {
   const meta = $("#templatePreviewMeta");
   if (!card || !state.org) return;
   const variant = state.templatePreviewVariant === "compact" ? "compact" : "full";
+  const editing = state.templates.find((t) => t.id === Number($("#templateForm").id.value)) || null;
+  const mode = editing?.editor_mode === "visual"
+    ? "Visual design"
+    : editing?.editor_mode === "raw_html"
+      ? "Raw HTML"
+      : "Classic layout";
   meta.textContent = variant === "compact"
-    ? "Sample employee · Alex Sample · Compact reply"
-    : "Sample employee · Alex Sample · Full";
+    ? `${mode} · Alex Sample (sample data) · Compact reply`
+    : `${mode} · Alex Sample (sample data) · Full`;
   card.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
     // Live form draft always uses the fixed sample person so toggles update before save.
@@ -799,8 +818,10 @@ async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
       gallery: startWithGallery,
       read: () => state,
       upload: (file) => uploadAsset(file, false),
-      close: async () => {
-        if (await leaveDesigner()) activateTab("signatures");
+      close: async (opts = {}) => {
+        if (!(await leaveDesigner())) return;
+        // More › Back to Classic form stays on the classic editor; ← Templates goes to the list.
+        activateTab(opts.classic ? "template" : "signatures");
       },
       onSaved: async (saved) => {
         state.templates = await api("/api/templates");
@@ -1045,10 +1066,11 @@ async function openSharedMailbox(emp, opener) {
   dlg.replaceChildren();
   const head = el("div", "", "drawer-head");
   head.append(el("h2", "Shared & delegates", "", { id: "sharedMailboxDialogTitle" }));
-  head.append(button("Close", "btn ghost small", () => dlg.close()));
-  dlg.append(head);
-  dlg.append(el("p", personLabel(emp), "meta"));
-  dlg.append(el(
+  head.append(button("×", "drawer-close", () => dlg.close(), { "aria-label": "Close" }));
+  const body = el("div", "", "drawer-body");
+  dlg.append(head, body);
+  body.append(el("p", personLabel(emp), "meta"));
+  body.append(el(
     "p",
     "Authorize licensed users who may insert this address’s signature when they compose From: it "
     + "(shared mailboxes or delegated user mailboxes such as Send As / Send on Behalf). "
@@ -1060,8 +1082,8 @@ async function openSharedMailbox(emp, opener) {
   const flag = el("input", "", "", { type: "checkbox" });
   flag.checked = !!emp.is_shared_mailbox;
   flagLabel.append(flag, document.createTextNode(" Treat this address as a shared mailbox"));
-  dlg.append(flagLabel);
-  dlg.append(el(
+  body.append(flagLabel);
+  body.append(el(
     "p",
     "The shared-mailbox badge is independent of delegates. Clearing it does not remove authorized delegates.",
     "meta",
@@ -1071,7 +1093,7 @@ async function openSharedMailbox(emp, opener) {
   delegatesBox.append(el("p", "Licensed users who may insert this mailbox’s signature", "meta"));
   const list = el("div", "", "shared-delegate-list");
   delegatesBox.append(list);
-  dlg.append(delegatesBox);
+  body.append(delegatesBox);
 
   const selected = new Set();
   let loaded = { delegates: [] };

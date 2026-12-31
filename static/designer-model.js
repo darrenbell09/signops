@@ -1,9 +1,11 @@
 // Pure helpers for the designer host: API payloads, canvas data and document checks.
 
 // Same person the server uses for previews (SAMPLE_PERSON in app/main.py).
+// Fixed sample person for canvas previews when no employee is selected.
+// Labelled "sample data" in the host UI; keep in sync with app.main.SAMPLE_PERSON.
 export const SAMPLE = {
-  email: "alex.sample@example.com", first_name: "Alex", last_name: "Sample", job_title: "Account Executive",
-  department: "Sales", phone: "+1 555 0100", mobile: "+1 555 0101",
+  email: "alex.sample@example.com", first_name: "Alex", last_name: "Sample", job_title: "Product Lead",
+  department: "Product", phone: "+1 555 0100", mobile: "+1 555 0101",
   linkedin_url: "https://www.linkedin.com/in/example", x_url: "https://x.com/example",
 };
 const FIELDS = ["first_name", "last_name", "job_title", "email", "phone", "mobile", "department", "office",
@@ -26,9 +28,34 @@ export function readDesign(raw) {
   return doc;
 }
 
+// Keep in sync with signops-designer PLACEHOLDER_NAMES / isPlaceholderName.
+const PLACEHOLDER_NAMES = new Set(
+  ["", "new template", "signature", "untitled", "untitled signature"].map((n) => n.trim().toLowerCase()),
+);
+
+// Prefer the designer's renamed doc.name when it is a real, API-safe name (≤200).
+export function nameFromVisualDoc(tpl, json) {
+  let doc = null;
+  try {
+    doc = typeof json === "string" ? JSON.parse(json) : json;
+  } catch {
+    return tpl.name;
+  }
+  const next = String(doc?.name || "").trim().slice(0, 200);
+  if (!next || PLACEHOLDER_NAMES.has(next.toLowerCase())) return tpl.name;
+  return next;
+}
+
 // Visual saves carry JSON only. The server compiles the HTML that is sent.
 export function visualPayload(tpl, json, extra = {}) {
-  return { name: tpl.name, editor_mode: "visual", visual_json: json, html_body: null, compact_html: null, ...extra };
+  return {
+    name: nameFromVisualDoc(tpl, json),
+    editor_mode: "visual",
+    visual_json: json,
+    html_body: null,
+    compact_html: null,
+    ...extra,
+  };
 }
 
 export function detachPayload(extra = {}) {
@@ -102,6 +129,8 @@ export function canvasPerson(emp) {
   person.id = String(e.id || "sample");
   person.display_name = [person.first_name, person.last_name].filter(Boolean).join(" ") || e.display_name || person.email;
   person.website_url = "";
+  // Host/canvas can tell sample data from a real licensed user.
+  person.is_sample = !emp;
   return person;
 }
 

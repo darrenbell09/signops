@@ -22,10 +22,10 @@ export function closeInspector() {
 // actions: [[label, run]]; run is called after the drawer closes.
 export async function inspectEmployee(emp, { name, template, assignedBy, brandKit, actions, onSaved }) {
   closeInspector();
-  const dlg = el("dialog", "", "drawer", { "aria-labelledby": "inspectTitle" });
+  const dlg = el("dialog", "", "drawer", { "aria-labelledby": "inspectTitle", "data-side": "right" });
   open = dlg;
   const head = el("div", "", "drawer-head");
-  head.append(el("h2", name, "", { id: "inspectTitle" }), button("Close", "btn ghost small", () => dlg.close()));
+  head.append(el("h2", name, "", { id: "inspectTitle" }), button("×", "drawer-close", () => dlg.close(), { "aria-label": "Close" }));
   const tags = el("div", "", "flag-badges");
   tags.append(badge(emp.source), el("span", emp.active === false ? "Inactive" : "Active", emp.active === false ? "badge" : "badge ok"));
   if (emp.is_shared_mailbox) tags.append(el("span", "Shared mailbox", "badge"));
@@ -36,7 +36,9 @@ export async function inspectEmployee(emp, { name, template, assignedBy, brandKi
   const foot = el("div", "", "drawer-foot");
   for (const [label, run] of actions) foot.append(button(label, "btn", () => { closeInspector(); run(); }));
   const note = el("p", "", "meta", { role: "status" });
-  dlg.append(head, tags, facts(personFacts(emp, { template, assignedBy })), kit, note, el("h2", "Signature"), preview, foot);
+  const body = el("div", "", "drawer-body");
+  body.append(tags, facts(personFacts(emp, { template, assignedBy })), kit, note, el("h2", "Signature"), preview);
+  dlg.append(head, body, foot);
   dlg.addEventListener("close", () => {
     dlg.remove();
     if (open === dlg) open = null;

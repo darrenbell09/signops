@@ -74,7 +74,8 @@ export function openDesigner(root, lib, ctx) {
     }
     savedKey = designKey(json);
     dirty = !!handle && designKey(handle.save()) !== savedKey;
-    setStatus("Template saved.", "ok");
+    // Designer already shows an inline "Template saved." note; skip the toast so it
+    // does not cover the social inspector tiles.
   }
 
   async function toVisual(restore) {
@@ -102,11 +103,14 @@ export function openDesigner(root, lib, ctx) {
     mount.before(preview.root);
 
     const state = ctx.read();
-    const emp = people.find((e) => e.id === view.employeeId) || null;
+    // Prefer a real licensed user for the canvas; fall back to labelled sample data.
+    const emp = people.find((e) => e.id === view.employeeId) || people[0] || null;
+    if (emp) view.employeeId = emp.id;
     handle = lib.mountDesigner(mount, {
       document: doc || undefined,
       startInGallery: !doc,
       name: tpl.name,
+      published: !!tpl.id && tpl.editor_mode === "visual",
       useTemplateCta: !!(tpl.cta_label && tpl.cta_url),
       person: canvasPerson(emp),
       brand: canvasBrand({ tpl, org: state.org, kits: state.brandKits || [], assets: state.assets || [], emp, notice: notice() }),
@@ -116,7 +120,11 @@ export function openDesigner(root, lib, ctx) {
       topEnd: () => {
         const more = el("details", "", "sod-host-more menu");
         const summary = el("summary", "More", "sod-btn");
-        more.append(summary, button("Back to Classic form", "sod-btn", () => ctx.close()));
+        // Return to the classic template form for this signature (not the signatures list).
+        more.append(summary, button("Back to Classic form", "sod-btn", () => {
+          more.open = false;
+          ctx.close({ classic: true });
+        }));
         return more;
       },
       onUpload: async (file) => {

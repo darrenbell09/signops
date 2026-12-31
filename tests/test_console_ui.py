@@ -327,7 +327,7 @@ def test_register_url_form_sends_a_picked_image_type():
     form = form[:form.index("</form>")]
     assert re.findall(r'<option value="([^"]+)"', form) == list(ALLOWED)
     assert 'name="content_type"' in form
-    assert "Set as company logo" in form
+    assert "Set registered URL as company logo" in form
     app_js = (STATIC / "app.js").read_text()
     submit = app_js[app_js.index('$("#assetUrlForm").addEventListener("submit"'):]
     assert "content_type: form.content_type.value" in submit[:submit.index("});")]
@@ -339,6 +339,8 @@ def test_console_ux_critique_structure():
     html = (STATIC / "index.html").read_text()
     css = (STATIC / "styles.css").read_text()
     app = (STATIC / "app.js").read_text()
+    assert "dialog.drawer {" in css and "display: none" in css
+    assert "dialog.drawer[open] { display: flex; opacity: 1; }" in css
     assert 'id="sessionToggle"' in html and 'id="sessionToggleLabel"' in html
     assert 'id="sessionPill"' not in html and 'id="lockBtn"' not in html
     assert 'id="providerBadges"' not in html
@@ -372,7 +374,11 @@ def test_console_ux_critique_structure():
     assert 'id="templatePreviewCard"' in html and "/api/templates/preview" in app
     assert 'SAMPLE_VALUE' in app and "Copy sample HTML" in app
     assert 'id="peopleEmptyPanel"' in html and "<h1>Employees</h1>" in html
-    assert "Set as company logo" in html and html.count("Set as company logo") >= 2
+    assert "Set uploaded image as company logo" in html
+    assert "Set registered URL as company logo" in html
+    # Upload path defaults unchecked so IT does not overwrite the logo by accident.
+    upload_form = html[html.index('id="assetForm"'):html.index("</form>", html.index('id="assetForm"'))]
+    assert 'name="set_as_logo"' in upload_form and "checked" not in upload_form
     assert 'id="uploadedAssetsTitle"' in html
     assert 'placeholder="Book a demo"' in html
     assert "Copy instructions" in html

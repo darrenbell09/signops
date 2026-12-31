@@ -7,7 +7,7 @@ from app.visual_rules import VisualValidationError
 from app.dark_mode import color_class
 from app.visual_v2_html import (
     COLORS, FONTS, ON_BRAND, Ctx, collapse, collapse_all, color_attrs, e, font_css, joined_text,
-    joined_tokens, link, pure_token, separator, table,
+    joined_tokens, link, pure_token, resolve_color, separator, table, wrap_text,
 )
 from app.visual_v2_parse import SOCIAL_LABELS
 
@@ -75,10 +75,10 @@ def _image(b: dict, ctx: Ctx, width: int) -> tuple[str, str]:
     return link(href, img), pure_token(src)
 
 
-def _contact(b: dict) -> str:
+def _contact(b: dict, text_css: str) -> str:
     labels = {"short": SHORT_LABELS, "full": FULL_LABELS}.get(b["labelStyle"], {})
-    color = COLORS[b["style"]["color"]]
     link_class = "so-link"
+    # Inline text styles on each part so paste into OWA keeps typography when td styles drop.
     parts = []
     for field in b["fields"]:
         prefix = ("• " if b["icons"] else "") + (f"{labels[field]}: " if field in labels else "")
@@ -86,8 +86,10 @@ def _contact(b: dict) -> str:
         if field == "website_url":
             value = (
                 f'<a href="{{{{website_url}}}}" target="_blank" rel="noopener noreferrer" '
-                f'class="{link_class}" style="color:{color};text-decoration:none;">{value}</a>'
+                f'class="{link_class}" style="{text_css}text-decoration:none;">{value}</a>'
             )
+        else:
+            value = f'<span style="{text_css}">{value}</span>'
         parts.append(f"<span{collapse(field)}>{value}</span>")
     sep = '<span data-sep="1"><br/></span>' if b["layout"] == "stack" else separator(b["separator"])
     return sep.join(parts)
@@ -128,11 +130,13 @@ def _social_icon_pair(
 
 
 def _social(b: dict, ctx: Ctx) -> str:
-    fill = COLORS[b["color"]]
+    fill = resolve_color(b["color"])
     kind = b["iconStyle"]
     badge = kind.startswith("badge")
     size = b["size"]
     icon = max(10, round(size * 0.62)) if badge else size
+    # Mono folders are brand keys only; custom hex falls back to ink assets.
+    mono_key = b["color"] if b["color"] in COLORS else "ink"
     cells = []
     for item in b["networks"]:
         target = item["link"]
@@ -155,8 +159,8 @@ def _social(b: dict, ctx: Ctx) -> str:
                     f'{body}</td></tr></table>'
                 )
             elif kind == "mono":
-                light_folder = f"mono/{b['color']}"
-                dark_folder = f"mono/{_mono_dark_folder(b['color'])}"
+                light_folder = f"mono/{mono_key}"
+                dark_folder = f"mono/{_mono_dark_folder(mono_key)}"
                 body = _social_icon_pair(
                     ctx, network, label, icon,
                     light_folder=light_folder, dark_folder=dark_folder,
@@ -181,13 +185,17 @@ def _banner(b: dict, ctx: Ctx, width: int) -> tuple[str, str]:
     if b["mode"] == "image" and b["imageUrl"]:
         src = _src(b["imageUrl"], ctx)
         return link(href, _img(src, b["label"], width, None)), pure_token(src)
-    fill = COLORS[b["background"]]
+    fill = resolve_color(b["background"])
     style = b["style"]
+    label_css = (
+        f"font-family:{FONTS[style['font']]};font-size:{style['fontSize']}px;font-weight:700;"
+        f"color:{ON_BRAND};text-decoration:none;"
+    )
+    label_html = link(href, e(b["label"]), label_css) if href else f'<span style="{label_css}">{e(b["label"])}</span>'
     cell = (
         f'<tr><td bgcolor="{fill}" style="background:{fill};padding:{b["padY"]}px {b["padX"]}px;'
         f'font-family:{FONTS[style["font"]]};font-size:{style["fontSize"]}px;font-weight:700;'
-        f'color:{ON_BRAND};">'
-        f'{link(href, e(b["label"]), f"color:{ON_BRAND};text-decoration:none;")}</td></tr>'
+        f'color:{ON_BRAND};">{label_html}</td></tr>'
     )
     return table(cell), pure_token(b["label"])
 
@@ -195,9 +203,10 @@ def _banner(b: dict, ctx: Ctx, width: int) -> tuple[str, str]:
 def _divider(b: dict, width: int) -> str:
     px = max(8, round(width * b["widthPercent"] / 100))
     semantic = b["style"]["color"]
-    line = f"{b['thickness']}px {b['lineStyle']} {COLORS[semantic]}"
+    line = f"{b['thickness']}px {b['lineStyle']} {resolve_color(semantic)}"
+    cls = f"so-rule {color_class(semantic)}" if semantic in COLORS else "so-rule"
     return table(
-        f'<tr><td class="so-rule {color_class(semantic)}" style="border-top:{line};font-size:1px;line-height:1px;">&nbsp;</td></tr>',
+        f'<tr><td class="{cls}" style="border-top:{line};font-size:1px;line-height:1px;">&nbsp;</td></tr>',
         f' width="{px}"', f"width:{px}px;",
     )
 
@@ -211,10 +220,13 @@ def compile_block(b: dict, ctx: Ctx, width: int) -> str:
         body, token = _image(b, ctx, width)
     elif kind == "text":
         token = joined_tokens(b["content"])
-        body = link(style["link"], joined_text(b["content"]).replace("\n", "<br/>"), f"color:{COLORS[semantic]};") if b["content"].strip() else ""
+        raw = joined_text(b["content"]).replace("\n", "<br/>") if b["content"].strip() else ""
+        # td keeps font_css for clients that honour cell styles; wrap_text keeps paste-safe copy.
+        body = wrap_text(raw, style, href=style["link"]) if raw else ""
         css = font_css(style)
     elif kind == "contact":
-        body, css, token = _contact(b), font_css(style), collapse_all(b["fields"])
+        text_css = font_css(style)
+        body, css, token = _contact(b, text_css), text_css, collapse_all(b["fields"])
     elif kind == "social":
         body = _social(b, ctx)
         token = collapse_all([
@@ -223,7 +235,9 @@ def compile_block(b: dict, ctx: Ctx, width: int) -> str:
     elif kind == "banner":
         body, token = _banner(b, ctx, width)
     elif kind == "legal":
-        body, css = ctx.legal_html, font_css(style)
+        # Legal HTML may contain its own markup; wrap once so paste keeps type styles.
+        body = wrap_text(ctx.legal_html, style) if ctx.legal_html else ""
+        css = font_css(style)
         after = f"<tr><td>{hidden_dedup_marker_html(ctx.legal_marker)}</td></tr>"
     elif kind == "divider":
         body = _divider(b, width)

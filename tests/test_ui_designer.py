@@ -95,6 +95,9 @@ def test_app_mounts_signops_designer():
     assert "mountDesigner" in host and "/static/designer/designer.js" in host
     assert "SignOpsBuilder" not in app + host
     assert "Preview sent email" not in host
+    assert "Preview sent email" not in read("designer/designer.js")
+    assert "Click to rename" in read("designer/designer.js")
+    assert "Custom hex color" in read("designer/designer.js")
     assert "Edit as Raw HTML" not in host
     assert "Back to Classic form" in host
     assert "topEnd:" in host

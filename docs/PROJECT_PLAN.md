@@ -414,6 +414,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
+| 2026-12-31 | Paste-safe typography for rendered signatures: text/contact/legal (and classic name/lines) carry font/size/color/weight/line-height on inline `<span>`/`<a>` as well as `<td>`, so Outlook on the web paste keeps styles. Custom `#RRGGBB` text colours accepted. Console fixes: Employees Why? drawer content/actions, Signatures tab contrast, Assets logo checkboxes, New Signature classic flash, More › Classic, visual classic preview, sample person Product Lead. Pin `signops-designer` @ 13c4af1 (designer #13: zoom hit-testing, editable name, Published state, custom colour, social Added markers, row backgrounds). |
 | 2026-12-31 | Brand social icons bake a white rounded tile into the PNG so X/website/GitHub stay visible in Outlook on the web dark mode (which ignores CSS icon swaps). Mono sets keep the light/dark swap. Pin `signops-designer` @ a4df57a (designer #11). |
 | 2026-12-31 | Overview Activity timestamps show viewer-local time with short time-zone label (aligned with audit `fmtAudit`). |
 | 2026-12-31 | Collapse empty image columns when rendering signatures (#56): designer omits empty photo/logo columns and gaps; Python merge expands the surviving column to full width; pin `signops-designer` @ 621fcb6. |
