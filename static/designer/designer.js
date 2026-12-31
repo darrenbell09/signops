@@ -1938,30 +1938,40 @@ var SignOpsDesigner = (() => {
     if (borderWidth > 0) parts.push(`border:${borderWidth}px solid ${borderColor || "#D0D5DD"}`);
     return parts.join(";");
   }
+  function columnHasContent(column, paint, widthPx) {
+    return column.blocks.some((block) => Boolean(renderBlock(block, paint, widthPx)));
+  }
   function renderColumn(column, paint, widthPx, valign) {
     const inner = column.blocks.map((block) => {
       let html = renderBlock(block, paint, widthPx);
       if (block.style.align !== "left" && block.type !== "social") html = html.replace("display:block;", "display:inline-block;vertical-align:top;");
       return html ? `<tr><td align="${block.style.align}" style="${cellStyle(block, paint)}">${html}</td></tr>` : "";
     }).join("");
+    if (!inner) return "";
     const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%">${inner}</table>`;
     return `<td width="${widthPx}" valign="${column.valign === "top" ? valign : column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin, paint)}">${table}</td>`;
   }
   function renderRow(row, paint) {
     if (hidden(row.visibility, paint)) return "";
-    const gapTotal = row.gap * Math.max(0, row.columns.length - 1);
+    const live = row.columns.filter((column) => columnHasContent(column, paint, Math.max(24, Math.round(paint.width * column.width / 100))));
+    if (!live.length) return "";
+    const gapTotal = row.gap * Math.max(0, live.length - 1);
     const usable = paint.width - gapTotal;
+    const totalWeight = live.reduce((sum, column) => sum + column.width, 0) || 100;
     const cells = [];
-    const widths = row.columns.map((column) => Math.max(24, Math.round(usable * column.width / 100)));
+    const widths = live.map((column) => Math.max(24, Math.round(usable * column.width / totalWeight)));
     const drift = usable - widths.reduce((sum, width) => sum + width, 0);
     if (widths.length) widths[widths.length - 1] = Math.max(24, (widths[widths.length - 1] ?? 24) + drift);
-    row.columns.forEach((column, index) => {
+    live.forEach((column, index) => {
       const widthPx = widths[index] ?? 24;
-      cells.push(renderColumn(column, paint, widthPx, row.valign));
-      if (index < row.columns.length - 1 && row.gap > 0) {
+      const cell = renderColumn(column, paint, widthPx, row.valign);
+      if (!cell) return;
+      if (cells.length && row.gap > 0) {
         cells.push(`<td width="${row.gap}" style="width:${row.gap}px;font-size:0;line-height:0">\xA0</td>`);
       }
+      cells.push(cell);
     });
+    if (!cells.length) return "";
     return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr>${cells.join("")}</tr></table></td></tr>`;
   }
   function renderRows(rows, options) {
