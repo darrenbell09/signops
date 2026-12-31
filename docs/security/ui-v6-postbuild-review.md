@@ -1,6 +1,6 @@
 # UI v6 post-build security review
 
-Tip: `signops-designer` post-build **8dcc089** (SignOps pin stack tip).
+Tip: `signops-designer` post-build **198a69c** (SignOps pin stack tip).
 
 ## Result: Pass
 
