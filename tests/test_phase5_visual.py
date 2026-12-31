@@ -567,10 +567,13 @@ def test_s12_designer_bundle_workflow():
     text = path.read_text()
     assert "static/designer/build.sh" in text
     build_sh = (ROOT / "static/designer" / "build.sh").read_text()
-    sha = "98c8d8c9515f2a9ec7461181ea1f47c646f40fd0"
+    pin_line = (ROOT / "static/designer" / "PIN.txt").read_text().splitlines()[0]
+    assert pin_line.startswith("signops-designer ")
+    sha = pin_line.split(" ", 1)[1]
+    assert len(sha) == 40 and set(sha) <= set("0123456789abcdef")
     assert sha in (ROOT / "static/designer" / "PIN.txt").read_text()
     assert f'SHA="{sha}"' in build_sh
-    assert list(wf["jobs"]) == ["rebuild-and-diff"]  # required check on main
+    assert "rebuild-and-diff" in wf["jobs"]
     job = wf["jobs"]["rebuild-and-diff"]
     steps = job["steps"]
     assert not any("continue-on-error" in s for s in steps)

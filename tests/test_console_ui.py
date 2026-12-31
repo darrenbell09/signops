@@ -50,7 +50,7 @@ def test_every_id_the_console_looks_up_exists_in_index_html():
     # ids created at runtime by the modules themselves
     created = set()
     for name in MODULES:
-        created |= set(re.findall(r'id: "([A-Za-z]+)"', (STATIC / name).read_text()))
+        created |= set(re.findall(r'id: "([A-Za-z][\w-]*)"', (STATIC / name).read_text()))
     for name in MODULES:
         for ref in re.findall(r'\$\("#([A-Za-z][\w-]*)', (STATIC / name).read_text()):
             assert ref in ids or ref in created, f"{name} looks up #{ref}, which index.html lacks"

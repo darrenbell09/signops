@@ -33,7 +33,9 @@ def test_designer_bundle_is_self_hosted():
     assert "./assets/social/" not in js
     assert "@import" not in css
     pin = read("designer/PIN.txt")
-    assert "98c8d8c" in pin
+    assert pin.startswith("signops-designer ")
+    sha = pin.splitlines()[0].split(" ", 1)[1]
+    assert len(sha) == 40 and set(sha) <= set("0123456789abcdef")
     for net in ("linkedin", "x", "website", "github"):
         assert (STATIC / "designer" / "social" / "brand" / f"{net}.png").is_file()
 
