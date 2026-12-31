@@ -155,6 +155,9 @@
 .sod-block:hover .sod-block-body{background:rgba(18,23,21,.03)}
 .sod-block.selected{align-items:start}
 .sod-block.selected > .sod-block-body{box-shadow:0 0 0 2px var(--so-accent);background:#fff}
+.sod-mail.dark .sod-block.selected > .sod-block-body{background:#1C2426}
+.sod-mail.dark .sod-block:hover .sod-block-body{background:rgba(255,255,255,.04)}
+.sod-mail.dark .sod-inline{background:#1C2426;color:#F3F6F6}
 .sod-block.sod-media > .sod-block-body{width:max-content;max-width:100%;justify-self:start;overflow:visible}
 .sod-block.sod-media > .sod-block-body img{max-width:100%}
 /* Logo hugs the mark. Photo keeps its square size (default 64–72px) so initials never collapse. */
@@ -179,6 +182,20 @@
 .sod-mini button:hover{background:var(--so-surface-2)}
 .sod-mail-body table{border-collapse:collapse}
 .sod-mail-body td{padding-top:1px!important;padding-bottom:1px!important}
+.sod-block[data-type="logo"] > .sod-block-body{position:relative}
+.sod-logo-warn{position:absolute;right:-6px;top:-6px;z-index:3;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;background:var(--so-warn);color:#fff;font:700 11px var(--so-font);pointer-events:none;box-shadow:0 0 0 2px #fff}
+.sod-deliverability{margin-top:14px;padding-top:12px;border-top:1px solid var(--sod-line)}
+.sod-deliverability > summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 12px var(--so-font);color:var(--so-ink);padding:4px 0}
+.sod-deliverability > summary::-webkit-details-marker{display:none}
+.sod-deliverability-count{display:inline-flex;align-items:center;gap:6px;color:var(--so-warn);font:600 11px var(--so-font)}
+.sod-check-item{display:grid;grid-template-columns:12px minmax(0,1fr);gap:8px;align-items:start;margin:0 0 8px;padding:8px;border-radius:var(--so-radius-md);background:var(--so-surface);box-shadow:0 0 0 1px var(--sod-line);font:12px/1.45 var(--so-font);color:var(--so-ink)}
+.sod-check-item.is-clickable{cursor:pointer}
+.sod-check-item.is-clickable:hover{background:var(--so-surface-2)}
+.sod-check-item .sod-check-fix{grid-column:2;justify-self:start;margin-top:4px}
+.sod-check-dot{width:8px;height:8px;margin-top:5px;border-radius:999px;background:var(--so-muted)}
+.sod-check-ok .sod-check-dot{background:var(--so-ok)}
+.sod-check-warn .sod-check-dot{background:var(--so-warn)}
+.sod-check-info .sod-check-dot{background:var(--so-accent-mid, var(--so-accent))}
 .sod-toolbox-tabs{display:flex;gap:4px;margin:0 0 10px}
 .sod-field-chip{font:11px var(--so-font-mono);padding:5px 8px;border:0;border-radius:var(--so-radius-sm);background:#fff;color:var(--so-ink);box-shadow:0 0 0 1px var(--sod-line);cursor:grab}
 .sod-field-chip:focus-visible{outline:2px solid var(--so-accent);outline-offset:1px}

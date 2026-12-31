@@ -196,7 +196,7 @@ var SignOpsDesigner = (() => {
   }
   function findColumn(rows, id) {
     for (const row of rows) {
-      const column = row.columns.find((item) => item.id === id);
+      const column = row.columns.find((item2) => item2.id === id);
       if (column) return { row, column };
     }
     return null;
@@ -224,178 +224,6 @@ var SignOpsDesigner = (() => {
     return null;
   }
 
-  // src/model/tokens.ts
-  var FIELD_TOKENS = [
-    { key: "display_name", label: "Display name", group: "employee" },
-    { key: "first_name", label: "First name", group: "employee" },
-    { key: "last_name", label: "Last name", group: "employee" },
-    { key: "job_title", label: "Job title", group: "employee" },
-    { key: "email", label: "Email", group: "employee" },
-    { key: "phone", label: "Phone", group: "employee" },
-    { key: "mobile", label: "Mobile", group: "employee" },
-    { key: "department", label: "Department", group: "employee" },
-    { key: "office", label: "Office", group: "employee" },
-    { key: "company", label: "Company", group: "employee" },
-    { key: "photo_url", label: "Photo", group: "employee" },
-    { key: "website_url", label: "Website", group: "employee" },
-    { key: "linkedin_url", label: "LinkedIn", group: "social" },
-    { key: "x_url", label: "X", group: "social" },
-    { key: "github_url", label: "GitHub", group: "social" },
-    { key: "facebook_url", label: "Facebook", group: "social" },
-    { key: "instagram_url", label: "Instagram", group: "social" },
-    { key: "youtube_url", label: "YouTube", group: "social" },
-    { key: "tiktok_url", label: "TikTok", group: "social" },
-    { key: "threads_url", label: "Threads", group: "social" },
-    { key: "bluesky_url", label: "Bluesky", group: "social" },
-    { key: "mastodon_url", label: "Mastodon", group: "social" },
-    { key: "brand_name", label: "Brand name", group: "brand" },
-    { key: "cta_label", label: "Call to action", group: "brand" },
-    { key: "cta_url", label: "Call to action URL", group: "brand" }
-  ];
-  var TOKEN_RE = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
-  function fieldCatalog() {
-    return FIELD_TOKENS.map((token) => ({ ...token }));
-  }
-  function knownTokenKeys() {
-    return new Set(FIELD_TOKENS.map((token) => token.key));
-  }
-  function listTokens(text2) {
-    const keys = [];
-    for (const match of text2.matchAll(TOKEN_RE)) {
-      const key = match[1];
-      if (key) keys.push(key);
-    }
-    return keys;
-  }
-  function unknownTokens(text2) {
-    const known = knownTokenKeys();
-    return [...new Set(listTokens(text2).filter((key) => !known.has(key)))];
-  }
-  function resolveToken(key, person, brand) {
-    if (key === "brand_name") return brand.company;
-    if (key === "cta_label") return brand.ctaLabel ?? "";
-    if (key === "cta_url") return brand.ctaUrl ?? "";
-    if (key === "website_url") return person.website_url || brand.websiteUrl;
-    if (key in person) {
-      const value = person[key];
-      return typeof value === "string" ? value : "";
-    }
-    return "";
-  }
-  function mergeText(text2, person, brand) {
-    return text2.replace(TOKEN_RE, (_full, key) => resolveToken(key, person, brand));
-  }
-  var SAMPLE_PERSON = {
-    id: "nia-voss",
-    display_name: "Nia Voss",
-    first_name: "Nia",
-    last_name: "Voss",
-    job_title: "VP Engineering",
-    email: "nia.voss@brightharbor.example",
-    phone: "+1 555 0100",
-    mobile: "+1 555 0101",
-    department: "Engineering",
-    office: "Millbrook",
-    company: "Bright Harbor Co",
-    photo_url: "",
-    linkedin_url: "https://www.linkedin.com/in/example",
-    x_url: "https://x.com/example",
-    github_url: "",
-    facebook_url: "",
-    instagram_url: "https://www.instagram.com/example",
-    youtube_url: "",
-    tiktok_url: "",
-    threads_url: "",
-    bluesky_url: "",
-    mastodon_url: "",
-    website_url: "https://brightharbor.example"
-  };
-  var SAMPLE_BRAND = {
-    id: "brightharbor",
-    name: "Bright Harbor",
-    company: "Bright Harbor Co",
-    primary: "#0B3D2E",
-    accent: "#C45C26",
-    ink: "#121715",
-    muted: "#5C6662",
-    fontStack: "Arial, Helvetica, sans-serif",
-    logoUrl: "./assets/logo.svg",
-    bannerUrl: "",
-    websiteUrl: "https://brightharbor.example",
-    disclaimer: "This message is intended only for the named recipient.",
-    logoDarkOnTransparent: false
-  };
-
-  // src/checks/deliverability.ts
-  var SHORTENERS = ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly"];
-  function checkDeliverability(doc2, html, brand) {
-    const warnings = [];
-    if (html.length > 1e4) {
-      warnings.push({
-        code: "html_too_large",
-        blockId: null,
-        message: "Rendered HTML is over 10,000 characters. Some webmail clients clip long signatures."
-      });
-    }
-    const links = html.match(/href="/g)?.length ?? 0;
-    if (links > 8) {
-      warnings.push({
-        code: "too_many_links",
-        blockId: null,
-        message: "This signature has more than 8 links. Extra links raise spam-filter scores."
-      });
-    }
-    for (const host of SHORTENERS) {
-      if (html.includes(host)) {
-        warnings.push({
-          code: "url_shortener",
-          blockId: null,
-          message: `A link uses the shortener ${host}. Use the full https URL.`
-        });
-      }
-    }
-    const trees = [...doc2.newMessage, ...doc2.reply];
-    let hasImage = false;
-    walkBlocks(trees, (block) => {
-      if (block.type === "logo" || block.type === "photo" || block.type === "banner") hasImage = true;
-      if (block.type === "text" || block.type === "legal") {
-        for (const key of unknownTokens(block.content)) {
-          warnings.push({
-            code: "unknown_token",
-            blockId: block.id,
-            message: `{{${key}}} is not a known directory field.`
-          });
-        }
-      }
-      if (block.type === "banner" && block.href.includes("bit.ly")) {
-        warnings.push({
-          code: "url_shortener",
-          blockId: block.id,
-          message: "The banner link uses a URL shortener."
-        });
-      }
-    });
-    if (hasImage && doc2.reply.length === 0) {
-      warnings.push({
-        code: "images_without_compact",
-        blockId: null,
-        message: "Images are present and the reply layout is empty. Add a compact reply signature."
-      });
-    }
-    let logoId = null;
-    walkBlocks(trees, (block) => {
-      if (!logoId && block.type === "logo") logoId = block.id;
-    });
-    if (brand.logoDarkOnTransparent && brand.logoUrl && logoId) {
-      warnings.push({
-        code: "dark_logo_dark_mode",
-        blockId: logoId,
-        message: "The logo is dark on a transparent background and may disappear in dark mode. Add a light outline or place it on a solid light background."
-      });
-    }
-    return warnings;
-  }
-
   // src/model/social.ts
   var SOCIAL_NETWORKS = [
     { id: "linkedin", label: "LinkedIn", token: "linkedin_url" },
@@ -411,7 +239,7 @@ var SignOpsDesigner = (() => {
     { id: "website", label: "Website", token: "website_url" }
   ];
   var URL_TOKENS = ["linkedin_url", "x_url", "website_url", "cta_url"];
-  var NETWORK_IDS = new Set(SOCIAL_NETWORKS.map((item) => item.id));
+  var NETWORK_IDS = new Set(SOCIAL_NETWORKS.map((item2) => item2.id));
   var TOKEN_IDS = new Set(URL_TOKENS);
   function isSocialNetwork(value) {
     return typeof value === "string" && NETWORK_IDS.has(value);
@@ -433,7 +261,7 @@ var SignOpsDesigner = (() => {
     }
   }
   function networkInfo(network) {
-    const found = SOCIAL_NETWORKS.find((item) => item.id === network);
+    const found = SOCIAL_NETWORKS.find((item2) => item2.id === network);
     if (!found) throw new Error(`Unknown social network: ${network}`);
     return found;
   }
@@ -490,20 +318,20 @@ var SignOpsDesigner = (() => {
     return [...items, createSocialItem(network)];
   }
   function removeSocialItem(items, id) {
-    return items.filter((item) => item.id !== id);
+    return items.filter((item2) => item2.id !== id);
   }
   function moveSocialItem(items, id, delta) {
-    const index = items.findIndex((item2) => item2.id === id);
+    const index = items.findIndex((item3) => item3.id === id);
     const next = index + delta;
     if (index < 0 || next < 0 || next >= items.length) return items;
     const copy = items.slice();
-    const [item] = copy.splice(index, 1);
-    if (!item) return items;
-    copy.splice(next, 0, item);
+    const [item2] = copy.splice(index, 1);
+    if (!item2) return items;
+    copy.splice(next, 0, item2);
     return copy;
   }
   function patchSocialItem(items, id, patch) {
-    return items.map((item) => item.id === id ? { ...item, ...patch, id: item.id } : item);
+    return items.map((item2) => item2.id === id ? { ...item2, ...patch, id: item2.id } : item2);
   }
 
   // src/model/ops.ts
@@ -652,7 +480,7 @@ var SignOpsDesigner = (() => {
             blocks.splice(target.side === "left" ? at.blockIndex : at.blockIndex + 1, 0, block);
             return {
               ...row,
-              columns: row.columns.map((item, index) => index === at.columnIndex ? { ...item, blocks } : item)
+              columns: row.columns.map((item2, index) => index === at.columnIndex ? { ...item2, blocks } : item2)
             };
           }
           const column = row.columns[at.columnIndex];
@@ -673,11 +501,11 @@ var SignOpsDesigner = (() => {
             blocks.splice(target.side === "left" ? at.blockIndex : at.blockIndex + 1, 0, block);
             return {
               ...row,
-              columns: row.columns.map((item, index) => index === at.columnIndex ? { ...item, blocks } : item)
+              columns: row.columns.map((item2, index) => index === at.columnIndex ? { ...item2, blocks } : item2)
             };
           }
           const widths = normalizeWidths(merged.map(() => 100 / merged.length));
-          return { ...row, columns: merged.map((item, index) => ({ ...item, width: widths[index] ?? item.width })) };
+          return { ...row, columns: merged.map((item2, index) => ({ ...item2, width: widths[index] ?? item2.width })) };
         });
       }
       default: {
@@ -720,9 +548,9 @@ var SignOpsDesigner = (() => {
     const nextIndex = at.blockIndex + delta;
     if (nextIndex < 0 || nextIndex >= column.blocks.length) return rows;
     const blocks = [...column.blocks];
-    const [item] = blocks.splice(at.blockIndex, 1);
-    if (!item) return rows;
-    blocks.splice(nextIndex, 0, item);
+    const [item2] = blocks.splice(at.blockIndex, 1);
+    if (!item2) return rows;
+    blocks.splice(nextIndex, 0, item2);
     return updateColumn(rows, column.id, { blocks });
   }
   function shiftBlockColumn(rows, id, delta) {
@@ -738,23 +566,23 @@ var SignOpsDesigner = (() => {
       const created = createColumn([block], 50);
       const columns = delta < 0 ? [created, ...row.columns] : [...row.columns, created];
       const stripped = columns.map(
-        (column) => column.id === source.id ? { ...column, blocks: column.blocks.filter((item) => item.id !== id) } : column
+        (column) => column.id === source.id ? { ...column, blocks: column.blocks.filter((item2) => item2.id !== id) } : column
       );
-      return rows.map((item, index) => index === at.rowIndex ? pruneEmptyColumns(normalizeRow({ ...item, columns: stripped })) : item);
+      return rows.map((item2, index) => index === at.rowIndex ? pruneEmptyColumns(normalizeRow({ ...item2, columns: stripped })) : item2);
     }
     const dest = row.columns[destIndex];
     if (!dest) return rows;
-    return rows.map((item, index) => {
-      if (index !== at.rowIndex) return item;
+    return rows.map((item2, index) => {
+      if (index !== at.rowIndex) return item2;
       return {
-        ...item,
-        columns: item.columns.map((column) => {
+        ...item2,
+        columns: item2.columns.map((column) => {
           if (column.id === source.id) return { ...column, blocks: column.blocks.filter((entry) => entry.id !== id) };
           if (column.id === dest.id) return { ...column, blocks: [...column.blocks, block] };
           return column;
         })
       };
-    }).map((item) => pruneEmptyColumns(normalizeRow(item))).filter((item) => item.columns.some((column) => column.blocks.length > 0));
+    }).map((item2) => pruneEmptyColumns(normalizeRow(item2))).filter((item2) => item2.columns.some((column) => column.blocks.length > 0));
   }
   function pruneEmptyColumns(row) {
     const kept = row.columns.filter((column) => column.blocks.length > 0);
@@ -779,9 +607,9 @@ var SignOpsDesigner = (() => {
     const from = rows.findIndex((row) => row.id === id);
     if (from < 0) return rows;
     const next = [...rows];
-    const [item] = next.splice(from, 1);
-    if (!item) return rows;
-    next.splice(Math.max(0, Math.min(toIndex, next.length)), 0, item);
+    const [item2] = next.splice(from, 1);
+    if (!item2) return rows;
+    next.splice(Math.max(0, Math.min(toIndex, next.length)), 0, item2);
     return next;
   }
   function duplicateRow(rows, id) {
@@ -1109,16 +937,118 @@ var SignOpsDesigner = (() => {
     }
   ];
   function starterById(id) {
-    const found = STARTERS.find((item) => item.id === id) ?? STARTERS.find((item) => item.id === "classic") ?? STARTERS[0];
+    const found = STARTERS.find((item2) => item2.id === id) ?? STARTERS.find((item2) => item2.id === "classic") ?? STARTERS[0];
     if (!found) throw new Error("No starters defined");
     return JSON.parse(JSON.stringify(found.document));
   }
   function blankDocument(name = "Untitled signature") {
-    const blank = STARTERS.find((item) => item.id === "blank");
+    const blank = STARTERS.find((item2) => item2.id === "blank");
     if (!blank) throw new Error("Blank starter is missing");
     const document2 = JSON.parse(JSON.stringify(blank.document));
     return { ...document2, id: `sig_${Date.now().toString(36)}`, name };
   }
+
+  // src/model/tokens.ts
+  var FIELD_TOKENS = [
+    { key: "display_name", label: "Display name", group: "employee" },
+    { key: "first_name", label: "First name", group: "employee" },
+    { key: "last_name", label: "Last name", group: "employee" },
+    { key: "job_title", label: "Job title", group: "employee" },
+    { key: "email", label: "Email", group: "employee" },
+    { key: "phone", label: "Phone", group: "employee" },
+    { key: "mobile", label: "Mobile", group: "employee" },
+    { key: "department", label: "Department", group: "employee" },
+    { key: "office", label: "Office", group: "employee" },
+    { key: "company", label: "Company", group: "employee" },
+    { key: "photo_url", label: "Photo", group: "employee" },
+    { key: "website_url", label: "Website", group: "employee" },
+    { key: "linkedin_url", label: "LinkedIn", group: "social" },
+    { key: "x_url", label: "X", group: "social" },
+    { key: "github_url", label: "GitHub", group: "social" },
+    { key: "facebook_url", label: "Facebook", group: "social" },
+    { key: "instagram_url", label: "Instagram", group: "social" },
+    { key: "youtube_url", label: "YouTube", group: "social" },
+    { key: "tiktok_url", label: "TikTok", group: "social" },
+    { key: "threads_url", label: "Threads", group: "social" },
+    { key: "bluesky_url", label: "Bluesky", group: "social" },
+    { key: "mastodon_url", label: "Mastodon", group: "social" },
+    { key: "brand_name", label: "Brand name", group: "brand" },
+    { key: "cta_label", label: "Call to action", group: "brand" },
+    { key: "cta_url", label: "Call to action URL", group: "brand" }
+  ];
+  var TOKEN_RE = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
+  function fieldCatalog() {
+    return FIELD_TOKENS.map((token) => ({ ...token }));
+  }
+  function knownTokenKeys() {
+    return new Set(FIELD_TOKENS.map((token) => token.key));
+  }
+  function listTokens(text2) {
+    const keys = [];
+    for (const match of text2.matchAll(TOKEN_RE)) {
+      const key = match[1];
+      if (key) keys.push(key);
+    }
+    return keys;
+  }
+  function unknownTokens(text2) {
+    const known = knownTokenKeys();
+    return [...new Set(listTokens(text2).filter((key) => !known.has(key)))];
+  }
+  function resolveToken(key, person, brand) {
+    if (key === "brand_name") return brand.company;
+    if (key === "cta_label") return brand.ctaLabel ?? "";
+    if (key === "cta_url") return brand.ctaUrl ?? "";
+    if (key === "website_url") return person.website_url || brand.websiteUrl;
+    if (key in person) {
+      const value = person[key];
+      return typeof value === "string" ? value : "";
+    }
+    return "";
+  }
+  function mergeText(text2, person, brand) {
+    return text2.replace(TOKEN_RE, (_full, key) => resolveToken(key, person, brand));
+  }
+  var SAMPLE_PERSON = {
+    id: "nia-voss",
+    display_name: "Nia Voss",
+    first_name: "Nia",
+    last_name: "Voss",
+    job_title: "VP Engineering",
+    email: "nia.voss@brightharbor.example",
+    phone: "+1 555 0100",
+    mobile: "+1 555 0101",
+    department: "Engineering",
+    office: "Millbrook",
+    company: "Bright Harbor Co",
+    photo_url: "",
+    linkedin_url: "https://www.linkedin.com/in/example",
+    x_url: "https://x.com/example",
+    github_url: "",
+    facebook_url: "",
+    instagram_url: "https://www.instagram.com/example",
+    youtube_url: "",
+    tiktok_url: "",
+    threads_url: "",
+    bluesky_url: "",
+    mastodon_url: "",
+    website_url: "https://brightharbor.example"
+  };
+  var SAMPLE_BRAND = {
+    id: "brightharbor",
+    name: "Bright Harbor",
+    company: "Bright Harbor Co",
+    primary: "#0B3D2E",
+    accent: "#C45C26",
+    ink: "#121715",
+    muted: "#5C6662",
+    fontStack: "Arial, Helvetica, sans-serif",
+    logoUrl: "./assets/logo.svg",
+    bannerUrl: "",
+    websiteUrl: "https://brightharbor.example",
+    disclaimer: "This message is intended only for the named recipient.",
+    logoDarkOnTransparent: true
+  };
 
   // src/signops.ts
   var TABLE_WIDTH = 480;
@@ -1292,7 +1222,7 @@ var SignOpsDesigner = (() => {
   }
   function parseFields(value) {
     if (!Array.isArray(value)) return ["email", "phone"];
-    return value.filter((item) => typeof item === "string").slice(0, 10);
+    return value.filter((item2) => typeof item2 === "string").slice(0, 10);
   }
   function blockBase(raw) {
     const style = parseStyle(raw.style);
@@ -1740,9 +1670,9 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function resolveSocialHref(item, person, brand) {
-    if (item.link.kind === "url") return isHttpsUrl(item.link.url) ? item.link.url.trim() : "";
-    const token = item.link.token;
+  function resolveSocialHref(item2, person, brand) {
+    if (item2.link.kind === "url") return isHttpsUrl(item2.link.url) ? item2.link.url.trim() : "";
+    const token = item2.link.token;
     const merged = mergeText(`{{${token}}}`, person, brand).trim();
     return safeUrl(merged);
   }
@@ -1751,8 +1681,8 @@ var SignOpsDesigner = (() => {
     if (appearance === "dark" && color === "muted") return "dark-muted";
     return color;
   }
-  function socialIconSrc(item, block, appearance) {
-    const network = item.network;
+  function socialIconSrc(item2, block, appearance) {
+    const network = item2.network;
     switch (block.iconStyle) {
       case "brand":
         if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `/static/designer/social/white/${network}.png`;
@@ -1771,12 +1701,12 @@ var SignOpsDesigner = (() => {
   function renderSocialBlock(block, person, brand, appearance, darkMode = defaultDarkModeColors()) {
     const badgeStyle = block.iconStyle === "badge-circle" || block.iconStyle === "badge-square";
     const fill = colorOf(brand, block.color, appearance, resolveDarkModeColors(darkMode, brand), badgeStyle);
-    const items = block.networks.map((item) => {
-      const href = resolveSocialHref(item, person, brand);
+    const items = block.networks.map((item2) => {
+      const href = resolveSocialHref(item2, person, brand);
       const url = safeUrl(href);
       if (!url) return "";
-      const label = networkInfo(item.network).label;
-      const src = socialIconSrc(item, block, appearance);
+      const label = networkInfo(item2.network).label;
+      const src = socialIconSrc(item2, block, appearance);
       const badge = badgeStyle;
       const iconSize = badge ? Math.max(10, Math.round(block.size * 0.62)) : block.size;
       const image = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" width="${iconSize}" height="${iconSize}" style="display:block;border:0;width:${iconSize}px;height:${iconSize}px" />`;
@@ -1792,6 +1722,9 @@ var SignOpsDesigner = (() => {
   var DARK_SURFACE = "#1C2426";
   var LIGHT_SURFACE = "#FFFFFF";
   var LOGO_PLATE = "#F4F6F6";
+  function mediaPlaceholder(label, width, height) {
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:${width}px;height:${height}px;border:1px dashed #9AA6A1;border-radius:4px;background:#F4F6F6;color:#5F6965;font:500 11px Arial, Helvetica, sans-serif">${escapeHtml(label)}</span>`;
+  }
   function safeHex3(value, fallback) {
     return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
   }
@@ -1886,17 +1819,21 @@ var SignOpsDesigner = (() => {
     switch (block.type) {
       case "logo": {
         const src = imageSrc(block.source, block.src, paint, "logo");
-        if (!src) return "";
+        if (!src) {
+          return paint.galleryPlaceholders ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45))) : "";
+        }
         const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.brand.company);
         const w = Math.min(block.width, cell);
         const radius = block.radius ? `border-radius:${block.radius}px;` : "";
         const image = `<img src="${escapeHtml(src)}" alt="${alt}" width="${w}" style="display:block;border:0;width:${w}px;height:auto;${radius}" />`;
-        const plated = paint.appearance === "dark" ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td style="background:${paint.brand.logoDarkOnTransparent ? LOGO_PLATE : DARK_SURFACE};padding:6px">${image}</td></tr></table>` : image;
+        const plated = paint.appearance === "dark" && paint.brand.logoDarkOnTransparent ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;display:inline-table"><tr><td style="background:${LOGO_PLATE};padding:4px;line-height:0;width:${w}px">${image}</td></tr></table>` : paint.appearance === "dark" ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td style="background:${DARK_SURFACE};padding:6px">${image}</td></tr></table>` : image;
         return wrapLink(block.href || block.style.link, plated, paint);
       }
       case "photo": {
         const src = imageSrc(block.source, block.src, paint, "photo");
-        if (!src) return "";
+        if (!src) {
+          return paint.galleryPlaceholders ? mediaPlaceholder("Photo", block.size, block.size) : "";
+        }
         const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.person.display_name);
         const radius = `border-radius:${block.radius}px;`;
         const body = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`;
@@ -1945,9 +1882,21 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function boxCss(background, borderWidth, borderColor, padding, margin) {
+  function paintBackground(background, paint) {
+    if (!background || paint.appearance !== "dark") return background;
+    const hex = background.trim().toUpperCase();
+    if (!/^#[0-9A-F]{6}$/.test(hex)) return background;
+    const n = Number.parseInt(hex.slice(1), 16);
+    const r = n >> 16;
+    const g = n >> 8 & 255;
+    const b = n & 255;
+    if ((r * 299 + g * 587 + b * 114) / 1e3 >= 200) return DARK_SURFACE;
+    return background;
+  }
+  function boxCss(background, borderWidth, borderColor, padding, margin, paint) {
     const parts = [`padding:${padding + margin}px`];
-    if (background) parts.push(`background:${background}`);
+    const fill = paintBackground(background, paint);
+    if (fill) parts.push(`background:${fill}`);
     if (borderWidth > 0) parts.push(`border:${borderWidth}px solid ${borderColor || "#D0D5DD"}`);
     return parts.join(";");
   }
@@ -1958,7 +1907,7 @@ var SignOpsDesigner = (() => {
       return html ? `<tr><td align="${block.style.align}" style="${cellStyle(block, paint)}">${html}</td></tr>` : "";
     }).join("");
     const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%">${inner}</table>`;
-    return `<td width="${widthPx}" valign="${column.valign === "top" ? valign : column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin)}">${table}</td>`;
+    return `<td width="${widthPx}" valign="${column.valign === "top" ? valign : column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin, paint)}">${table}</td>`;
   }
   function renderRow(row, paint) {
     if (hidden(row.visibility, paint)) return "";
@@ -1975,7 +1924,7 @@ var SignOpsDesigner = (() => {
         cells.push(`<td width="${row.gap}" style="width:${row.gap}px;font-size:0;line-height:0">\xA0</td>`);
       }
     });
-    return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr>${cells.join("")}</tr></table></td></tr>`;
+    return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr>${cells.join("")}</tr></table></td></tr>`;
   }
   function renderRows(rows, options) {
     const paint = {
@@ -1985,7 +1934,8 @@ var SignOpsDesigner = (() => {
       mobile: options.mobile === true,
       variantReply: options.variant === "reply",
       darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
-      width: options.width ?? TABLE_WIDTH
+      width: options.width ?? TABLE_WIDTH,
+      galleryPlaceholders: options.galleryPlaceholders === true
     };
     const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
     const body = rows.map((row) => renderRow(row, paint)).join("");
@@ -2304,6 +2254,19 @@ var SignOpsDesigner = (() => {
       });
       if (!body.querySelector("table table tr")) body.append(el("p", { class: "sod-note" }, `${block.type[0]?.toUpperCase()}${block.type.slice(1)} hidden: empty for this person`));
     }
+    if (block.type === "logo" && state.warnDarkLogo) {
+      body.append(
+        el(
+          "span",
+          {
+            class: "sod-logo-warn",
+            title: "Logo may disappear on dark backgrounds",
+            "aria-label": "Dark logo warning"
+          },
+          "!"
+        )
+      );
+    }
     const mini = el("div", { class: "sod-mini", role: "toolbar", "aria-label": `${block.type} actions` });
     const action = (label, name, run, key) => {
       const btn = el("button", { type: "button", "aria-label": label, "data-hint": label });
@@ -2403,6 +2366,134 @@ var SignOpsDesigner = (() => {
     parent.style.height = `${Math.ceil(drop.offsetHeight * scale)}px`;
   }
 
+  // src/checks/deliverability.ts
+  var SHORTENERS = ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly"];
+  function checkDeliverability(doc2, html, brand) {
+    const warnings = [];
+    if (html.length > 1e4) {
+      warnings.push({
+        code: "html_too_large",
+        blockId: null,
+        message: "Rendered HTML is over 10,000 characters. Some webmail clients clip long signatures."
+      });
+    }
+    const links = html.match(/href="/g)?.length ?? 0;
+    if (links > 8) {
+      warnings.push({
+        code: "too_many_links",
+        blockId: null,
+        message: "This signature has more than 8 links. Extra links raise spam-filter scores."
+      });
+    }
+    for (const host of SHORTENERS) {
+      if (html.includes(host)) {
+        warnings.push({
+          code: "url_shortener",
+          blockId: null,
+          message: `A link uses the shortener ${host}. Use the full https URL.`
+        });
+      }
+    }
+    const trees = [...doc2.newMessage, ...doc2.reply];
+    let hasImage = false;
+    walkBlocks(trees, (block) => {
+      if (block.type === "logo" || block.type === "photo" || block.type === "banner") hasImage = true;
+      if (block.type === "text" || block.type === "legal") {
+        for (const key of unknownTokens(block.content)) {
+          warnings.push({
+            code: "unknown_token",
+            blockId: block.id,
+            message: `{{${key}}} is not a known directory field.`
+          });
+        }
+      }
+      if (block.type === "banner" && block.href.includes("bit.ly")) {
+        warnings.push({
+          code: "url_shortener",
+          blockId: block.id,
+          message: "The banner link uses a URL shortener."
+        });
+      }
+    });
+    if (hasImage && doc2.reply.length === 0) {
+      warnings.push({
+        code: "images_without_compact",
+        blockId: null,
+        message: "Images are present and the reply layout is empty. Add a compact reply signature."
+      });
+    }
+    let logoId = null;
+    walkBlocks(trees, (block) => {
+      if (!logoId && block.type === "logo") logoId = block.id;
+    });
+    if (brand.logoDarkOnTransparent && brand.logoUrl && logoId) {
+      warnings.push({
+        code: "dark_logo_dark_mode",
+        blockId: logoId,
+        message: "The logo is dark on a transparent background and may disappear in dark mode. Add a light outline or place it on a solid light background."
+      });
+    }
+    return warnings;
+  }
+
+  // src/editor/deliverabilityPanel.ts
+  function item(kind, message, action) {
+    const row = el("div", { class: `sod-check-item sod-check-${kind}` });
+    row.append(el("span", { class: "sod-check-dot", "aria-hidden": "true" }), el("span", { class: "sod-check-msg" }, message));
+    if (action) row.append(action);
+    return row;
+  }
+  function renderDeliverabilityPanel(doc2, person, brand, actions) {
+    const html = renderHtml(doc2, { person, brand, variant: "newMessage" });
+    const warnings = checkDeliverability(doc2, html, brand);
+    const pane = document.createElement("details");
+    pane.className = "sod-deliverability";
+    pane.open = true;
+    pane.setAttribute("role", "region");
+    pane.setAttribute("aria-label", "Deliverability check");
+    const summary = document.createElement("summary");
+    summary.append(document.createTextNode("Deliverability check"));
+    if (warnings.length) {
+      summary.append(el("span", { class: "sod-deliverability-count" }, `${warnings.length} warning${warnings.length === 1 ? "" : "s"}`));
+    }
+    pane.append(summary);
+    const body = el("div", { class: "sod-deliverability-body" });
+    body.append(item("ok", "Width fits the Outlook desktop template"));
+    const unresolved = warnings.filter((w) => w.code === "unknown_token");
+    if (!unresolved.length) body.append(item("ok", `All fields resolve for ${person.display_name || person.email || "preview user"}`));
+    for (const warning of warnings) {
+      const fix = warning.code === "dark_logo_dark_mode" ? (() => {
+        const btn = el("button", { class: "sod-btn sod-check-fix", type: "button" }, "Use light logo variant");
+        btn.addEventListener("click", () => actions.useLightLogoVariant());
+        return btn;
+      })() : void 0;
+      const row = item("warn", shortMessage(warning), fix);
+      if (warning.blockId) {
+        row.classList.add("is-clickable");
+        row.tabIndex = 0;
+        row.setAttribute("role", "button");
+        row.addEventListener("click", (event) => {
+          if (event.target instanceof HTMLElement && event.target.closest("button")) return;
+          if (warning.blockId) actions.selectBlock(warning.blockId);
+        });
+        row.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (warning.blockId) actions.selectBlock(warning.blockId);
+          }
+        });
+      }
+      body.append(row);
+    }
+    if (!warnings.length) body.append(item("info", "No deliverability warnings for this layout."));
+    pane.append(body);
+    return pane;
+  }
+  function shortMessage(warning) {
+    if (warning.code === "dark_logo_dark_mode") return "Logo may disappear on dark backgrounds";
+    return warning.message;
+  }
+
   // src/editor/darkModeInspector.ts
   function field(label, control) {
     const wrap = el("div", { class: "sod-field" });
@@ -2470,41 +2561,41 @@ var SignOpsDesigner = (() => {
     }
     return group;
   }
-  function itemRow(item, items, patch) {
+  function itemRow(item2, items, patch) {
     const row = el("div", { class: "sod-social-item" });
     const head = el("div", { class: "sod-social-head" });
-    head.append(el("strong", {}, networkInfo(item.network).label));
-    const up = el("button", { class: "sod-btn", type: "button", "aria-label": `Move ${networkInfo(item.network).label} up` }, "Up");
-    const down = el("button", { class: "sod-btn", type: "button", "aria-label": `Move ${networkInfo(item.network).label} down` }, "Down");
-    const remove = el("button", { class: "sod-btn", type: "button", "aria-label": `Remove ${networkInfo(item.network).label}` }, "Remove");
-    up.addEventListener("click", () => patch(moveSocialItem(items, item.id, -1)));
-    down.addEventListener("click", () => patch(moveSocialItem(items, item.id, 1)));
-    remove.addEventListener("click", () => patch(removeSocialItem(items, item.id)));
+    head.append(el("strong", {}, networkInfo(item2.network).label));
+    const up = el("button", { class: "sod-btn", type: "button", "aria-label": `Move ${networkInfo(item2.network).label} up` }, "Up");
+    const down = el("button", { class: "sod-btn", type: "button", "aria-label": `Move ${networkInfo(item2.network).label} down` }, "Down");
+    const remove = el("button", { class: "sod-btn", type: "button", "aria-label": `Remove ${networkInfo(item2.network).label}` }, "Remove");
+    up.addEventListener("click", () => patch(moveSocialItem(items, item2.id, -1)));
+    down.addEventListener("click", () => patch(moveSocialItem(items, item2.id, 1)));
+    remove.addEventListener("click", () => patch(removeSocialItem(items, item2.id)));
     head.append(up, down, remove);
     row.append(head);
-    const mode = item.link.kind === "url" ? "Fixed URL" : "Profile field";
-    row.append(field2("Link", segment(URL_TOKENS.includes(networkInfo(item.network).token) ? ["Profile field", "Fixed URL"] : ["Fixed URL"], mode, (value) => {
+    const mode = item2.link.kind === "url" ? "Fixed URL" : "Profile field";
+    row.append(field2("Link", segment(URL_TOKENS.includes(networkInfo(item2.network).token) ? ["Profile field", "Fixed URL"] : ["Fixed URL"], mode, (value) => {
       if (value === "Fixed URL") {
-        const url = item.link.kind === "url" ? item.link.url : "";
-        patch(patchSocialItem(items, item.id, { link: { kind: "url", url } }));
+        const url = item2.link.kind === "url" ? item2.link.url : "";
+        patch(patchSocialItem(items, item2.id, { link: { kind: "url", url } }));
         return;
       }
-      patch(patchSocialItem(items, item.id, { link: { kind: "token", token: networkInfo(item.network).token } }));
+      patch(patchSocialItem(items, item2.id, { link: { kind: "token", token: networkInfo(item2.network).token } }));
     })));
-    if (item.link.kind === "token") {
-      const select = el("select", { "aria-label": `${networkInfo(item.network).label} profile field` });
+    if (item2.link.kind === "token") {
+      const select = el("select", { "aria-label": `${networkInfo(item2.network).label} profile field` });
       for (const token of URL_TOKENS) {
         const option = el("option", { value: token }, `{{${token}}}`);
-        if (token === item.link.token) option.selected = true;
+        if (token === item2.link.token) option.selected = true;
         select.append(option);
       }
       select.addEventListener("change", () => {
-        patch(patchSocialItem(items, item.id, { link: { kind: "token", token: select.value } }));
+        patch(patchSocialItem(items, item2.id, { link: { kind: "token", token: select.value } }));
       });
       row.append(field2("Profile field", select));
     } else {
-      const input = el("input", { type: "url", value: item.link.url, "aria-label": `${networkInfo(item.network).label} URL` });
-      input.value = item.link.url;
+      const input = el("input", { type: "url", value: item2.link.url, "aria-label": `${networkInfo(item2.network).label} URL` });
+      input.value = item2.link.url;
       const note = el("p", { class: "sod-note" }, "Use an https URL. Company pages are fine.");
       input.addEventListener("change", () => {
         if (!isHttpsUrl(input.value)) {
@@ -2513,7 +2604,7 @@ var SignOpsDesigner = (() => {
           return;
         }
         input.removeAttribute("aria-invalid");
-        patch(patchSocialItem(items, item.id, { link: { kind: "url", url: input.value.trim() } }));
+        patch(patchSocialItem(items, item2.id, { link: { kind: "url", url: input.value.trim() } }));
       });
       row.append(field2("https URL", input), note);
     }
@@ -2523,7 +2614,7 @@ var SignOpsDesigner = (() => {
     const patchNetworks = (networks) => patchBlock({ networks });
     pane.append(el("p", { class: "sod-label" }, "NETWORKS"));
     pane.append(el("p", { class: "sod-note" }, "An icon stays hidden until its profile field or https URL has a link."));
-    for (const item of block.networks) pane.append(itemRow(item, block.networks, patchNetworks));
+    for (const item2 of block.networks) pane.append(itemRow(item2, block.networks, patchNetworks));
     const add = el("div", { class: "sod-social-add" });
     const select = el("select", { "aria-label": "Network to add" });
     for (const network of SOCIAL_NETWORKS) select.append(el("option", { value: network.id }, network.label));
@@ -2812,7 +2903,7 @@ var SignOpsDesigner = (() => {
         const fields = CONTACT_FIELDS;
         for (const name of fields) {
           body.append(check(name, selected.fields.includes(name), (on) => {
-            const next = on ? [...selected.fields, name] : selected.fields.filter((item) => item !== name);
+            const next = on ? [...selected.fields, name] : selected.fields.filter((item2) => item2 !== name);
             actions.patchBlock(selected.id, { fields: next });
           }));
         }
@@ -2943,7 +3034,7 @@ var SignOpsDesigner = (() => {
   }
   function mountDesigner(root, options = {}) {
     const person = options.person ?? SAMPLE_PERSON;
-    const brand = options.brand ?? SAMPLE_BRAND;
+    let brand = { ...options.brand ?? SAMPLE_BRAND };
     const opened = options.document ? parseDocument(options.document) : blankDocument();
     let history = createHistory({ ...opened, name: options.name ?? opened.name });
     let saving = false;
@@ -3255,7 +3346,7 @@ var SignOpsDesigner = (() => {
       if (toolboxTab === "fields") {
         pane.append(el("p", { class: "sod-note" }, "Drag a field chip onto a text block, or click to copy the token."));
         const chips = el("div", { class: "sod-tokens" });
-        for (const token of FIELD_TOKENS.filter((item) => item.group === "employee" || item.group === "brand").slice(0, 16)) {
+        for (const token of FIELD_TOKENS.filter((item2) => item2.group === "employee" || item2.group === "brand").slice(0, 16)) {
           const chip = el("button", { class: "sod-field-chip", type: "button", draggable: "true" }, token.label);
           chip.title = `{{${token.key}}}`;
           chip.addEventListener("dragstart", (event) => {
@@ -3278,20 +3369,20 @@ var SignOpsDesigner = (() => {
       }
       pane.append(el("p", { class: "sod-label" }, "BLOCKS"));
       const palette = el("div", { class: "sod-palette" });
-      for (const item of PALETTE) {
+      for (const item2 of PALETTE) {
         const tile = el("button", { class: "sod-tool", type: "button", draggable: "true" });
-        tile.append(icon(item.type), el("span", {}, item.label));
+        tile.append(icon(item2.type), el("span", {}, item2.label));
         tile.title = "Drag onto the canvas, or press Enter to add";
         tile.addEventListener("dragstart", (event) => {
-          event.dataTransfer?.setData("text/plain", `palette:${item.type}`);
+          event.dataTransfer?.setData("text/plain", `palette:${item2.type}`);
           wrap.classList.add("sod-dragging");
         });
         tile.addEventListener("dragend", () => wrap.classList.remove("sod-dragging"));
-        tile.addEventListener("click", () => addPaletteBlock(item.type));
+        tile.addEventListener("click", () => addPaletteBlock(item2.type));
         tile.addEventListener("keydown", (event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            addPaletteBlock(item.type);
+            addPaletteBlock(item2.type);
           }
         });
         palette.append(tile);
@@ -3343,7 +3434,8 @@ var SignOpsDesigner = (() => {
           reply: variant === "reply",
           darkMode: history.present.darkMode ?? defaultDarkModeColors(),
           zoom,
-          showFields
+          showFields,
+          warnDarkLogo: brand.logoDarkOnTransparent === true
         },
         {
           selectBlock: (id) => {
@@ -3415,7 +3507,7 @@ var SignOpsDesigner = (() => {
       }
       if (payload.startsWith("palette:")) {
         const type = payload.slice("palette:".length);
-        if (!PALETTE.some((item) => item.type === type)) return;
+        if (!PALETTE.some((item2) => item2.type === type)) return;
         const block = newBlock(type, options);
         selectedId = null;
         setTree(placeBlock(tree(), block, target));
@@ -3439,52 +3531,65 @@ var SignOpsDesigner = (() => {
     }
     function inspector() {
       const pane = el("div", { class: "sod-pane right" });
-      if (showChecks) {
-        const html = renderHtml(history.present, { person, brand, variant });
-        const warnings = checkDeliverability(history.present, html, brand);
-        pane.append(el("p", { class: "sod-label" }, "CHECKS"));
-        if (!warnings.length) pane.append(el("p", { class: "sod-note" }, "No warnings."));
-        for (const warning of warnings) pane.append(el("div", { class: "sod-warn" }, warning.message));
-        return pane;
-      }
-      const selected = selectedId ? findBlock(tree(), selectedId) : null;
-      const row = selectedRowId ? findRow(tree(), selectedRowId) : null;
-      const columnHit = selectedColumnId ? findColumn(tree(), selectedColumnId) : null;
-      renderInspector(pane, brand, selected, row ?? columnHit?.row ?? null, columnHit?.column ?? null, {
-        patchBlock: (id, patch) => {
-          const keys = Object.keys(patch);
-          if (keys.length === 1 && "content" in patch && typeof patch.content === "string") {
-            draftText(id, patch.content);
-            return;
+      if (!showChecks) {
+        const selected = selectedId ? findBlock(tree(), selectedId) : null;
+        const row = selectedRowId ? findRow(tree(), selectedRowId) : null;
+        const columnHit = selectedColumnId ? findColumn(tree(), selectedColumnId) : null;
+        renderInspector(pane, brand, selected, row ?? columnHit?.row ?? null, columnHit?.column ?? null, {
+          patchBlock: (id, patch) => {
+            const keys = Object.keys(patch);
+            if (keys.length === 1 && "content" in patch && typeof patch.content === "string") {
+              draftText(id, patch.content);
+              return;
+            }
+            setTree(updateBlock(tree(), id, patch));
+          },
+          commitText: () => {
+            commitText();
+          },
+          upload: options.onUpload,
+          advancedOpen,
+          setAdvancedOpen: (open) => {
+            advancedOpen = open;
+          },
+          patchRow: (id, patch) => setTree(updateRow(tree(), id, patch)),
+          patchColumn: (id, patch) => setTree(updateColumn(tree(), id, patch)),
+          patchDarkMode: (darkMode) => {
+            commit({ ...history.present, darkMode, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+          },
+          setPreset: (rowId, preset) => setTree(setRowPreset(tree(), rowId, preset)),
+          addColumn: (rowId) => setTree(addColumn(tree(), rowId)),
+          shiftColumn: (id, delta) => setTree(shiftBlockColumn(tree(), id, delta)),
+          moveRow: (rowId, delta) => {
+            const index = tree().findIndex((item2) => item2.id === rowId);
+            setTree(moveRow(tree(), rowId, Math.max(0, index + delta)));
+          },
+          duplicateRow: (rowId) => setTree(duplicateRow(tree(), rowId)),
+          removeRow: (rowId) => {
+            selectedRowId = null;
+            setTree(removeRow(tree(), rowId));
           }
-          setTree(updateBlock(tree(), id, patch));
-        },
-        commitText: () => {
-          commitText();
-        },
-        upload: options.onUpload,
-        advancedOpen,
-        setAdvancedOpen: (open) => {
-          advancedOpen = open;
-        },
-        patchRow: (id, patch) => setTree(updateRow(tree(), id, patch)),
-        patchColumn: (id, patch) => setTree(updateColumn(tree(), id, patch)),
-        patchDarkMode: (darkMode) => {
-          commit({ ...history.present, darkMode, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-        },
-        setPreset: (rowId, preset) => setTree(setRowPreset(tree(), rowId, preset)),
-        addColumn: (rowId) => setTree(addColumn(tree(), rowId)),
-        shiftColumn: (id, delta) => setTree(shiftBlockColumn(tree(), id, delta)),
-        moveRow: (rowId, delta) => {
-          const index = tree().findIndex((item) => item.id === rowId);
-          setTree(moveRow(tree(), rowId, Math.max(0, index + delta)));
-        },
-        duplicateRow: (rowId) => setTree(duplicateRow(tree(), rowId)),
-        removeRow: (rowId) => {
-          selectedRowId = null;
-          setTree(removeRow(tree(), rowId));
-        }
-      }, history.present.darkMode ?? defaultDarkModeColors());
+        }, history.present.darkMode ?? defaultDarkModeColors());
+      } else {
+        pane.append(el("p", { class: "sod-label" }, "CHECKS"));
+        pane.append(el("p", { class: "sod-note" }, "Deliverability lives under the inspector. Toggle Checks off to edit block properties."));
+      }
+      pane.append(
+        renderDeliverabilityPanel(history.present, person, brand, {
+          selectBlock: (id) => {
+            selectedId = id;
+            selectedRowId = null;
+            selectedColumnId = null;
+            showChecks = false;
+            render();
+          },
+          useLightLogoVariant: () => {
+            brand = { ...brand, logoDarkOnTransparent: false };
+            savedNote = "Using light logo variant for this session";
+            render();
+          }
+        })
+      );
       return pane;
     }
     function historyView() {
@@ -3678,7 +3783,7 @@ var SignOpsDesigner = (() => {
       case "contact":
         return block.fields.map((field4) => personValue2(person, field4, brand).trim()).filter(Boolean).join(block.layout === "stack" ? "\n" : block.separator);
       case "social":
-        return block.networks.map((item) => resolveSocialHref(item, person, brand)).filter(Boolean).join("\n");
+        return block.networks.map((item2) => resolveSocialHref(item2, person, brand)).filter(Boolean).join("\n");
       case "banner":
         return [mergeText(block.label, person, brand), mergeText(block.href, person, brand)].filter(Boolean).join(" ");
       case "legal":
