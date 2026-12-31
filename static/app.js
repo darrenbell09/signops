@@ -791,7 +791,8 @@ async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
     designer.close();
     $("#classicTemplateLayout").hidden = true;
     root.hidden = false;
-    $("#closeVisualDesigner").hidden = false;
+    document.body.classList.add("designer-open");
+    $("#closeVisualDesigner").hidden = true;
     $("#openVisualDesigner").hidden = true;
     designer = openDesigner(root, lib, {
       tpl,
@@ -821,6 +822,7 @@ function closeVisualDesigner() {
   designer = { id: null, dirty: false, close() {} };
   root.hidden = true;
   root.replaceChildren();
+  document.body.classList.remove("designer-open");
   $("#classicTemplateLayout").hidden = false;
   $("#closeVisualDesigner").hidden = true;
   $("#openVisualDesigner").hidden = false;
