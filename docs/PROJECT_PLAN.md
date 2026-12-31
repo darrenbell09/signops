@@ -415,6 +415,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 | Date | Event |
 |---|---|
 | 2026-12-31 | Overview Activity timestamps show viewer-local time with short time-zone label (aligned with audit `fmtAudit`). |
+| 2026-12-31 | Collapse empty image columns when rendering signatures (#56): designer omits empty photo/logo columns and gaps; Python merge expands the surviving column to full width; pin `signops-designer` @ 621fcb6. |
 | 2026-12-30 | **v0.4.1 item:** email dark-mode colors for visual signatures — mid-contrast light inline baseline, `color-scheme` meta + `@media (prefers-color-scheme: dark)` / Outlook.com `[data-ogsc]` allowlisted CSS through the sanitizer, designer dark text/link/icon overrides with brand-derived defaults, dual social icon variants when `PUBLIC_BASE_URL` is https. Per-client support table in the README (Apple Mail / Outlook Mac+iOS adapt; Gmail often strips style and may invert; classic Outlook Windows stays light). |
 | 2026-12-31 | UI v6 post-build security review: Pass (no High). Stack tip through gallery/history pin. Not merged. |
 | 2026-12-31 | UI v6 designer gallery/history pin: `signops-designer` @ 2e7b6b6 (gallery modal + version history drawer). Stack in progress — not merged. |

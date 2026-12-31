@@ -154,9 +154,12 @@ def test_columns_without_content_collapse():
     raw = {"schemaVersion": 2, "reply": [], "newMessage": [{"gap": 12, "columns": [
         {"width": 20, "blocks": [{"type": "photo", "source": "person"}]}, {"width": 80, "blocks": [NAME]}]}]}
     stored = sanitize_signature(compile_visual_html(parse_visual_json(raw), public_base_url=BASE), allow_merge_tokens=True).html
-    assert 'width="12"' in merge_tokens(stored, {**VALUES, "photo_url": "https://e.com/p.png"})[0]
+    with_photo = merge_tokens(stored, {**VALUES, "photo_url": "https://e.com/p.png"})[0]
+    assert 'width="12"' in with_photo and "<img" in with_photo
     bare = merge_tokens(stored, VALUES)[0]
     assert 'width="12"' not in bare and bare.count("<table") == 3 and "Ada L" in bare
+    # Surviving text column spans the full signature width (no reserved empty photo slot).
+    assert 'width="480"' in bare and 'width="374"' not in bare
 
 
 def test_invalid_image_values_are_dropped():

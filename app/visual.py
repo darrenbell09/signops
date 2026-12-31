@@ -16,7 +16,7 @@ from html import escape
 
 from app.config import get_settings
 from app.links import https_link_or_empty
-from app.visual_collapse import collapse_empty
+from app.visual_collapse import collapse_empty, expand_sole_columns
 from app.visual_rules import (  # noqa: F401  (re-exported for callers of app.visual)
     _TOKEN_RE,
     ALLOWED_BLOCK_TYPES,
@@ -276,7 +276,7 @@ def merge_tokens(
         return escape(val, quote=True)
 
     empty = {name for name in MERGE_TOKENS if not clean(name)}
-    out = _TOKEN_RE.sub(repl, collapse_empty(html or "", empty))
+    out = _TOKEN_RE.sub(repl, expand_sole_columns(collapse_empty(html or "", empty)))
     out = re.sub(r'<a\b[^>]*>\s*<img\b[^>]*\ssrc=""[^>]*/?>\s*</a>', "", out, flags=re.I)
     out = re.sub(r'<img\b[^>]*\ssrc=""[^>]*/?>', "", out, flags=re.I)
     # Empty hrefs
