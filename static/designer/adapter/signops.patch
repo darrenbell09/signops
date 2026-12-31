@@ -1,5 +1,5 @@
 diff --git a/src/editor/canvas.ts b/src/editor/canvas.ts
-index e658202..3f12854 100644
+index 7b93a65..7385a8c 100644
 --- a/src/editor/canvas.ts
 +++ b/src/editor/canvas.ts
 @@ -2,6 +2,7 @@ import { rowFromBlocks } from "../model/layout.ts";
@@ -72,15 +72,15 @@ index e658202..3f12854 100644
    const mini = el("div", { class: "sod-mini", role: "toolbar", "aria-label": `${block.type} actions` });
    const action = (label: string, name: "up" | "down" | "copy" | "trash", run: () => void, key?: string) => {
 @@ -316,6 +327,7 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
-     actions.shiftColumn(block.id, 1);
-   });
-   keys.append(left, right);
+     });
+     mini.prepend(bold);
+   }
 +  if (block.external_only) body.append(el("span", { class: "sod-badge" }, "External only"));
    card.append(besideLeft, body, besideRight, mini);
-   if (selected) card.append(keys);
    return card;
+ }
 diff --git a/src/editor/inspector.ts b/src/editor/inspector.ts
-index ca3348c..d803b61 100644
+index 046b5fd..5eb894a 100644
 --- a/src/editor/inspector.ts
 +++ b/src/editor/inspector.ts
 @@ -9,6 +9,7 @@ import type {
@@ -188,24 +188,26 @@ index ca3348c..d803b61 100644
      }
      if (selected.type === "divider") {
        body.append(field("Style", segment(["solid", "dashed", "dotted"], selected.lineStyle, (lineStyle) => {
-@@ -292,27 +303,33 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -292,29 +303,33 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
      if (selected.type === "spacer") {
        body.append(slider("Height", selected.height, 4, 48, (height) => actions.patchBlock(selected.id, { height })));
      }
--    if (selected.type !== "social") {
+-    if (selected.type !== "social" && selected.type !== "logo" && selected.type !== "photo") {
 -      body.append(field("Color (Brand kit)", swatches(brand, selected.style.color, (color) => patchStyle({ color }))));
 +    const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
 +    if (textual || selected.type === "divider") body.append(field("Color (Brand kit)", swatches(brand, selected.style.color, (color) => patchStyle({ color }))));
-+    if (selected.type !== "social" && selected.type !== "spacer") {
++    if (selected.type !== "social" && selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
        body.append(field("Spacing", spacingPreset(selected.spacing.padding, (padding) => {
          actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } });
        })));
 +    }
-+    if (selected.type !== "spacer") {
++    if (selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
        body.append(field("Alignment", segment(["left", "center", "right"], selected.style.align, (align) => {
          if (align === "left" || align === "center" || align === "right") patchStyle({ align });
        })));
--      body.append(slider("Size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
+-      if (selected.type !== "spacer") {
+-        body.append(slider("Size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
+-      }
      }
 +    if (textual || selected.type === "banner") body.append(slider("Font size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
 +    body.append(check("External recipients only", selected.external_only === true, (external_only) => actions.patchBlock(selected.id, { external_only })));
@@ -229,7 +231,7 @@ index ca3348c..d803b61 100644
      if (selected.type === "contact") {
        body.append(check("Icons", selected.icons, (icons) => actions.patchBlock(selected.id, { icons })));
        body.append(field("Separator", textInput(selected.separator, (separator) => actions.patchBlock(selected.id, { separator }))));
-@@ -329,7 +346,6 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
+@@ -331,7 +346,6 @@ function blockControls(pane: HTMLElement, brand: BrandKit, selected: Block, acti
        body.append(slider("Pad Y", selected.padY, 2, 20, (padY) => actions.patchBlock(selected.id, { padY })));
      }
      body.append(check("Hide on reply", selected.visibility.hideOnReply, (hideOnReply) => actions.patchBlock(selected.id, { visibility: { ...selected.visibility, hideOnReply } })));

@@ -2312,9 +2312,21 @@ var SignOpsDesigner = (() => {
       });
       return btn;
     };
+    const colLeft = el("button", { type: "button", "aria-label": "Move to column left", "data-hint": "Column left" }, "\u25C0");
+    colLeft.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.shiftColumn(block.id, -1);
+    });
+    const colRight = el("button", { type: "button", "aria-label": "Move to column right", "data-hint": "Column right" }, "\u25B6");
+    colRight.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.shiftColumn(block.id, 1);
+    });
     mini.append(
       action("Move up", "up", () => actions.moveBlock(block.id, -1)),
       action("Move down", "down", () => actions.moveBlock(block.id, 1)),
+      colLeft,
+      colRight,
       action("Duplicate", "copy", () => actions.duplicate(block.id)),
       action("Delete", "trash", () => actions.remove(block.id), "Del")
     );
@@ -2326,21 +2338,8 @@ var SignOpsDesigner = (() => {
       });
       mini.prepend(bold);
     }
-    const keys = el("div", { class: "sod-key-moves" });
-    const left = el("button", { class: "sod-btn", type: "button" }, "Column left");
-    const right = el("button", { class: "sod-btn", type: "button" }, "Column right");
-    left.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.shiftColumn(block.id, -1);
-    });
-    right.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.shiftColumn(block.id, 1);
-    });
-    keys.append(left, right);
     if (block.external_only) body.append(el("span", { class: "sod-badge" }, "External only"));
     card.append(besideLeft, body, besideRight, mini);
-    if (selected) card.append(keys);
     return card;
   }
 
@@ -2823,12 +2822,12 @@ var SignOpsDesigner = (() => {
       }
       const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
       if (textual || selected.type === "divider") body.append(field3("Color (Brand kit)", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
-      if (selected.type !== "social" && selected.type !== "spacer") {
+      if (selected.type !== "social" && selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
         body.append(field3("Spacing", spacingPreset(selected.spacing.padding, (padding) => {
           actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } });
         })));
       }
-      if (selected.type !== "spacer") {
+      if (selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
         body.append(field3("Alignment", segment2(["left", "center", "right"], selected.style.align, (align) => {
           if (align === "left" || align === "center" || align === "right") patchStyle({ align });
         })));
