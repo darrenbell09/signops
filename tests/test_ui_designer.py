@@ -97,6 +97,9 @@ def test_app_mounts_signops_designer():
     assert "Preview sent email" not in host
     assert "Edit as Raw HTML" not in host
     assert "Back to Classic form" in host
+    assert "topEnd:" in host
+    assert "sod-host-more" in host
+    assert "designer-overflow" not in host
     assert "designer-open" in app
 
 

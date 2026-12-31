@@ -89,14 +89,9 @@ export function openDesigner(root, lib, ctx) {
 
   function showVisual(doc, { unsaved = false } = {}) {
     teardown();
-    const bar = el("div", "", "designer-bar designer-overflow");
-    const more = el("details", "", "menu");
-    const summary = el("summary", "More", "btn");
-    more.append(summary, button("Back to Classic form", "btn ghost", () => ctx.close()));
-    bar.append(more);
     const warning = el("p", "", "designer-warning", { role: "status", hidden: true });
     const mount = el("div");
-    root.replaceChildren(bar, warning, mount);
+    root.replaceChildren(warning, mount);
     const update = (json) => {
       warning.textContent = legalWarning(JSON.parse(json), current(), notice());
       warning.hidden = !warning.textContent;
@@ -118,6 +113,12 @@ export function openDesigner(root, lib, ctx) {
       onSave: saveVisual,
       onChange: (json) => { dirty = designKey(json) !== savedKey || dirtyCompact(); update(json); },
       onClose: () => ctx.close(),
+      topEnd: () => {
+        const more = el("details", "", "sod-host-more menu");
+        const summary = el("summary", "More", "sod-btn");
+        more.append(summary, button("Back to Classic form", "sod-btn", () => ctx.close()));
+        return more;
+      },
       onUpload: async (file) => {
         try {
           return assetSrc(await ctx.upload(file));

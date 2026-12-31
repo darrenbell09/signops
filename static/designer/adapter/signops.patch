@@ -246,7 +246,7 @@ index 57e8957..d6e06c9 100644
  import { renderCanvas } from "./canvas.ts";
  import { el, isTypingTarget } from "./dom.ts";
  import { commitEdit, createEditSession, draftEdit } from "./editing.ts";
-@@ -44,12 +44,12 @@ export type ThemePreview = "light" | "dark";
+@@ -44,14 +44,14 @@ export type ThemePreview = "light" | "dark";
  export type PreviewMode = ClientPreview | "gmail" | "dark";
  export type MobilePane = "blocks" | "canvas" | "style";
  
@@ -259,6 +259,8 @@ index 57e8957..d6e06c9 100644
 -  onSave?: (json: string) => void;
 +  onSave?: (json: string) => void | Promise<void>;
    onClose?: () => void;
+   /** Optional host chrome appended at the end of the designer top bar (rebuilt each render). */
+   topEnd?: () => HTMLElement;
  };
  
 @@ -84,7 +84,17 @@ function fitEditorPreviews(root: HTMLElement, zoom: ZoomLevel, mobile: boolean):

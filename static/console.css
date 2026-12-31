@@ -216,13 +216,22 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 
 /* Designer host */
 .designer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
-.designer-overflow { display: flex; justify-content: flex-end; margin: 0 0 8px; }
-.designer-overflow details.menu { position: relative; }
-.designer-overflow details.menu > summary { list-style: none; cursor: pointer; }
-.designer-overflow details.menu > summary::-webkit-details-marker { display: none; }
-.designer-overflow details.menu[open] .btn.ghost { display: inline-flex; margin-top: 6px; }
 .designer-bar select { width: auto; max-width: 260px; }
 .designer-bar .check { margin: 0; }
+/* Host More menu lives in the designer top bar via mountDesigner({ topEnd }). */
+.sod-host-more { position: relative; display: inline-flex; align-items: center; }
+.sod-host-more > summary {
+  list-style: none; cursor: pointer;
+  display: inline-flex; align-items: center; height: 30px; padding: 0 10px;
+  border-radius: var(--so-radius-md); background: #fff; color: var(--so-ink);
+  font: 500 12px var(--so-font); box-shadow: 0 0 0 1px var(--sod-line, var(--so-line));
+}
+.sod-host-more > summary::-webkit-details-marker { display: none; }
+.sod-host-more[open] > .sod-btn,
+.sod-host-more[open] > .btn {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
+  white-space: nowrap;
+}
 .designer-warning { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--warn-soft); }
 .designer-preview { margin: 0 0 var(--space-4); }
 .designer-preview .sandbox-frame { width: 100%; height: 320px; }

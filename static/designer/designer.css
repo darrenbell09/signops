@@ -156,9 +156,12 @@
 .sod-block.selected{align-items:start}
 .sod-block.selected > .sod-block-body{box-shadow:0 0 0 2px var(--so-accent);background:#fff}
 .sod-block.sod-media > .sod-block-body{width:max-content;max-width:100%;justify-self:start;overflow:visible}
-.sod-block.sod-media > .sod-block-body table{width:max-content!important;max-width:100%}
-.sod-block.sod-media > .sod-block-body td{width:auto!important}
 .sod-block.sod-media > .sod-block-body img{max-width:100%}
+/* Logo hugs the mark. Photo keeps its square size (default 64–72px) so initials never collapse. */
+.sod-block[data-type="logo"].sod-media > .sod-block-body table{width:max-content!important;max-width:100%}
+.sod-block[data-type="logo"].sod-media > .sod-block-body td{width:auto!important}
+.sod-block[data-type="photo"].sod-media > .sod-block-body table{width:auto!important;min-width:72px}
+.sod-block[data-type="photo"].sod-media > .sod-block-body td{width:inherit!important;min-width:72px;min-height:72px;box-sizing:border-box}
 .sod-add-logo{display:inline-flex;align-items:center;justify-content:center;min-width:88px;min-height:36px;padding:0 10px;border-radius:var(--so-radius-md);color:var(--so-accent);font:600 12px var(--so-font);text-decoration:none;box-shadow:inset 0 0 0 1px var(--so-line-strong);background:#fff}
 .sod-block.dragging{opacity:.45}
 .sod-beside{border-radius:var(--so-radius-sm);min-height:100%;opacity:0;transition:opacity var(--sod-ease),background var(--sod-ease)}

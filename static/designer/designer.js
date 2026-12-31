@@ -519,7 +519,7 @@ var SignOpsDesigner = (() => {
       case "logo":
         return { ...base, type, width: 52, href: "{{website_url}}", source: "brand", src: "", radius: 0, alt: "" };
       case "photo":
-        return { ...base, type, size: 64, source: "person", src: "", radius: 0, alt: "", href: "" };
+        return { ...base, type, size: 72, source: "person", src: "", radius: 0, alt: "", href: "" };
       case "text":
         return { ...base, type, style: defaultStyle({ bold: true, fontSize: 15 }), content: "{{display_name}}" };
       case "contact":
@@ -1016,7 +1016,7 @@ var SignOpsDesigner = (() => {
       document: doc("starter-classic", "Classic details", [
         stack([logo("c_logo")]),
         split(
-          [photo("c_photo", 68)],
+          [photo("c_photo", 72)],
           [
             text("c_name", "{{display_name}}", { bold: true, fontSize: 18, color: "primary", paddingY: 0 }),
             text("c_title", "{{job_title}} \xB7 {{department}}", { color: "muted", fontSize: 13, paddingY: 2 }),
@@ -3087,6 +3087,7 @@ var SignOpsDesigner = (() => {
       actions.append(modeTrack, undoBtn, redoBtn);
       if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
       actions.append(historyBtn, sendTest, saveBtn);
+      if (options.topEnd) actions.append(options.topEnd());
       bar.append(titleWrap, actions);
       return bar;
     }
