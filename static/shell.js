@@ -1,4 +1,4 @@
-// Console chrome: sidebar, sub-tabs and hash links. Navigation only; access is enforced by the API.
+// Console chrome: console-nav, sub-tabs and hash links. Navigation only; access is enforced by the API.
 import { $, $$, el } from "./common.js";
 
 // A hash selects a panel only when it names one that exists.
@@ -52,7 +52,7 @@ export function initShell(go) {
 // Cosmetic: keeps empty forms out of view until the first successful load.
 export function revealConsole(orgName) {
   document.body.classList.remove("is-locked");
-  $(".sidebar").inert = false;
+  $(".console-nav").inert = false;
   $$(".subnav").forEach(moveIndicator);
   $("#orgName").textContent = orgName || "IT-controlled signatures";
 }

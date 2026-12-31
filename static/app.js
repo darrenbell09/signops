@@ -216,7 +216,7 @@ onAuthLost((status) => {
     if (!$("#builderRoot").hidden) closeVisualDesigner();
     for (const dlg of $$("dialog[open]")) dlg.close();
     document.body.classList.add("is-locked");
-    $(".sidebar").inert = true;
+    $(".console-nav").inert = true;
     $("#authForm").hidden = false;
     $("#localLoginLink").hidden = !state.localLogin;
     setStatus("Your session ended. Sign in again (unsaved edits stay in this tab until you leave it).", "err");

@@ -36,7 +36,7 @@ function showSection() {
     else a.removeAttribute("aria-current");
   }
   const home = current === "sync" ? "/#people" : "/#rollout";
-  for (const a of $$(".sidebar a")) a.classList.toggle("active", a.getAttribute("href") === home);
+  for (const a of $$(".console-nav a")) a.classList.toggle("active", a.getAttribute("href") === home);
   nav.hidden = false;
   moveIndicator(nav);
 }

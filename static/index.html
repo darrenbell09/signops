@@ -6,8 +6,13 @@
   <title>SignOps — IT signature control</title>
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/basecoat.css" />
   <link rel="stylesheet" href="/static/console.css" />
   <link rel="stylesheet" href="/static/designer/designer.css" />
+  <script src="/static/vendor/basecoat/basecoat.min.js" defer></script>
+  <script src="/static/vendor/basecoat/dropdown-menu.min.js" defer></script>
+  <script src="/static/vendor/basecoat/tabs.min.js" defer></script>
+  <script src="/static/vendor/basecoat/toast.min.js" defer></script>
 </head>
 <body class="is-locked">
   <div class="shell">
@@ -35,7 +40,7 @@
       </div>
     </header>
 
-    <nav class="sidebar" aria-label="Console" inert>
+    <nav class="console-nav" aria-label="Console" inert>
       <div class="nav-group">
         <p class="nav-label">Monitor</p>
         <button type="button" class="tab active" data-tab="dashboard"><span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>Dashboard</button>

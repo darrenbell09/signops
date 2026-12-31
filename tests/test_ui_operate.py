@@ -34,7 +34,7 @@ def test_department_pin_needs_confirmation():
 
 
 def test_directory_shares_the_sidebar():
-    nav = lambda page: re.search(r'<nav class="sidebar".*?</nav>', read(page), re.S).group(0)
+    nav = lambda page: re.search(r'<nav class="console-nav".*?</nav>', read(page), re.S).group(0)
     labels = lambda s: re.findall(r'data-icon="(\w+)" aria-hidden="true"></span>([^<]+)<', s)
     assert re.findall(r'data-tab="(\w+)"', nav("index.html")) == re.findall(r'href="/#(\w+)"', nav("directory.html"))
     assert labels(nav("index.html")) == labels(nav("directory.html"))

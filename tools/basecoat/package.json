@@ -1,0 +1,13 @@
+{
+  "name": "signops-basecoat-build",
+  "private": true,
+  "description": "Build-time only: compile selected Basecoat components into static/basecoat.css",
+  "scripts": {
+    "build": "bash build.sh"
+  },
+  "dependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "basecoat-css": "1.5.2",
+    "tailwindcss": "4.3.5"
+  }
+}

@@ -23,7 +23,9 @@ def test_tokens_css_matches_json():
 
 
 def test_every_css_variable_is_defined():
-    css = "\n".join(read(s) for s in SHEETS)
+    # SignOps stylesheets only — Basecoat's compiled Tailwind uses internal vars we do not own.
+    sheets = [s for s in SHEETS if s != "basecoat.css"]
+    css = "\n".join(read(s) for s in sheets)
     defined = set(re.findall(r"(--[\w-]+)\s*:", css))
     assert set(re.findall(r"var\((--[\w-]+)\)", css)) <= defined
 
@@ -37,11 +39,20 @@ def test_new_assets_carry_the_strict_csp(client, path):
 
 
 @pytest.mark.parametrize("sheet", SHEETS)
-def test_stylesheets_are_local_and_squared(sheet):
+def test_stylesheets_are_local(sheet):
     css = read(sheet)
     assert "@import" not in css
-    assert all(u.startswith("/static/") for u in re.findall(r"url\(\s*['\"]?([^'\")]+)", css))
-    assert not re.search(r"border-radius:\s*(?:9{2,}|[1-9]\d{2,})px", css)
+    # Compiled Basecoat/Tailwind must stay self-hosted (no remote urls).
+    urls = re.findall(r"url\(\s*['\"]?([^'\")]+)", css)
+    assert not any(u.startswith("http://") or u.startswith("https://") for u in urls)
+    if sheet != "basecoat.css":
+        assert all(u.startswith("/static/") or u.startswith("data:") for u in urls)
+
+
+def test_v6_allows_pill_radii_in_tokens():
+    tokens = json.loads(read("tokens.json"))
+    assert tokens["so-radius-pill"] == "999px"
+    assert tokens["so-accent"] == "#0B3D2E"
 
 
 @pytest.mark.parametrize("page", ["index.html", "directory.html"])
@@ -53,12 +64,12 @@ def test_pages_have_no_inline_script_or_handlers(page):
     assert "javascript:" not in html
 
 
-def test_badges_and_tabs_are_squared_with_ink_text():
-    assert "color: #11181C" in css_rule(".badge") and "border-radius: 4px" in css_rule(".badge")
-    assert "color: #11181C" in css_rule(".flag-badge")
-    for sel in (".tab", ".subtab"):
-        assert int(re.search(r"border-radius:\s*(\d+)px", css_rule(sel)).group(1)) <= 6
+def test_badges_and_tabs_use_v6_radii():
+    # Pills and soft radii are allowed in v6; badge text is no longer forced to #11181C.
+    assert "border-radius" in css_rule(".badge")
     assert "tabular-nums" in css_rule("body")
+    assert "console-nav" in read("index.html")
+    assert 'class="sidebar"' not in read("index.html")
 
 
 def test_every_nav_target_has_a_panel_and_icon():

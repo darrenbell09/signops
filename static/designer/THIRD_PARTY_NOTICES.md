@@ -6,10 +6,11 @@ The shipped designer and demo have no third-party JavaScript runtime dependencie
 
 ## Fonts
 
-IBM Plex Sans and IBM Plex Mono are redistributed under the SIL Open Font License, Version 1.1.
+Inter and JetBrains Mono are redistributed under the SIL Open Font License, Version 1.1.
 
-- Files: `demo/fonts/*.woff2`
+- Files: `demo/fonts/inter-latin-opsz-normal.woff2`, `demo/fonts/jetbrains-mono-latin-wght-normal.woff2`
 - License text: `demo/fonts/LICENSE.txt`
+- Upstream packages (build-time reference only): `@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`
 
 ## Social marks
 
