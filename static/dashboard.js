@@ -46,44 +46,70 @@ function render(data, activity) {
   const provider = providerLabel(dirStatus);
   const { active, covered } = coverage(state.employees, state.templates);
   const gaps = coverageGaps(state.employees, state.templates);
-  const pct = active ? ((covered / active) * 100).toFixed(1) : "0.0";
+  const pct = formatCoveragePct(covered, active);
   const connected = directoryConnected(dirStatus);
   const checklistNode = checklistHidden ? el("div") : setupBlock(checklist(data), (tab) => ctx.go(tab), () => { checklistHidden = true; });
+  const channelReady = (channels || []).some((c) => c && (c.delivers === true || c.kind === "ok"));
   if (!connected) {
-    const top = el("div", "", "ov-two-col ov-empty-top");
-    top.append(checklistNode, coverageEmpty());
-    const lower = el("div", "", "ov-two-col");
-    lower.append(sigPanel(state), activityBlock(activity, rules, (tab) => ctx.go(tab), { hideDrift: true }));
-    return [pageHead(orgName, provider), top, lower];
+    const top = el("div", "", "ov-layout ov-empty-top");
+    const left = el("div", "", "ov-col ov-col-left");
+    const right = el("div", "", "ov-col ov-col-right");
+    left.append(checklistNode);
+    right.append(coverageEmpty());
+    top.append(left, right);
+    const lower = el("div", "", "ov-layout");
+    const lowerLeft = el("div", "", "ov-col ov-col-left");
+    const lowerRight = el("div", "", "ov-col ov-col-right");
+    lowerLeft.append(sigPanel(state));
+    lowerRight.append(activityBlock(activity, rules, (tab) => ctx.go(tab), { hideDrift: true }));
+    lower.append(lowerLeft, lowerRight);
+    return [pageHead(orgName, provider, channelReady), top, lower];
   }
-  const lower = el("div", "", "ov-two-col");
-  lower.append(
+  const layout = el("div", "", "ov-layout");
+  const left = el("div", "", "ov-col ov-col-left");
+  const right = el("div", "", "ov-col ov-col-right");
+  left.append(
+    sigPanel(state),
     activityBlock(activity, rules, (tab) => ctx.go(tab)),
+  );
+  right.append(
+    coveragePanel({ active, covered, pct, gaps, rules, dirStatus, channels, provider }),
     checklistNode,
   );
-  const hero = el("section", "", "ov-hero", { "aria-labelledby": "ov-hero-title" });
-  hero.append(
-    sigPanel(state),
-    coveragePanel({ active, covered, pct, gaps, rules, dirStatus, channels, provider }),
-  );
-  return [pageHead(orgName, provider), hero, lower];
+  layout.append(left, right);
+  return [pageHead(orgName, provider, channelReady), layout];
+}
+
+function formatCoveragePct(covered, active) {
+  if (!active) return "0";
+  return ((covered / active) * 100).toFixed(1).replace(/\.0$/, "");
 }
 
 function coverageEmpty() {
-  const panel = el("div", "", "ov-cov ov-cov-empty");
-  panel.append(el("p", "Connect a directory to see coverage", "meta"));
+  const panel = el("section", "", "ov-cov ov-cov-empty ov-block", { "aria-label": "Coverage" });
+  const row = el("div", "", "ov-cov-empty-row");
+  row.append(
+    el("p", "Connect a directory to see coverage", "meta"),
+    button("Connect directory", "btn", () => { location.href = "/directory"; }),
+  );
+  panel.append(row);
   return panel;
 }
 
-function pageHead(orgName, provider) {
+function pageHead(orgName, provider, channelReady) {
   const head = el("div", "", "page-head ov-page-head");
   const titles = el("div");
   titles.append(el("h1", "Overview", "page-title"), el("p", `${orgName} · ${provider}`, "page-sub lede"));
   const actions = el("div", "", "head-actions");
+  const review = button("Review rollout", "btn primary", () => ctx.go("rollout"));
+  if (!channelReady) {
+    review.disabled = true;
+    review.title = "Enable a delivery channel before reviewing rollout.";
+  }
   actions.append(
     button("Sync directory", "btn", () => { location.href = "/directory"; }),
     moreActions(),
-    button("Review rollout", "btn primary", () => ctx.go("rollout")),
+    review,
   );
   head.append(titles, actions);
   return head;
@@ -135,7 +161,6 @@ function sigPanel(state) {
   const picker = el("select", "", "ov-user-picker", { "aria-label": "Previewing as licensed user" });
   if (sample) {
     picker.append(el("option", "Alex Sample", "", { value: "" }));
-    head.append(el("span", "Sample", "ov-badge"));
   } else {
     for (const e of people.slice(0, 50)) {
       const label = [e.first_name, e.last_name].filter(Boolean).join(" ") || e.email;
@@ -149,6 +174,7 @@ function sigPanel(state) {
     refreshLivePreview(previewArgs(state));
   });
   head.append(picker);
+  if (sample) head.append(el("span", "Sample", "ov-badge ov-sample-pill"));
   const toolbar = el("div", "", "ov-sig-toolbar");
   toolbar.append(
     seg("Message type", [["full", "New email"], ["compact", "Reply"]], previewVariant, (v) => {

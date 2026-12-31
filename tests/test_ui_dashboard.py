@@ -22,8 +22,18 @@ def test_dashboard_is_the_landing_screen():
     assert "aria-expanded" in code("dashboard.js")
     assert "coverageGaps" in code("overview.js")
     assert "Connect a directory to see coverage" in code("dashboard.js")
+    assert "Connect directory" in code("dashboard.js")
+    assert "formatCoveragePct" in code("dashboard.js")
+    assert 'replace(/\\.0$/, "")' in code("dashboard.js")
+    assert "ov-sample-pill" in code("dashboard.js")
+    assert "ov-col-right" in code("dashboard.js")
+    assert "Enable a delivery channel before reviewing rollout." in code("dashboard.js")
     assert "Alex Sample" in code("dashboard.js")
     assert "/api/templates/" in code("dashboard-panels.js")
+    css = read("dashboard.css")
+    assert "gap: 16px" in css
+    assert ".ov-cov-empty-row" in css
+    assert ".checks" in css and "flex-direction: column" in css
 
 
 @needs_node
