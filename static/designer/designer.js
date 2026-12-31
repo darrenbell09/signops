@@ -1309,7 +1309,7 @@ var SignOpsDesigner = (() => {
           href: asString(raw.href),
           source: isImageSource(raw.source) ? raw.source : "brand",
           src: asString(raw.src),
-          radius: clampInt(raw.radius, 0, 40, 0),
+          radius: clampInt(raw.radius, 0, 999, 0),
           alt: asString(raw.alt)
         };
       case "photo":
@@ -1319,7 +1319,7 @@ var SignOpsDesigner = (() => {
           size: clampInt(raw.size, 32, 128, 64),
           source: isImageSource(raw.source) ? raw.source : "person",
           src: asString(raw.src),
-          radius: clampInt(raw.radius, 0, 64, 0),
+          radius: clampInt(raw.radius, 0, 999, 0),
           alt: asString(raw.alt),
           href: asString(raw.href)
         };
@@ -2051,6 +2051,13 @@ var SignOpsDesigner = (() => {
     return svg;
   }
 
+  // src/editor/zoom.ts
+  var ZOOM_LEVELS = [100, 125, 150];
+  var DEFAULT_ZOOM = 125;
+  function zoomClass(zoom) {
+    return zoom === "fit" ? "sod-zoom-fit" : `sod-zoom-${zoom}`;
+  }
+
   // src/editor/canvas.ts
   function payloadOf(event) {
     return event.dataTransfer?.getData("text/plain") ?? "";
@@ -2076,7 +2083,10 @@ var SignOpsDesigner = (() => {
     return zone;
   }
   function renderCanvas(state, actions) {
-    const pane = el("div", { class: `sod-canvas${state.appearance === "dark" ? " dark-stage" : ""}` });
+    const zoom = state.zoom ?? DEFAULT_ZOOM;
+    const pane = el("div", {
+      class: `sod-canvas${state.appearance === "dark" ? " dark-stage" : ""} ${zoomClass(state.mobile ? 100 : zoom)}`.trim()
+    });
     const note = state.mobile ? "Narrow layout preview." : state.appearance === "dark" ? "Dark mode simulation. Table, text, and logo plate are remapped. This is not a real client." : "Editing canvas. Use Preview sent email to see the exact HTML SignOps sends.";
     pane.append(el("p", { class: "sod-note" }, note));
     const stage = el("div", { class: "sod-stage" });
@@ -2105,6 +2115,18 @@ var SignOpsDesigner = (() => {
     mail.append(bar, body);
     stage.append(mail);
     pane.append(stage);
+    if (!state.mobile && actions.setZoom) {
+      const zoomBar = el("div", { class: "sod-zoom-float sod-tab-track", role: "group", "aria-label": "Canvas zoom" });
+      zoomBar.append(el("span", { class: "sod-zoom-label" }, "Zoom"));
+      for (const level of [...ZOOM_LEVELS, "fit"]) {
+        const label = level === "fit" ? "Fit" : `${level}%`;
+        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+        btn.setAttribute("aria-pressed", zoom === level ? "true" : "false");
+        btn.addEventListener("click", () => actions.setZoom?.(level));
+        zoomBar.append(btn);
+      }
+      pane.append(zoomBar);
+    }
     return pane;
   }
   function renderRow2(row, rowIndex, state, actions) {
@@ -2226,6 +2248,10 @@ var SignOpsDesigner = (() => {
     const besideRight = el("div", { class: "sod-beside right", "aria-label": "Drop to the right" });
     markDrop(besideLeft, { kind: "beside", blockId: block.id, side: "left" }, actions);
     markDrop(besideRight, { kind: "beside", blockId: block.id, side: "right" }, actions);
+    if (selected) {
+      const tag = block.type === "text" ? "Name & title" : block.type.charAt(0).toUpperCase() + block.type.slice(1);
+      card.append(el("span", { class: "sod-block-tag", "aria-hidden": "true" }, tag));
+    }
     const body = el("div", { class: "sod-block-body" });
     if (editing) {
       const edit = el("div", { class: "sod-inline", contenteditable: "true", role: "textbox", "aria-label": "Edit text" });
@@ -2286,9 +2312,21 @@ var SignOpsDesigner = (() => {
       });
       return btn;
     };
+    const colLeft = el("button", { type: "button", "aria-label": "Move to column left", "data-hint": "Column left" }, "\u25C0");
+    colLeft.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.shiftColumn(block.id, -1);
+    });
+    const colRight = el("button", { type: "button", "aria-label": "Move to column right", "data-hint": "Column right" }, "\u25B6");
+    colRight.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.shiftColumn(block.id, 1);
+    });
     mini.append(
       action("Move up", "up", () => actions.moveBlock(block.id, -1)),
       action("Move down", "down", () => actions.moveBlock(block.id, 1)),
+      colLeft,
+      colRight,
       action("Duplicate", "copy", () => actions.duplicate(block.id)),
       action("Delete", "trash", () => actions.remove(block.id), "Del")
     );
@@ -2300,21 +2338,8 @@ var SignOpsDesigner = (() => {
       });
       mini.prepend(bold);
     }
-    const keys = el("div", { class: "sod-key-moves" });
-    const left = el("button", { class: "sod-btn", type: "button" }, "Column left");
-    const right = el("button", { class: "sod-btn", type: "button" }, "Column right");
-    left.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.shiftColumn(block.id, -1);
-    });
-    right.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.shiftColumn(block.id, 1);
-    });
-    keys.append(left, right);
     if (block.external_only) body.append(el("span", { class: "sod-badge" }, "External only"));
     card.append(besideLeft, body, besideRight, mini);
-    if (selected) card.append(keys);
     return card;
   }
 
@@ -2591,36 +2616,75 @@ var SignOpsDesigner = (() => {
     return wrap;
   }
   function swatches2(brand, current, onPick) {
-    const group = el("div", { class: "sod-swatches", role: "group", "aria-label": "Color" });
+    const group = el("div", { class: "sod-swatches", role: "group", "aria-label": "Brand kit color" });
     const colors = { primary: brand.primary, accent: brand.accent, ink: brand.ink, muted: brand.muted };
     for (const value of ["primary", "accent", "ink", "muted"]) {
       const btn = el("button", { class: "sod-swatch", type: "button", "aria-label": value, "aria-pressed": current === value ? "true" : "false" });
-      btn.style.background = colors[value];
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 22 22");
+      svg.setAttribute("width", "18");
+      svg.setAttribute("height", "18");
+      svg.setAttribute("aria-hidden", "true");
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", "11");
+      circle.setAttribute("cy", "11");
+      circle.setAttribute("r", "10");
+      circle.setAttribute("fill", colors[value]);
+      svg.append(circle);
+      btn.append(svg);
       btn.addEventListener("click", () => onPick(value));
       group.append(btn);
     }
     return group;
   }
+  function spacingPreset(padding, onPick) {
+    const presets = [["Compact", 4], ["Normal", 8], ["Relaxed", 16]];
+    const current = presets.find(([, value]) => value === padding)?.[0] ?? "Normal";
+    return segment2(presets.map(([label]) => label), current, (label) => {
+      const hit = presets.find(([name]) => name === label);
+      if (hit) onPick(hit[1]);
+    });
+  }
   function upload(body, actions, onFile) {
     const send = actions.upload;
     if (!send) return;
-    const input = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", "aria-label": "Upload image" });
+    const wrap = el("div", { class: "sod-upload" });
+    const input = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", "aria-label": "Upload image", class: "sod-upload-input" });
+    const button = el("button", { class: "sod-btn sod-upload-btn", type: "button" }, "Upload image");
+    button.addEventListener("click", () => input.click());
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       if (!file) return;
       input.disabled = true;
+      button.disabled = true;
       try {
         onFile(await send(file));
       } catch {
         input.disabled = false;
+        button.disabled = false;
         input.value = "";
       }
     });
-    body.append(field3("Upload", input));
+    wrap.append(button, input);
+    body.append(field3("Upload", wrap));
+  }
+  function logoWidthPreset(width, onPick) {
+    const presets = [48, 72, 120];
+    const current = presets.includes(width) ? String(width) : String(presets.reduce((best, n) => Math.abs(n - width) < Math.abs(best - width) ? n : best, presets[0]));
+    return segment2(presets.map(String), current, (label) => onPick(Number(label)));
+  }
+  function shapePreset(radius, onPick) {
+    const presets = [["Square", 0], ["Rounded", 8], ["Circle", 999]];
+    const current = radius >= 40 ? "Circle" : radius >= 4 ? "Rounded" : "Square";
+    return segment2(presets.map(([label]) => label), current, (label) => {
+      const hit = presets.find(([name]) => name === label);
+      if (hit) onPick(hit[1]);
+    });
   }
   function renderInspector(pane, brand, selected, row, column, actions, darkMode = defaultDarkModeColors()) {
     if (selected) {
-      pane.append(el("p", { class: "sod-label" }, `INSPECTOR \xB7 ${selected.type.toUpperCase()}`));
+      const title = selected.type === "text" ? "Name & title" : selected.type.charAt(0).toUpperCase() + selected.type.slice(1);
+      pane.append(el("p", { class: "sod-label" }, title));
       blockControls(pane, brand, selected, actions);
       return;
     }
@@ -2711,12 +2775,13 @@ var SignOpsDesigner = (() => {
         body.append(field3("Source", segment2([selected.type === "logo" ? "brand" : "person", "custom"], selected.source, (source) => {
           if (source === "brand" || source === "person" || source === "custom") actions.patchBlock(selected.id, { source });
         })));
-        body.append(field3("Image URL", textInput(selected.src, (src) => actions.patchBlock(selected.id, { src, source: "custom" }))));
         upload(body, actions, (src) => actions.patchBlock(selected.id, { src, source: "custom" }));
-        body.append(slider(selected.type === "logo" ? "Width" : "Size", selected.type === "logo" ? selected.width : selected.size, selected.type === "logo" ? 40 : 32, selected.type === "logo" ? 240 : 128, (value) => {
-          actions.patchBlock(selected.id, selected.type === "logo" ? { width: value } : { size: value });
-        }));
-        body.append(slider("Radius", selected.radius, 0, 40, (radius) => actions.patchBlock(selected.id, { radius })));
+        if (selected.type === "logo") {
+          body.append(field3("Width", logoWidthPreset(selected.width, (width) => actions.patchBlock(selected.id, { width }))));
+        } else {
+          body.append(field3("Size", logoWidthPreset(selected.size, (size) => actions.patchBlock(selected.id, { size }))));
+        }
+        body.append(field3("Shape", shapePreset(selected.radius, (radius) => actions.patchBlock(selected.id, { radius }))));
         body.append(field3("Alt text", textInput(selected.alt, (alt) => actions.patchBlock(selected.id, { alt }))));
         body.append(field3("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
       }
@@ -2756,9 +2821,14 @@ var SignOpsDesigner = (() => {
         body.append(slider("Height", selected.height, 4, 48, (height) => actions.patchBlock(selected.id, { height })));
       }
       const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
-      if (textual || selected.type === "divider") body.append(field3("Color", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
-      if (selected.type !== "spacer") {
-        body.append(field3("Align", segment2(["left", "center", "right"], selected.style.align, (align) => {
+      if (textual || selected.type === "divider") body.append(field3("Color (Brand kit)", swatches2(brand, selected.style.color, (color) => patchStyle({ color }))));
+      if (selected.type !== "social" && selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
+        body.append(field3("Spacing", spacingPreset(selected.spacing.padding, (padding) => {
+          actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } });
+        })));
+      }
+      if (selected.type !== "spacer" && selected.type !== "logo" && selected.type !== "photo") {
+        body.append(field3("Alignment", segment2(["left", "center", "right"], selected.style.align, (align) => {
           if (align === "left" || align === "center" || align === "right") patchStyle({ align });
         })));
       }
@@ -2820,34 +2890,12 @@ var SignOpsDesigner = (() => {
     { type: "divider", label: "Divider" },
     { type: "spacer", label: "Spacer" }
   ];
-  var sodInk = /* @__PURE__ */ new Map();
-  function fitEditorPreviews(root) {
+  function fitEditorPreviews(root, zoom, mobile) {
     for (const frame of Array.from(root.querySelectorAll(".sod-thumb"))) fitFrame(frame);
-    const drop = root.querySelector(".sod-drop");
-    if (drop) fitCanvas(drop);
-  }
-  function placeTabInk(root) {
-    root.querySelectorAll(".sod-tab-track").forEach((track, index) => {
-      const active = track.querySelector('[aria-pressed="true"]');
-      if (!active) return;
-      let ink = track.querySelector(".sod-tab-ink");
-      if (!ink) {
-        ink = el("span", { class: "sod-tab-ink", "aria-hidden": "true" });
-        track.prepend(ink);
-      }
-      const prev = sodInk.get(String(index));
-      const next = { left: active.offsetLeft, width: active.offsetWidth };
-      if (prev && prev.width) {
-        ink.style.transition = "none";
-        ink.style.transform = `translateX(${prev.left}px)`;
-        ink.style.width = `${prev.width}px`;
-        void ink.offsetWidth;
-        ink.style.transition = "";
-      }
-      ink.style.transform = `translateX(${next.left}px)`;
-      ink.style.width = `${next.width}px`;
-      sodInk.set(String(index), next);
-    });
+    if (zoom === "fit" && !mobile) {
+      const drop = root.querySelector(".sod-drop");
+      if (drop) fitCanvas(drop);
+    }
   }
   function mountDesigner(root, options = {}) {
     const person = options.person ?? SAMPLE_PERSON;
@@ -2868,7 +2916,10 @@ var SignOpsDesigner = (() => {
     let selectedRowId = null;
     let selectedColumnId = null;
     let variant = "newMessage";
-    let preview = "outlook-desktop";
+    let client = "outlook-desktop";
+    let theme = "light";
+    let zoom = DEFAULT_ZOOM;
+    let showFields = true;
     let mobilePane = "canvas";
     let showGallery = options.startInGallery ?? !options.document;
     let showHistory = false;
@@ -2912,21 +2963,18 @@ var SignOpsDesigner = (() => {
       wrap.append(topBar(), previewBar());
       if (showGallery) {
         wrap.append(gallery());
-        placeTabInk(wrap);
-        fitEditorPreviews(wrap);
+        fitEditorPreviews(wrap, zoom, client === "mobile");
         return;
       }
       if (showHistory) {
         wrap.append(historyView());
-        placeTabInk(wrap);
         return;
       }
       wrap.append(mobileTabs());
       const grid = el("div", { class: "sod-grid", "data-pane": mobilePane });
       grid.append(toolbox(), canvas(), inspector());
       wrap.append(grid);
-      placeTabInk(wrap);
-      fitEditorPreviews(wrap);
+      fitEditorPreviews(wrap, zoom, client === "mobile");
       if (focusInline) {
         focusInline = false;
         const inline = wrap.querySelector(".sod-inline");
@@ -2943,8 +2991,24 @@ var SignOpsDesigner = (() => {
     }
     function topBar() {
       const bar = el("div", { class: "sod-top" });
-      const title = el("h2", {}, history.present.name);
+      const titleWrap = el("div", { class: "sod-top-title" });
+      const back = el("button", { class: "sod-back", type: "button" }, "\u2190 Templates");
+      back.addEventListener("click", () => {
+        commitText();
+        options.onClose?.();
+      });
+      titleWrap.append(back, el("h2", {}, history.present.name), el("span", { class: "sod-draft" }, "Draft"));
       const actions = el("div", { class: "sod-actions" });
+      const modeTrack = el("div", { class: "sod-tabs sod-tab-track" });
+      for (const [id, label] of [["visual", "Visual"], ["html", "HTML"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+        btn.setAttribute("aria-pressed", id === "visual" ? "true" : "false");
+        if (id === "html") {
+          btn.disabled = true;
+          btn.title = "HTML mode editing is not available in this build yet.";
+        }
+        modeTrack.append(btn);
+      }
       const undoBtn = el("button", { class: "sod-icon-btn", type: "button", "aria-label": "Undo", "data-hint": "Undo", "data-key": shortcutLabel("Z") });
       undoBtn.append(icon("undo"));
       undoBtn.disabled = history.past.length === 0;
@@ -2961,29 +3025,24 @@ var SignOpsDesigner = (() => {
         history = redo(history);
         render();
       });
-      const layouts = el("button", { class: "sod-btn", type: "button" }, "Layouts");
-      layouts.addEventListener("click", () => {
-        showGallery = true;
-        showHistory = false;
+      const historyBtn = el("button", { class: "sod-btn", type: "button" }, "Version history");
+      historyBtn.addEventListener("click", () => {
+        showHistory = true;
+        showGallery = false;
         render();
       });
-      const checksBtn = el("button", { class: "sod-btn", type: "button" }, "Checks");
-      checksBtn.addEventListener("click", () => {
-        showChecks = !showChecks;
-        mobilePane = "style";
-        render();
-      });
-      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Save", "data-hint": "Save", "data-key": shortcutLabel("S") }, "Save");
+      const sendTest = el("button", { class: "sod-btn", type: "button" }, "Send test to me");
+      sendTest.disabled = true;
+      sendTest.title = "Send test needs a wired SignOps endpoint.";
+      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Publish", "data-hint": "Publish", "data-key": shortcutLabel("S") }, "Publish");
       saveBtn.disabled = saving || showGallery;
-      saveBtn.addEventListener("click", persist);
-      const closeBtn = el("button", { class: "sod-btn", type: "button" }, "Close");
-      closeBtn.addEventListener("click", () => {
-        commitText();
-        options.onClose?.();
+      saveBtn.addEventListener("click", () => {
+        void persist();
       });
-      actions.append(undoBtn, redoBtn, layouts, checksBtn, saveBtn, closeBtn);
+      actions.append(modeTrack, undoBtn, redoBtn);
       if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
-      bar.append(title, actions);
+      actions.append(historyBtn, sendTest, saveBtn);
+      bar.append(titleWrap, actions);
       return bar;
     }
     async function persist() {
@@ -3009,33 +3068,61 @@ var SignOpsDesigner = (() => {
     }
     function previewBar() {
       const bar = el("div", { class: "sod-bar" });
-      const left = el("div", { class: "sod-tabs sod-tab-track" });
-      left.append(el("span", { class: "sod-badge" }, person.display_name));
-      const modes = [
-        ["outlook-desktop", "Light"],
-        ["mobile", "Mobile"],
-        ["dark", "Dark"]
-      ];
-      for (const [id, label] of modes) {
-        const btn = el("button", { class: "sod-tab", type: "button" }, label);
-        btn.setAttribute("aria-pressed", preview === id ? "true" : "false");
-        btn.addEventListener("click", () => {
-          preview = id;
-          render();
-        });
-        left.append(btn);
-      }
-      const right = el("div", { class: "sod-tabs sod-tab-track" });
-      for (const [id, label] of [["newMessage", "New"], ["reply", "Reply"]]) {
-        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+      const left = el("div", { class: "sod-bar-group" });
+      const previewAs = el("button", {
+        class: "sod-preview-as",
+        type: "button",
+        "aria-haspopup": "listbox",
+        "aria-label": `Preview as ${person.display_name || person.email}`
+      });
+      const label = person.display_name ? `${person.display_name}${person.job_title ? ` \xB7 ${person.job_title}` : ""}` : person.email;
+      previewAs.append(
+        el("span", { class: "sod-preview-as-label" }, "Preview as"),
+        el("strong", {}, label),
+        el("span", { class: "sod-preview-as-chevron", "aria-hidden": "true" }, "\u25BE")
+      );
+      previewAs.title = "Person picker is wired by the host console.";
+      previewAs.disabled = true;
+      const variantTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Message type" });
+      for (const [id, label2] of [["newMessage", "New email"], ["reply", "Reply"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label2);
         btn.setAttribute("aria-pressed", variant === id ? "true" : "false");
         btn.addEventListener("click", () => {
           variant = id;
           selectedId = firstBlockId(activeTree(history.present, id));
           render();
         });
-        right.append(btn);
+        variantTrack.append(btn);
       }
+      left.append(previewAs, variantTrack);
+      const right = el("div", { class: "sod-bar-group" });
+      const clientTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Client preview" });
+      for (const [id, label2] of [["outlook-desktop", "Outlook desktop"], ["outlook-web", "Outlook web"], ["mobile", "Mobile"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label2);
+        btn.setAttribute("aria-pressed", client === id ? "true" : "false");
+        btn.addEventListener("click", () => {
+          client = id;
+          render();
+        });
+        clientTrack.append(btn);
+      }
+      const themeTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Preview theme" });
+      for (const [id, label2] of [["light", "Light"], ["dark", "Dark"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label2);
+        btn.setAttribute("aria-pressed", theme === id ? "true" : "false");
+        btn.addEventListener("click", () => {
+          theme = id;
+          render();
+        });
+        themeTrack.append(btn);
+      }
+      const fieldsBtn = el("button", { class: "sod-tab", type: "button" }, "Show fields");
+      fieldsBtn.setAttribute("aria-pressed", showFields ? "true" : "false");
+      fieldsBtn.addEventListener("click", () => {
+        showFields = !showFields;
+        render();
+      });
+      right.append(clientTrack, themeTrack, fieldsBtn);
       bar.append(left, right);
       return bar;
     }
@@ -3142,10 +3229,12 @@ var SignOpsDesigner = (() => {
           selectedColumnId,
           person,
           brand,
-          appearance: preview === "dark" ? "dark" : "light",
-          mobile: preview === "mobile",
+          appearance: theme,
+          mobile: client === "mobile",
           reply: variant === "reply",
-          darkMode: history.present.darkMode ?? defaultDarkModeColors()
+          darkMode: history.present.darkMode ?? defaultDarkModeColors(),
+          zoom,
+          showFields
         },
         {
           selectBlock: (id) => {
@@ -3188,6 +3277,10 @@ var SignOpsDesigner = (() => {
             const block = findBlock(tree(), id);
             if (!block) return;
             setTree(updateBlock(tree(), id, { style: { ...block.style, ...patch } }));
+          },
+          setZoom: (next) => {
+            zoom = next;
+            render();
           }
         }
       );
@@ -3380,7 +3473,7 @@ var SignOpsDesigner = (() => {
         setTree(shiftBlockColumn(tree(), selectedId, event.key === "ArrowLeft" ? -1 : 1));
       }
     };
-    const onResize = () => fitEditorPreviews(wrap);
+    const onResize = () => fitEditorPreviews(wrap, zoom, client === "mobile");
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     render();

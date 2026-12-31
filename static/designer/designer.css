@@ -84,7 +84,7 @@
 .sod-tab{height:28px;padding:0 8px;border:0;border-radius:var(--so-radius-md);background:transparent;color:var(--so-muted);font-size:12px;font-weight:500;cursor:pointer;position:relative;z-index:1}
 .sod-tab[aria-pressed="true"]{color:var(--so-ink)}
 .sod-tab-track{position:relative;display:inline-flex;gap:2px;padding:2px;background:rgba(18,23,21,.05);border-radius:var(--so-radius-lg)}
-.sod-tab-ink{position:absolute;top:2px;bottom:2px;left:0;border-radius:var(--so-radius-md);background:#fff;box-shadow:0 0 0 1px var(--sod-line);transition:transform var(--sod-spring),width var(--sod-spring);pointer-events:none}
+.sod-tab[aria-pressed="true"]{background:#fff;box-shadow:0 0 0 1px var(--sod-line);border-radius:var(--so-radius-md)}
 .sod-badge{display:inline-block;padding:2px 8px;border-radius:var(--so-radius-pill);background:var(--so-surface-3, var(--so-bg-tint));color:var(--so-ink-2, var(--so-ink));font:500 11px var(--so-font)}
 .sod-mobile-tabs{display:none;padding:8px 12px}
 .sod-grid{display:grid;grid-template-columns:196px minmax(0,1fr) 280px;min-height:560px;min-width:0}
@@ -99,11 +99,29 @@
 .sod-tool svg{color:var(--so-muted)}
 .sod-layer{display:flex;width:100%;margin:0 0 4px;padding:7px 8px;border:0;border-radius:var(--so-radius-md);background:transparent;color:var(--so-ink);font-size:12px;cursor:pointer;text-align:left}
 .sod-layer:hover,.sod-layer[aria-selected="true"]{background:#fff;box-shadow:0 0 0 1px var(--sod-line)}
-.sod-canvas{padding:16px;background:var(--so-bg-tint);min-width:0}
+.sod-canvas{padding:16px;background:var(--so-bg-tint);min-width:0;position:relative}
 .sod-canvas.dark-stage{background:var(--so-ink)}
-.sod-stage{display:flex;justify-content:center;min-width:0}
+.sod-stage{display:flex;justify-content:center;min-width:0;transform-origin:top center}
+.sod-zoom-100 .sod-stage{transform:scale(1)}
+.sod-zoom-125 .sod-stage{transform:scale(1.25)}
+.sod-zoom-150 .sod-stage{transform:scale(1.5)}
+.sod-zoom-fit .sod-stage{transform:none;width:100%}
+.sod-zoom-fit .sod-mail{max-width:100%}
+.sod-zoom-bar{display:flex;gap:4px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.sod-zoom-bar .sod-tab{min-width:44px}
+.sod-zoom-float{position:absolute;right:16px;bottom:16px;z-index:4;display:inline-flex;align-items:center;gap:2px;padding:3px;background:#fff;border-radius:var(--so-radius-lg);box-shadow:0 0 0 1px var(--sod-line),0 8px 20px rgba(18,23,21,.12)}
+.sod-zoom-float .sod-zoom-label{padding:0 6px;font:500 11px var(--so-font);color:var(--so-muted)}
+.sod-zoom-float .sod-tab{min-width:40px;height:26px}
+.sod-bar-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sod-preview-as{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 10px;border:0;border-radius:var(--so-radius-md);background:#fff;box-shadow:0 0 0 1px var(--sod-line);font:500 12px var(--so-font);color:var(--so-muted);cursor:pointer}
+.sod-preview-as:disabled{opacity:1;cursor:default}
+.sod-preview-as strong{color:var(--so-ink);font-weight:600}
+.sod-preview-as-chevron{color:var(--so-faint);font-size:10px}
+.sod-upload{display:flex;align-items:center;gap:8px}
+.sod-upload-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sod-upload-btn{height:30px}
 .sod-mail{width:100%;max-width:min(640px,100%);background:#fff;border-radius:var(--so-radius-card);box-shadow:0 0 0 1px var(--sod-line),0 10px 30px rgba(18,23,21,.06);overflow:hidden;min-width:0}
-.sod-mail.mobile{max-width:360px}
+.sod-mail.mobile{max-width:360px;transform:none}
 .sod-mail.dark{background:#1C2426;color:#F3F6F6}
 .sod-mail-bar{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--so-surface-2);box-shadow:0 1px 0 var(--sod-line)}
 .sod-mail.dark .sod-mail-bar{background:#243033}
@@ -127,15 +145,19 @@
 .sod-layout-col.selected{box-shadow:0 0 0 1px color-mix(in srgb, var(--so-accent) 45%, transparent)}
 .sod-split{width:8px;border:0;border-radius:var(--so-radius-sm);background:transparent;cursor:col-resize;padding:0}
 .sod-split:hover,.sod-split:focus-visible{background:color-mix(in srgb, var(--so-accent) 35%, transparent)}
-.sod-block{position:relative;display:grid;grid-template-columns:8px minmax(0,1fr) 8px;grid-template-areas:"left body right" "mini mini mini" "keys keys keys";gap:2px;padding:4px;border-radius:var(--so-radius-md);cursor:pointer}
+.sod-block{position:relative;display:grid;grid-template-columns:8px minmax(0,1fr) 8px;grid-template-areas:"left body right" "mini mini mini" "keys keys keys";gap:2px;padding:2px;border-radius:var(--so-radius-sm);cursor:pointer}
 .sod-beside.left{grid-area:left}
 .sod-beside.right{grid-area:right}
-.sod-block-body{grid-area:body}
-.sod-block:hover{background:rgba(18,23,21,.03)}
-.sod-block.selected{background:#fff;box-shadow:0 0 0 1px var(--so-accent);align-items:start}
+.sod-block-body{grid-area:body;border-radius:var(--so-radius-sm);padding:2px;min-width:0;overflow:hidden}
+.sod-block:hover .sod-block-body{background:rgba(18,23,21,.03)}
+.sod-block.selected{align-items:start}
+.sod-block.selected > .sod-block-body{box-shadow:0 0 0 2px var(--so-accent);background:#fff}
 .sod-block.dragging{opacity:.45}
+.sod-block-tag{position:absolute;left:10px;top:-10px;z-index:2;padding:1px 6px;border-radius:var(--so-radius-pill);background:var(--so-accent);color:#fff;font:600 10px var(--so-font);pointer-events:none}
+.sod-draft{display:inline-block;padding:2px 8px;border-radius:var(--so-radius-pill);background:var(--so-warn-soft);color:var(--so-warn);font:600 11px var(--so-font);margin-left:8px}
+.sod-top-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sod-top-title .sod-back{font:500 12px var(--so-font);color:var(--so-accent);background:none;border:0;cursor:pointer;padding:0}
 .sod-beside{border-radius:var(--so-radius-sm);min-height:100%}
-.sod-block-body{min-width:0;overflow:hidden}
 .sod-inline{min-height:22px;padding:2px 4px;border-radius:var(--so-radius-sm);outline:none;box-shadow:0 0 0 1px var(--so-accent);background:#fff;white-space:pre-wrap}
 .sod-inline-tokens{margin-top:6px;max-height:48px;overflow:auto}
 .sod-mini{display:none;grid-area:mini;justify-self:end;position:static;z-index:2;gap:2px;margin-top:4px;padding:3px;background:#fff;border-radius:var(--so-radius-md);box-shadow:0 0 0 1px var(--sod-line)}
