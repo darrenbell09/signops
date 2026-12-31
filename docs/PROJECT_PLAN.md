@@ -414,7 +414,7 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
-| 2026-12-31 | Brand social icons bake a white rounded tile into the PNG so X/website/GitHub stay visible in Outlook on the web dark mode (which ignores CSS icon swaps). Mono sets keep the light/dark swap. Pin `signops-designer` @ f517730 (designer #11). |
+| 2026-12-31 | Brand social icons bake a white rounded tile into the PNG so X/website/GitHub stay visible in Outlook on the web dark mode (which ignores CSS icon swaps). Mono sets keep the light/dark swap. Pin `signops-designer` @ a4df57a (designer #11). |
 | 2026-12-31 | Overview Activity timestamps show viewer-local time with short time-zone label (aligned with audit `fmtAudit`). |
 | 2026-12-31 | Collapse empty image columns when rendering signatures (#56): designer omits empty photo/logo columns and gaps; Python merge expands the surviving column to full width; pin `signops-designer` @ 621fcb6. |
 | 2026-12-30 | **v0.4.1 item:** email dark-mode colors for visual signatures — mid-contrast light inline baseline, `color-scheme` meta + `@media (prefers-color-scheme: dark)` / Outlook.com `[data-ogsc]` allowlisted CSS through the sanitizer, designer dark text/link/icon overrides with brand-derived defaults, dual social icon variants when `PUBLIC_BASE_URL` is https. Per-client support table in the README (Apple Mail / Outlook Mac+iOS adapt; Gmail often strips style and may invert; classic Outlook Windows stays light). |

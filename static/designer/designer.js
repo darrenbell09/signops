@@ -1718,11 +1718,14 @@ var SignOpsDesigner = (() => {
     if (appearance === "dark" && color === "muted") return "dark-muted";
     return color;
   }
+  function brandSocialIconSrc(network) {
+    return `/static/designer/social/brand/${network}.png`;
+  }
   function socialIconSrc(item2, block, appearance) {
     const network = item2.network;
     switch (block.iconStyle) {
       case "brand":
-        return `/static/designer/social/brand/${network}.png`;
+        return brandSocialIconSrc(network);
       case "mono":
         return `/static/designer/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;
       case "badge-circle":
@@ -2661,16 +2664,8 @@ var SignOpsDesigner = (() => {
     pane.append(el("p", { class: "sod-label" }, "NETWORKS"));
     pane.append(el("p", { class: "sod-note" }, "An icon stays hidden until its profile field or https URL has a link."));
     for (const item2 of block.networks) pane.append(itemRow(item2, block.networks, patchNetworks));
-    const add = el("div", { class: "sod-social-add" });
-    const select = el("select", { "aria-label": "Network to add" });
-    for (const network of SOCIAL_NETWORKS) select.append(el("option", { value: network.id }, network.label));
-    const button = el("button", { class: "sod-btn", type: "button" }, "Add network");
-    button.addEventListener("click", () => {
-      if (!isSocialNetwork(select.value)) return;
-      patchNetworks(addSocialItem(block.networks, select.value));
-    });
-    add.append(select, button);
-    pane.append(add);
+    pane.append(el("p", { class: "sod-label" }, "ADD NETWORK"));
+    pane.append(networkPicker(block.networks, patchNetworks));
     pane.append(field2("Icon style", segment(["Brand", "Mono", "Circle", "Square"], styleLabel(block.iconStyle), (value) => {
       if (value === "Brand") patchBlock({ iconStyle: "brand" });
       if (value === "Mono") patchBlock({ iconStyle: "mono" });
@@ -2678,6 +2673,34 @@ var SignOpsDesigner = (() => {
       if (value === "Square") patchBlock({ iconStyle: "badge-square" });
     })));
     if (block.iconStyle !== "brand") pane.append(field2("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
+  }
+  function networkPicker(items, patch) {
+    const used = new Set(items.map((item2) => item2.network));
+    const grid = el("div", { class: "sod-social-picker", role: "group", "aria-label": "Add network" });
+    for (const network of SOCIAL_NETWORKS) {
+      const added = used.has(network.id);
+      const btn = el("button", {
+        class: `sod-social-pick${added ? " is-added" : ""}`,
+        type: "button",
+        "aria-label": added ? `${network.label} already added` : `Add ${network.label}`
+      });
+      if (added) btn.disabled = true;
+      const icon2 = el("img", {
+        class: "sod-social-pick-icon",
+        src: brandSocialIconSrc(network.id),
+        alt: "",
+        width: "26",
+        height: "26",
+        decoding: "async"
+      });
+      const label = el("span", { class: "sod-social-pick-label" }, network.label);
+      btn.append(icon2, label);
+      if (!added) {
+        btn.addEventListener("click", () => patch(addSocialItem(items, network.id)));
+      }
+      grid.append(btn);
+    }
+    return grid;
   }
   function styleLabel(style) {
     switch (style) {
