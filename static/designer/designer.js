@@ -3357,7 +3357,7 @@ var SignOpsDesigner = (() => {
       const sendTest = el("button", { class: "sod-btn", type: "button" }, "Send test to me");
       sendTest.disabled = true;
       sendTest.title = "Send test needs a wired SignOps endpoint.";
-      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Publish", "data-hint": "Publish", "data-key": shortcutLabel("S") }, "Publish");
+      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Publish", "data-key": shortcutLabel("S") }, "Publish");
       saveBtn.disabled = saving || showGallery;
       saveBtn.addEventListener("click", () => publish());
       actions.append(modeTrack, undoBtn, redoBtn);
@@ -3950,7 +3950,12 @@ var SignOpsDesigner = (() => {
         });
         return title;
       }
-      const input = el("input", { class: "sod-name-input", type: "text", "aria-label": "Template name" });
+      const input = el("input", {
+        class: "sod-name-input",
+        type: "text",
+        "aria-label": "Template name",
+        maxlength: "200"
+      });
       input.value = history.present.name;
       const commitName = () => {
         const next = input.value.trim() || history.present.name;
@@ -3999,7 +4004,12 @@ var SignOpsDesigner = (() => {
       head.append(el("h2", {}, "Name this template"));
       const body = el("div", { class: "sod-modal-body" });
       body.append(el("p", { class: "sod-note" }, "Give this template a name before publishing."));
-      const input = el("input", { class: "sod-name-input", type: "text", "aria-label": "Template name" });
+      const input = el("input", {
+        class: "sod-name-input",
+        type: "text",
+        "aria-label": "Template name",
+        maxlength: "200"
+      });
       input.value = isPlaceholderName(history.present.name) ? "" : history.present.name;
       input.placeholder = "Template name";
       body.append(input);

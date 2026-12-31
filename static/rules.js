@@ -820,7 +820,7 @@ function openRuleDialog(mode, opts, opener) {
     dlg.replaceChildren();
     const head = el("div", "", "drawer-head");
     head.append(el("h2", title(), "", { id: "ruleDialogTitle" }));
-    head.append(button("✕", "btn ghost small", tryClose, { "aria-label": "Close" }));
+    head.append(button("×", "drawer-close", tryClose, { "aria-label": "Close" }));
     dlg.append(head);
     if (mode === "fix" && rule) {
       dlg.append(el("p", `${rule.label || rule.group_external_id} no longer exists. Pick a replacement or delete the rule.`, "status"));
@@ -991,6 +991,22 @@ function openRuleDialog(mode, opts, opener) {
 }
 
 const previewCache = new Map();
+function previewPlaceholder(detail = "No preview yet") {
+  const box = el("div", "", "sig-preview-empty");
+  box.append(
+    el("span", "", "sig-preview-empty-icon", { "aria-hidden": "true" }),
+    el("p", detail, "sig-preview-empty-label"),
+  );
+  return box;
+}
+
+function previewLooksEmpty(html) {
+  if (!html || !String(html).trim()) return true;
+  // Strip tags/entities; treat whitespace-only markup as empty.
+  const text = String(html).replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+  return text.length < 2;
+}
+
 export async function fillPreview(card, tid) {
   card.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
@@ -1000,14 +1016,15 @@ export async function fillPreview(card, tid) {
       html = data.preview_html || data.html;
       previewCache.set(tid, html);
     }
+    if (previewLooksEmpty(html)) {
+      card.replaceChildren(previewPlaceholder());
+      return;
+    }
     // Server-rendered template for a fixed sample person, in a sandbox: no scripts, no same-origin.
     const frame = sandboxFrame(html, "Template preview (sample person)", "");
     card.replaceChildren(frame);
   } catch {
-    const t = templates().find((x) => x.id === tid);
-    const bits = t ? [t.show_logo && "Logo", t.show_photo && "Photo", t.cta_label && `CTA: ${t.cta_label}`,
-      t.social_linkedin && "LinkedIn", t.social_x && "X", t.social_website && "Website"].filter(Boolean) : [];
-    card.replaceChildren(el("p", bits.join(" · ") || "No preview available.", "meta"));
+    card.replaceChildren(previewPlaceholder());
   }
 }
 
@@ -1503,7 +1520,7 @@ export async function openExplain(employeeId, opener) {
   function header() {
     const head = el("div", "", "drawer-head");
     head.append(el("h2", "Why this template?", "", { id: "explainDialogTitle" }));
-    head.append(button("✕", "btn ghost small", () => dlg.close(), { "aria-label": "Close" }));
+    head.append(button("×", "drawer-close", () => dlg.close(), { "aria-label": "Close" }));
     return head;
   }
 

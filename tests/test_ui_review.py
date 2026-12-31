@@ -12,8 +12,14 @@ from tests.ui_helpers import code, needs_node, run_js
 def test_designer_saves_schema2_json_without_client_html():
     payload = run_js("designer-model.js", 'm.visualPayload({ name: "T", html_body: "<p>x</p>" }, "{}")')
     assert payload == {"name": "T", "editor_mode": "visual", "visual_json": "{}", "html_body": None, "compact_html": None}
+    renamed = run_js(
+        "designer-model.js",
+        'm.visualPayload({ name: "T" }, JSON.stringify({ schemaVersion: 2, name: "Desk card", newMessage: [], reply: [] }))',
+    )
+    assert renamed["name"] == "Desk card"
     host = code("designer-host.js")
     assert "tpl = saved;" in host and "templateForm" not in host
+    assert 'setStatus("Template saved.", "ok")' not in host.split("async function saveVisual")[1].split("async function toVisual")[0]
 
 
 def test_locked_console_does_not_render_screens():

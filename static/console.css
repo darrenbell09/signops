@@ -159,15 +159,30 @@ dialog.palette {
 .menu-item { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; white-space: nowrap; cursor: pointer; }
 .menu-item:hover { background: rgba(17, 24, 28, 0.06); }
 .facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px var(--space-4); margin: 0; font-size: var(--text-sm); }
-.facts dt { color: var(--muted); }
+/* Basecoat remaps --muted to a near-white surface; use the faint text token directly. */
+.facts dt { color: var(--so-faint); opacity: 1; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Signatures */
 .sig-list { display: grid; gap: var(--space-4); }
 .sig-card { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3); transition: box-shadow var(--ease); }
 .sig-card:hover { box-shadow: var(--elev-2); }
-.sig-preview { margin: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); padding: 6px; }
+.sig-preview { margin: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); padding: 6px; min-height: 180px; background: #fff; }
 .sig-preview iframe { width: 125%; height: 300px; transform: scale(0.8); transform-origin: 0 0; margin-bottom: -60px; }
+.sig-preview-empty {
+  display: grid; place-items: center; gap: 10px; min-height: 168px; padding: 24px 12px;
+  color: var(--so-faint); text-align: center;
+}
+.sig-preview-empty-icon {
+  width: 36px; height: 36px; border-radius: 8px;
+  background:
+    linear-gradient(135deg, transparent 46%, var(--so-faint) 46%, var(--so-faint) 54%, transparent 54%),
+    linear-gradient(45deg, transparent 46%, var(--so-faint) 46%, var(--so-faint) 54%, transparent 54%),
+    var(--so-surface-2);
+  box-shadow: inset 0 0 0 1px var(--so-line);
+  opacity: 1;
+}
+.sig-preview-empty-label { margin: 0; font-size: var(--text-sm); color: var(--so-faint); opacity: 1; }
 .sig-body { display: grid; gap: 20px; align-content: start; padding: var(--space-3) var(--space-3) var(--space-3) 0; }
 .sig-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .sig-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -199,7 +214,7 @@ dialog.drawer {
   background: var(--surface);
 }
 dialog.drawer[open] { opacity: 1; }
-dialog.drawer > * { margin-top: 0; }
+dialog.drawer > * { margin-top: 0; border: 0; }
 dialog.drawer > .drawer-body { overflow-y: auto; }
 .inspect-preview iframe { height: 320px; }
 h2.first { margin-top: 0; }

@@ -28,9 +28,34 @@ export function readDesign(raw) {
   return doc;
 }
 
+// Keep in sync with signops-designer PLACEHOLDER_NAMES / isPlaceholderName.
+const PLACEHOLDER_NAMES = new Set(
+  ["", "new template", "signature", "untitled", "untitled signature"].map((n) => n.trim().toLowerCase()),
+);
+
+// Prefer the designer's renamed doc.name when it is a real, API-safe name (≤200).
+export function nameFromVisualDoc(tpl, json) {
+  let doc = null;
+  try {
+    doc = typeof json === "string" ? JSON.parse(json) : json;
+  } catch {
+    return tpl.name;
+  }
+  const next = String(doc?.name || "").trim().slice(0, 200);
+  if (!next || PLACEHOLDER_NAMES.has(next.toLowerCase())) return tpl.name;
+  return next;
+}
+
 // Visual saves carry JSON only. The server compiles the HTML that is sent.
 export function visualPayload(tpl, json, extra = {}) {
-  return { name: tpl.name, editor_mode: "visual", visual_json: json, html_body: null, compact_html: null, ...extra };
+  return {
+    name: nameFromVisualDoc(tpl, json),
+    editor_mode: "visual",
+    visual_json: json,
+    html_body: null,
+    compact_html: null,
+    ...extra,
+  };
 }
 
 export function detachPayload(extra = {}) {

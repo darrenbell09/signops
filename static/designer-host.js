@@ -74,7 +74,8 @@ export function openDesigner(root, lib, ctx) {
     }
     savedKey = designKey(json);
     dirty = !!handle && designKey(handle.save()) !== savedKey;
-    setStatus("Template saved.", "ok");
+    // Designer already shows an inline "Template saved." note; skip the toast so it
+    // does not cover the social inspector tiles.
   }
 
   async function toVisual(restore) {

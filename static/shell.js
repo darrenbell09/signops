@@ -71,16 +71,22 @@ export function routeCommands(go) {
   return out;
 }
 
-// Sliding indicator behind the active sub-tab.
+// Sliding indicator behind the active sub-tab. Layout can lag one frame after a
+// hidden→shown switch, so measure after paint when the active tab has no width yet.
 export function moveIndicator(nav) {
-  const active = $(".subtab.active", nav);
-  if (nav.hidden || !active || !active.offsetWidth) return;
-  let ink = $(".subnav-ink", nav);
-  if (!ink) {
-    ink = el("span", "", "subnav-ink", { "aria-hidden": "true" });
-    nav.prepend(ink);
-  }
-  ink.style.width = `${active.offsetWidth}px`;
-  ink.style.transform = `translateX(${active.offsetLeft}px)`;
-  nav.classList.add("has-ink");
+  const place = () => {
+    const active = $(".subtab.active", nav);
+    if (nav.hidden || !active || !active.offsetWidth) return false;
+    let ink = $(".subnav-ink", nav);
+    if (!ink) {
+      ink = el("span", "", "subnav-ink", { "aria-hidden": "true" });
+      nav.prepend(ink);
+    }
+    ink.style.width = `${active.offsetWidth}px`;
+    ink.style.transform = `translateX(${active.offsetLeft}px)`;
+    nav.classList.add("has-ink");
+    return true;
+  };
+  if (place()) return;
+  requestAnimationFrame(() => place());
 }

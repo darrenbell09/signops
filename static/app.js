@@ -1066,7 +1066,7 @@ async function openSharedMailbox(emp, opener) {
   dlg.replaceChildren();
   const head = el("div", "", "drawer-head");
   head.append(el("h2", "Shared & delegates", "", { id: "sharedMailboxDialogTitle" }));
-  head.append(button("Close", "btn ghost small", () => dlg.close()));
+  head.append(button("×", "drawer-close", () => dlg.close(), { "aria-label": "Close" }));
   const body = el("div", "", "drawer-body");
   dlg.append(head, body);
   body.append(el("p", personLabel(emp), "meta"));

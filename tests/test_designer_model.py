@@ -42,6 +42,30 @@ def test_payloads_are_accepted_by_the_api(env):
     assert r.status_code == 200, r.text
 
 
+def test_visual_payload_renames_template_from_doc_name(env):
+    """Designer rename lives in visual_json.name; visualPayload must send it as the API name."""
+    seed_world()
+    created = env.post(
+        "/api/templates",
+        headers=AUTH,
+        json={"name": "Original", "editor_mode": "visual", "starter_layout": "classic_logo_details"},
+    ).json()
+    doc = json.loads(created["visual_json"])
+    doc["name"] = "  Partner desk  "
+    payload = js(f"m.visualPayload({json.dumps({'name': created['name']})}, {json.dumps(json.dumps(doc))})")
+    assert payload["name"] == "Partner desk"
+    saved = env.patch(f"/api/templates/{created['id']}", headers=AUTH, json=payload).json()
+    assert saved["name"] == "Partner desk"
+    listed = {t["id"]: t["name"] for t in env.get("/api/templates", headers=AUTH).json()}
+    assert listed[created["id"]] == "Partner desk"
+    # Placeholder / empty doc names keep the existing template name.
+    doc["name"] = "Signature"
+    keep = js(f"m.visualPayload({json.dumps({'name': 'Keep me'})}, {json.dumps(json.dumps(doc))})")
+    assert keep["name"] == "Keep me"
+    doc["name"] = "x" * 250
+    assert len(js(f"m.visualPayload({json.dumps({'name': 'T'})}, {json.dumps(json.dumps(doc))})")["name"]) == 200
+
+
 def test_design_key_ignores_the_name():
     a, b = {**design(), "name": "a"}, {**design(), "name": "b"}
     assert js(f"[m.designKey({json.dumps(json.dumps(a))}), m.designKey({json.dumps(json.dumps(b))})].every((k, _, all) => k === all[0])")
