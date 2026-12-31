@@ -216,6 +216,11 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 
 /* Designer host */
 .designer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
+.designer-overflow { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+.designer-overflow details.menu { position: relative; }
+.designer-overflow details.menu > summary { list-style: none; cursor: pointer; }
+.designer-overflow details.menu > summary::-webkit-details-marker { display: none; }
+.designer-overflow details.menu[open] .btn.ghost { display: inline-flex; margin-top: 6px; }
 .designer-bar select { width: auto; max-width: 260px; }
 .designer-bar .check { margin: 0; }
 .designer-warning { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--warn-soft); }

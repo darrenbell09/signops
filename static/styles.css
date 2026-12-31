@@ -229,6 +229,12 @@ strong { font-weight: 600; }
 .tab.active .nav-icon { background: var(--accent); }
 
 main { width: 100%; max-width: 1220px; min-width: 0; padding: var(--space-6) 40px 72px; }
+body.designer-open main { max-width: none; padding: 12px 16px 24px; }
+body.designer-open #panel-template > h1,
+body.designer-open #panel-template > .lede,
+body.designer-open #panel-template > .template-picker-row,
+body.designer-open .subnav { display: none; }
+body.designer-open #builderRoot { width: 100%; min-width: 0; }
 .shell > .top + main { grid-column: 1 / -1; justify-self: center; }
 main.shell { display: block; min-height: 0; } /* /setup and /login have no console-nav. */
 .panel { display: none; }

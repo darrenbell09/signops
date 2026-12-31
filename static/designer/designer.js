@@ -2221,11 +2221,13 @@ var SignOpsDesigner = (() => {
   function renderBlock2(block, state, actions, width) {
     const selected = state.selectedId === block.id;
     const editing = selected && block.type === "text";
+    const media = block.type === "logo" || block.type === "photo";
     const card = el("div", {
-      class: `sod-block${selected ? " selected" : ""}`,
+      class: `sod-block${selected ? " selected" : ""}${media ? " sod-media" : ""}`,
       draggable: editing ? "false" : "true",
       tabindex: "0",
-      "data-block": block.id
+      "data-block": block.id,
+      "data-type": block.type
     });
     card.addEventListener("dragstart", (event) => {
       event.dataTransfer?.setData("text/plain", `block:${block.id}`);
@@ -2244,7 +2246,7 @@ var SignOpsDesigner = (() => {
     card.addEventListener("click", (event) => {
       event.stopPropagation();
       const target = event.target;
-      if (target instanceof HTMLElement && target.closest("a")) event.preventDefault();
+      if (target instanceof HTMLElement && target.closest("a") && !target.closest(".sod-add-logo")) event.preventDefault();
       if (selected) return;
       actions.selectBlock(block.id);
     });
@@ -2264,7 +2266,11 @@ var SignOpsDesigner = (() => {
       card.append(el("span", { class: "sod-block-tag", "aria-hidden": "true" }, tag));
     }
     const body = el("div", { class: "sod-block-body" });
-    if (editing) {
+    if (block.type === "logo" && !state.brand.logoUrl) {
+      const add = el("a", { class: "sod-add-logo", href: "#assets" }, "Add logo");
+      add.addEventListener("click", (event) => event.stopPropagation());
+      body.append(add);
+    } else if (editing) {
       const edit = el("div", { class: "sod-inline", contenteditable: "true", role: "textbox", "aria-label": "Edit text" });
       edit.textContent = block.content;
       const publish = () => actions.draftText(block.id, edit.textContent ?? "");

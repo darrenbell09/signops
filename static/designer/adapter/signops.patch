@@ -1,5 +1,5 @@
 diff --git a/src/editor/canvas.ts b/src/editor/canvas.ts
-index 56c696d..b5bea1a 100644
+index a208d83..eb3b71f 100644
 --- a/src/editor/canvas.ts
 +++ b/src/editor/canvas.ts
 @@ -1,6 +1,7 @@
@@ -57,10 +57,10 @@ index 56c696d..b5bea1a 100644
    const selected = state.selectedId === block.id;
 -  const editing = selected && (block.type === "text" || block.type === "legal");
 +  const editing = selected && block.type === "text";
+   const media = block.type === "logo" || block.type === "photo";
    const card = el("div", {
-     class: `sod-block${selected ? " selected" : ""}`,
-     draggable: editing ? "false" : "true",
-@@ -265,7 +273,10 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
+     class: `sod-block${selected ? " selected" : ""}${media ? " sod-media" : ""}`,
+@@ -271,7 +279,10 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
        appearance: state.appearance,
        mobile: state.mobile,
        darkMode: state.darkMode,
@@ -71,7 +71,7 @@ index 56c696d..b5bea1a 100644
    }
    const mini = el("div", { class: "sod-mini", role: "toolbar", "aria-label": `${block.type} actions` });
    const action = (label: string, name: "up" | "down" | "copy" | "trash", run: () => void, key?: string) => {
-@@ -296,6 +307,7 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
+@@ -298,6 +309,7 @@ function renderBlock(block: Block, state: CanvasState, actions: CanvasActions):
      });
      mini.prepend(bold);
    }
