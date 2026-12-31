@@ -1,4 +1,4 @@
-signops-designer ed29344156a7313bc710dab675bc840b40e62403
+signops-designer 198a69c1523e86f470f36f38152264c5b0b55210
 Built by build.sh from that commit plus adapter/signops.patch and adapter/signops.ts.
 sha256 of every vendored file:
 8034b89128497b9c92d75b860846918b8c41d5c3fe8e7e93d297db2f95807404  LICENSE
