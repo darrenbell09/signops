@@ -117,3 +117,7 @@ def test_social_icons_are_public_static(client):
         assert r.status_code == 200, net
         assert r.headers["content-type"].startswith("image/")
         assert "script-src 'self'" in r.headers["content-security-policy"]
+        # Brand tiles are @2x of the ~26px rendered size (52×52 IHDR).
+        assert r.content[0:8] == b"\x89PNG\r\n\x1a\n"
+        assert int.from_bytes(r.content[16:20], "big") == 52
+        assert int.from_bytes(r.content[20:24], "big") == 52

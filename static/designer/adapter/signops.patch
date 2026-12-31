@@ -846,13 +846,15 @@ diff -ruN patch-a/src/render/html.ts patch-b/src/render/html.ts
 diff -ruN patch-a/src/render/social.ts patch-b/src/render/social.ts
 --- patch-a/src/render/social.ts	2026-12-31 19:34:25.000000000 +0000
 +++ patch-b/src/render/social.ts	2026-12-31 19:35:05.724993817 +0000
-@@ -101,13 +101,13 @@
+@@ -99,14 +99,14 @@
    const network = item.network;
    switch (block.iconStyle) {
      case "brand":
--      if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `./assets/social/white/${network}.png`;
+-      // Brand PNGs bake a white rounded tile into the image, so the same asset
+-      // stays readable on light and dark panes (no CSS / white-variant swap).
 -      return `./assets/social/brand/${network}.png`;
-+      if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `/static/designer/social/white/${network}.png`;
++      // Brand PNGs bake a white rounded tile into the image, so the same asset
++      // stays readable on light and dark panes (no CSS / white-variant swap).
 +      return `/static/designer/social/brand/${network}.png`;
      case "mono":
 -      return `./assets/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;

@@ -11,9 +11,6 @@ from app.visual_v2_html import (
 )
 from app.visual_v2_parse import SOCIAL_LABELS
 
-# Brand social marks that are near-black and need a light variant in dark mode.
-_DARK_BRANDS = frozenset({"x", "github", "tiktok", "threads", "website"})
-
 SHORT_LABELS = {
     "email": "E", "phone": "T", "mobile": "M", "website_url": "W",
     "office": "Office", "company": "Company", "department": "Dept", "job_title": "Title",
@@ -165,11 +162,11 @@ def _social(b: dict, ctx: Ctx) -> str:
                     light_folder=light_folder, dark_folder=dark_folder,
                 )
             else:
-                # Brand icons: swap near-black marks to white; keep colorful brands as-is.
-                dark_folder = "white" if network in _DARK_BRANDS else "brand"
+                # Brand PNGs bake a white rounded tile into the image, so one
+                # asset stays readable when Outlook strips CSS / ignores swaps.
                 body = _social_icon_pair(
                     ctx, network, label, icon,
-                    light_folder="brand", dark_folder=dark_folder,
+                    light_folder="brand", dark_folder="brand",
                 )
             body = link(href, body)
         else:

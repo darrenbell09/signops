@@ -362,7 +362,7 @@ var SignOpsDesigner = (() => {
           labelStyle: "none"
         };
       case "social":
-        return { ...base, type, networks: defaultSocialItems(), iconStyle: "brand", size: 22, color: "ink", iconGap: 6 };
+        return { ...base, type, networks: defaultSocialItems(), iconStyle: "brand", size: 26, color: "ink", iconGap: 6 };
       case "banner":
         return {
           ...base,
@@ -1279,7 +1279,7 @@ var SignOpsDesigner = (() => {
           type,
           networks: parseSocialItems(raw.networks),
           iconStyle: parseSocialIconStyle(raw.iconStyle),
-          size: clampInt(raw.size, 16, 36, 22),
+          size: clampInt(raw.size, 16, 36, 26),
           color: isBrandColor(raw.color) ? raw.color : "primary",
           iconGap: clampInt(raw.iconGap, 0, 16, 6)
         };
@@ -1643,7 +1643,6 @@ var SignOpsDesigner = (() => {
   }
 
   // src/render/social.ts
-  var DARK_BRANDS = /* @__PURE__ */ new Set(["x", "github", "tiktok", "threads"]);
   function safeHex2(value, fallback) {
     return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
   }
@@ -1723,7 +1722,6 @@ var SignOpsDesigner = (() => {
     const network = item2.network;
     switch (block.iconStyle) {
       case "brand":
-        if (appearance === "dark" && (DARK_BRANDS.has(network) || network === "website")) return `/static/designer/social/white/${network}.png`;
         return `/static/designer/social/brand/${network}.png`;
       case "mono":
         return `/static/designer/social/mono/${monoFolder(block.color, appearance)}/${network}.png`;

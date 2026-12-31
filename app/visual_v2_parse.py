@@ -124,7 +124,7 @@ def _block_fields(btype: str, raw: dict) -> dict:
         return {
             "networks": _social_items(get("networks")),
             "iconStyle": choice(get("iconStyle"), _ICON_STYLES, "brand"),
-            "size": integer(get("size"), 16, 36, 22),
+            "size": integer(get("size"), 16, 36, 26),
             "color": choice(get("color"), BRAND_COLORS, "primary"),
             "iconGap": integer(get("iconGap"), 0, 16, 6),
         }

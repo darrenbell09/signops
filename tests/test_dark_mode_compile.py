@@ -132,7 +132,7 @@ def test_social_icons_emit_light_and_dark_variants():
         "iconStyle": "brand",
         "networks": [{"network": "linkedin", "link": {"kind": "token", "token": "linkedin_url"}}],
     })
-    # LinkedIn brand is colorful on both themes — single image, no swap pair.
+    # Tiled brand icons: one PNG for light and dark — no CSS swap pair.
     assert "/social/brand/linkedin.png" in stored
     assert 'class="so-icon-light"' not in stored
     stored_x, _ = sanitized({
@@ -140,10 +140,9 @@ def test_social_icons_emit_light_and_dark_variants():
         "iconStyle": "brand",
         "networks": [{"network": "x", "link": {"kind": "url", "url": "https://x.com/acme"}}],
     })
-    # Near-black brand marks swap to the white variant in dark mode.
-    assert 'class="so-icon-light"' in stored_x and 'class="so-icon-dark"' in stored_x
-    assert "/social/brand/x.png" in stored_x and "/social/white/x.png" in stored_x
-    assert "display:none" in stored_x
+    assert 'class="so-icon-light"' not in stored_x and 'class="so-icon-dark"' not in stored_x
+    assert "/social/brand/x.png" in stored_x
+    assert "/social/white/x.png" not in stored_x
     assert "https://www.linkedin.com/in/ada" in final
 
 
