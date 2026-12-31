@@ -1,4 +1,4 @@
 # Copied from signops-designer (source of truth).
 # Keep static/tokens/signops.tokens.{css,json} byte-identical to that commit's tokens/.
 # When bumping the designer pin, re-copy those two files and update this SHA.
-signops-designer ea6f4407fb82763450b73f34934727f99b1824ca
+signops-designer ed29344156a7313bc710dab675bc840b40e62403

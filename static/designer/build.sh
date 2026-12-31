@@ -6,7 +6,7 @@
 #   ... bash static/designer/build.sh --write  rebuild and replace the committed files
 set -euo pipefail
 OUT="$(cd "$(dirname "$0")" && pwd)"
-SHA="ea6f4407fb82763450b73f34934727f99b1824ca"
+SHA="ed29344156a7313bc710dab675bc840b40e62403"
 MODE="${1:-}"
 
 fail() { echo "error: $*" >&2; exit 1; }
