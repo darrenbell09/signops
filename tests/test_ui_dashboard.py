@@ -33,7 +33,10 @@ def test_dashboard_is_the_landing_screen():
     css = read("dashboard.css")
     assert "gap: 16px" in css
     assert ".ov-cov-empty-row" in css
-    assert ".checks" in css and "flex-direction: column" in css
+    assert ".ov-block .checks" in css and "flex-direction: column" in css
+    assert "align-items: stretch" in css
+    assert ".ov-block .check" in css and "width: 100%" in css
+    assert "margin-left: auto" in css
 
 
 @needs_node

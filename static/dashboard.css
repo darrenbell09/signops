@@ -316,23 +316,33 @@
 .ev-title { color: var(--so-ink); }
 .ev-actor { color: var(--so-muted); font-size: var(--so-text-xs); }
 
-.checks {
+/* Scope under .ov-block so global form `.checks` / `.check` (inline-flex + centered wrap) cannot shrink/center rows. */
+.ov-block .checks {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
 }
-.check {
+.ov-block .check {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--so-space-2);
+  width: 100%;
+  box-sizing: border-box;
   padding: 8px 0;
   border-bottom: 1px solid var(--so-line);
   font-size: var(--so-text-sm);
+  text-align: left;
 }
-.check:last-child { border-bottom: 0; }
-.check-mark {
+.ov-block .check:last-child { border-bottom: 0; }
+.ov-block .check-mark {
   width: 18px;
   height: 18px;
   border-radius: 4px;
@@ -342,22 +352,30 @@
   justify-content: center;
   font-size: 11px;
   font-weight: 700;
-  flex: none;
+  flex: 0 0 auto;
   color: transparent;
   background: transparent;
 }
-.check.is-done .check-mark {
+.ov-block .check.is-done .check-mark {
   background: var(--so-ok);
   border-color: var(--so-ok);
   color: #fff;
 }
-.check.is-done .check-label { color: var(--so-muted); }
-.check.is-next .check-label { font-weight: 600; }
-.check-label { flex: 1; min-width: 0; }
-.check-meta,
-.check .link-btn,
-.check .link-quiet { margin-left: auto; flex: none; }
-.check-meta { color: var(--so-muted); }
+.ov-block .check.is-done .check-label { color: var(--so-muted); }
+.ov-block .check.is-next .check-label { font-weight: 600; }
+.ov-block .check-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+.ov-block .check-meta,
+.ov-block .check .link-btn,
+.ov-block .check .link-quiet {
+  margin-left: auto;
+  flex: 0 0 auto;
+  text-align: right;
+}
+.ov-block .check-meta { color: var(--so-muted); }
 .ov-sample-pill {
   background: var(--so-surface-3);
   color: var(--so-ink-2);
