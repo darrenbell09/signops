@@ -6,8 +6,13 @@
   <title>SignOps — IT signature control</title>
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/basecoat.css" />
   <link rel="stylesheet" href="/static/console.css" />
   <link rel="stylesheet" href="/static/designer/designer.css" />
+  <script src="/static/vendor/basecoat/basecoat.min.js" defer></script>
+  <script src="/static/vendor/basecoat/dropdown-menu.min.js" defer></script>
+  <script src="/static/vendor/basecoat/tabs.min.js" defer></script>
+  <script src="/static/vendor/basecoat/toast.min.js" defer></script>
 </head>
 <body class="is-locked">
   <div class="shell">
@@ -20,7 +25,7 @@
         </div>
       </div>
       <div class="top-actions">
-        <button type="button" class="palette-launch" id="paletteLaunch" aria-keyshortcuts="Meta+K Control+K" hidden>Jump to <kbd>⌘K</kbd></button>
+        <button type="button" class="palette-launch" id="paletteLaunch" aria-keyshortcuts="Meta+K Control+K" hidden>Jump to <kbd id="paletteLaunchKeys">Ctrl K</kbd></button>
         <span class="meta" id="coverageMeta" hidden></span>
         <div class="top-meta" id="sessionMeta">
           <button type="button" class="session-toggle is-locked" id="sessionToggle" hidden aria-pressed="false">
@@ -35,10 +40,10 @@
       </div>
     </header>
 
-    <nav class="sidebar" aria-label="Console" inert>
+    <nav class="console-nav" aria-label="Console" inert>
       <div class="nav-group">
         <p class="nav-label">Monitor</p>
-        <button type="button" class="tab active" data-tab="dashboard"><span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>Dashboard</button>
+        <button type="button" class="tab active" data-tab="dashboard"><span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>Overview</button>
         <button type="button" class="tab" data-tab="setup"><span class="nav-icon" data-icon="setup" aria-hidden="true"></span>Setup</button>
       </div>
       <div class="nav-group">
@@ -413,6 +418,7 @@
         <p class="lede">Deploy signatures centrally so licensed users never paste HTML.</p>
         <h2 class="first">Centralized IT rollout (no end-user action)</h2>
         <p class="meta rollout-connectors-lede">These paths cover web, desktop, and (with the transport rule) mobile and third-party clients. Status reflects this install’s configuration.</p>
+        <p class="meta" id="rolloutProviderHint" hidden>Connect a directory to see the delivery channels for this tenant.</p>
         <div class="card-list rollout-connectors" id="rolloutConnectors">
           <article class="card" id="rolloutOutlook">
             <div class="section-head">

@@ -6,7 +6,7 @@ import { activeRoute, initShell, revealConsole, routeCommands, showRoute } from 
 import { closePalette, initPalette } from "./palette.js";
 import { confirmAction } from "./confirm.js";
 import { clearDashboard, initDashboard, showDashboard } from "./dashboard.js";
-import { coverage } from "./overview.js";
+import { channelForProvider, coverage, tenantProvider } from "./overview.js";
 import { blankDocument, clearSignatures, initSignatures, showSignatures } from "./signatures.js";
 import { loadDesigner, openDesigner } from "./designer-host.js";
 import { clearAccess, initAccess, showAccess } from "./access.js";
@@ -67,12 +67,21 @@ const CHANNELS = [["rolloutOutlook", "Outlook add-in", true], ["rolloutGmail", "
   ["rolloutServerRule", "Exchange Online notice", false], ["rolloutServerRuleGoogle", "Google Workspace notice", false]];
 
 // Reuses the status that renderRolloutConnectors already worked out.
-function overviewData() {
-  const channels = CHANNELS.map(([id, name, delivers]) => {
+function currentDirStatus() {
+  return rulesSnapshot().dirStatus || state.dirStatus || null;
+}
+
+function visibleChannels() {
+  const provider = tenantProvider(currentDirStatus());
+  return CHANNELS.filter(([id]) => channelForProvider(id, provider)).map(([id, name, delivers]) => {
     const b = document.getElementById(`${id}Status`);
-    return { name, delivers, label: b.textContent, kind: ["ok", "err"].find((k) => b.classList.contains(k)) || "" };
+    return { name, delivers, label: b?.textContent || "", kind: ["ok", "err"].find((k) => b?.classList.contains(k)) || "" };
   });
-  return { state, channels, ...rulesSnapshot() };
+}
+
+function overviewData() {
+  const snap = rulesSnapshot();
+  return { state, channels: visibleChannels(), ...snap, dirStatus: currentDirStatus() };
 }
 initDashboard({ read: overviewData, go: activateTab });
 initAccess({ read: overviewData });
@@ -216,7 +225,7 @@ onAuthLost((status) => {
     if (!$("#builderRoot").hidden) closeVisualDesigner();
     for (const dlg of $$("dialog[open]")) dlg.close();
     document.body.classList.add("is-locked");
-    $(".sidebar").inert = true;
+    $(".console-nav").inert = true;
     $("#authForm").hidden = false;
     $("#localLoginLink").hidden = !state.localLogin;
     setStatus("Your session ended. Sign in again (unsaved edits stay in this tab until you leave it).", "err");
@@ -554,7 +563,10 @@ function wireFilePicker(picker) {
     const form = input.closest("form");
     if (!form) return;
     const submit = form.querySelector('button[type="submit"]');
-    if (submit) submit.disabled = !file;
+    if (submit) {
+      submit.disabled = !file;
+      submit.title = file ? "" : "Choose a file first.";
+    }
   };
   pickBtn.addEventListener("click", () => input.click());
   input.addEventListener("change", sync);
@@ -917,8 +929,10 @@ function updatePreviewActions() {
   const hasEmployee = value && value !== SAMPLE_VALUE;
   state.previewIsSample = isSample;
   $("#copyHtml").disabled = !(isSample || hasEmployee);
+  $("#copyHtml").title = $("#copyHtml").disabled ? "Select a person before copying HTML." : "";
   $("#copyHtml").textContent = isSample ? "Copy sample HTML" : "Copy HTML";
   $("#bulkExport").disabled = state.employees.length === 0;
+  $("#bulkExport").title = $("#bulkExport").disabled ? "Add licensed users before exporting." : "";
   $("#refreshPreview").disabled = !(isSample || hasEmployee);
 }
 
@@ -1157,7 +1171,21 @@ function setStatusBadge(elNode, label, kind = "") {
   elNode.className = `badge status-badge${kind ? ` ${kind}` : ""}`;
 }
 
+function applyProviderChannels() {
+  const provider = tenantProvider(currentDirStatus());
+  for (const [id] of CHANNELS) {
+    const card = document.getElementById(id);
+    if (card) card.hidden = !channelForProvider(id, provider);
+  }
+  const hint = $("#rolloutProviderHint");
+  if (hint) {
+    hint.hidden = Boolean(provider);
+    hint.textContent = "Connect a directory to see the delivery channels for this tenant.";
+  }
+}
+
 async function renderRolloutConnectors() {
+  applyProviderChannels();
   const outlookStatus = $("#rolloutOutlookStatus");
   const outlookHint = $("#rolloutOutlookHint");
   const manifestBtn = $("#downloadManifest");
@@ -1166,14 +1194,17 @@ async function renderRolloutConnectors() {
     setStatusBadge(outlookStatus, "Enabled", "ok");
     outlookHint.textContent = "Manifest ready. Deploy once in Microsoft 365 admin center → Settings → Integrated apps.";
     manifestBtn.disabled = false;
+    manifestBtn.title = "";
   } else if (addin === "misconfigured") {
     setStatusBadge(outlookStatus, "Misconfigured", "err");
     outlookHint.textContent = "OUTLOOK_ADDIN_ENABLED is on, but client ID, tenant ID, or PUBLIC_BASE_URL is incomplete.";
     manifestBtn.disabled = true;
+    manifestBtn.title = outlookHint.textContent;
   } else {
     setStatusBadge(outlookStatus, "Disabled", "");
     outlookHint.textContent = "Set OUTLOOK_ADDIN_ENABLED and the Entra app IDs on the server to turn this on.";
     manifestBtn.disabled = true;
+    manifestBtn.title = outlookHint.textContent;
   }
 
   const gmailStatus = $("#rolloutGmailStatus");
@@ -1311,7 +1342,13 @@ async function loadAll() {
     api("/api/assets"),
     api("/api/brand-kits"),
   ]);
-  state = { ...state, org, templates, employees, legal, assets, brandKits };
+  let dirStatus = state.dirStatus || null;
+  try {
+    dirStatus = await api("/api/directory/status");
+  } catch {
+    dirStatus = state.dirStatus || null;
+  }
+  state = { ...state, org, templates, employees, legal, assets, brandKits, dirStatus };
   revealConsole(org.name);
   fillOrgForm(org);
   resetBrandKitForm();

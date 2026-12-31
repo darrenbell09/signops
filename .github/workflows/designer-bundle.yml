@@ -2,6 +2,7 @@
 # When a change touches static/designer/ or this file, the job fetches that commit anonymously,
 # rebuilds it and fails on any difference. Every pull request still runs the job so the required
 # rebuild-and-diff check reports; a pull request that does not touch the designer exits successfully.
+# A second always-on job fails if static/tokens/ drifts from the pinned designer's tokens/ SoT.
 # Read-only GITHUB_TOKEN, no secrets, no deployment.
 name: designer-bundle
 
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "static/designer/**"
+      - "static/tokens/**"
       - ".github/workflows/designer-bundle.yml"
 
 permissions:
@@ -21,6 +23,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tokens-match-pin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Diff SignOps token copies against the pinned designer SoT
+        env:
+          DESIGNER_SHA: 09ef70f404e44cd323ac80d75640554ab99e6a6e
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          grep -qx "signops-designer $DESIGNER_SHA" static/tokens/SOURCE.txt
+          grep -qx "signops-designer $DESIGNER_SHA" static/designer/PIN.txt
+          src="$RUNNER_TEMP/designer-tokens"
+          git init --quiet "$src"
+          git -C "$src" fetch --quiet --depth 1 https://github.com/darrenbell09/signops-designer "$DESIGNER_SHA"
+          git -C "$src" checkout --quiet --detach "$DESIGNER_SHA"
+          diff -u "$src/tokens/signops.tokens.css" static/tokens/signops.tokens.css
+          diff -u "$src/tokens/signops.tokens.json" static/tokens/signops.tokens.json
+          echo "static/tokens matches signops-designer@$DESIGNER_SHA"
+
   rebuild-and-diff:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -55,7 +82,7 @@ jobs:
       - name: Fetch the pinned designer source
         if: steps.scope.outputs.code == 'true'
         env:
-          DESIGNER_SHA: 98c8d8c9515f2a9ec7461181ea1f47c646f40fd0
+          DESIGNER_SHA: 09ef70f404e44cd323ac80d75640554ab99e6a6e
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_TERMINAL_PROMPT: "0"

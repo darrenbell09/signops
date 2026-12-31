@@ -306,10 +306,10 @@ var SignOpsDesigner = (() => {
     id: "brightharbor",
     name: "Bright Harbor",
     company: "Bright Harbor Co",
-    primary: "#0F766E",
+    primary: "#0B3D2E",
     accent: "#C45C26",
-    ink: "#11181C",
-    muted: "#4B5B60",
+    ink: "#121715",
+    muted: "#5C6662",
     fontStack: "Arial, Helvetica, sans-serif",
     logoUrl: "./assets/logo.svg",
     bannerUrl: "",
@@ -900,7 +900,7 @@ var SignOpsDesigner = (() => {
     return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`.toUpperCase();
   }
   function lightenForDark(hexColor, floor = LIGHTEN_FLOOR) {
-    const valid = safeHex(hexColor) || "#0F766E";
+    const valid = safeHex(hexColor) || "#0B3D2E";
     const [r, g, b] = parseRgb(valid);
     const value = luma(r, g, b);
     if (value >= floor) return toHex(r, g, b);
@@ -909,7 +909,7 @@ var SignOpsDesigner = (() => {
   }
   function resolveDarkModeColors(darkMode, brand) {
     const raw = darkMode ?? defaultDarkModeColors();
-    const primary = safeHex(brand.primary) || "#0F766E";
+    const primary = safeHex(brand.primary) || "#0B3D2E";
     return {
       text: safeHex(raw.text) || DARK_TEXT,
       muted: safeHex(raw.muted) || DARK_MUTED,
@@ -1681,13 +1681,13 @@ var SignOpsDesigner = (() => {
   function lightFill(brand, key) {
     switch (key) {
       case "primary":
-        return safeHex2(brand.primary, "#0F766E");
+        return safeHex2(brand.primary, "#0B3D2E");
       case "accent":
         return safeHex2(brand.accent, "#C45C26");
       case "muted":
         return safeHex2(brand.muted, "#4B5B60");
       case "ink":
-        return safeHex2(brand.ink, "#11181C");
+        return safeHex2(brand.ink, "#121715");
       default: {
         const exhaustive = key;
         return exhaustive;
@@ -1719,13 +1719,13 @@ var SignOpsDesigner = (() => {
     }
     switch (key) {
       case "primary":
-        return safeHex2(brand.primary, "#0F766E");
+        return safeHex2(brand.primary, "#0B3D2E");
       case "accent":
         return safeHex2(brand.accent, "#C45C26");
       case "muted":
         return safeHex2(brand.muted, "#4B5B60");
       case "ink":
-        return safeHex2(brand.ink, "#11181C");
+        return safeHex2(brand.ink, "#121715");
       default: {
         const exhaustive = key;
         return exhaustive;
@@ -1809,13 +1809,13 @@ var SignOpsDesigner = (() => {
     }
     switch (key) {
       case "primary":
-        return safeHex3(paint.brand.primary, "#0F766E");
+        return safeHex3(paint.brand.primary, "#0B3D2E");
       case "accent":
         return safeHex3(paint.brand.accent, "#C45C26");
       case "muted":
         return safeHex3(paint.brand.muted, "#4B5B60");
       case "ink":
-        return safeHex3(paint.brand.ink, "#11181C");
+        return safeHex3(paint.brand.ink, "#121715");
       default: {
         const exhaustive = key;
         return exhaustive;

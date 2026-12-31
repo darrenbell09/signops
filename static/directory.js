@@ -60,7 +60,11 @@ function el(tag, text = "", className = "") {
 }
 
 function fmt(ts) {
-  return ts ? new Date(ts).toLocaleString() : "—";
+  if (!ts) return "—";
+  const stamped = /[zZ]|[+-]\d\d:?\d\d$/.test(ts) ? ts : `${ts}Z`;
+  const d = new Date(stamped);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function renderProviders(status) {

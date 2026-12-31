@@ -31,12 +31,21 @@ def test_python_security_pins_match_lockfiles():
         assert "opentelemetry-api==1.45.1" not in text
 
 
+def _designer_pin_sha() -> str:
+    """Full SHA from the first line of PIN.txt (`signops-designer <sha>`)."""
+    line = (ROOT / "static" / "designer" / "PIN.txt").read_text().splitlines()[0]
+    name, _, sha = line.partition(" ")
+    assert name == "signops-designer" and len(sha) == 40 and set(sha) <= set("0123456789abcdef")
+    return sha
+
+
 def test_designer_bundle_drops_usewaypoint_and_insane():
     """R11: vendored signops-designer replaces static/builder (and transitive insane)."""
     assert not (ROOT / "static" / "builder").exists()
     assert not (ROOT / ".github" / "workflows" / "builder-bundle.yml").exists()
     pin = (ROOT / "static" / "designer" / "PIN.txt").read_text()
-    assert "signops-designer 98c8d8c" in pin
+    sha = _designer_pin_sha()
+    assert f"signops-designer {sha}" in pin
     js = (ROOT / "static" / "designer" / "designer.js").read_text()
     css = (ROOT / "static" / "designer" / "designer.css").read_text()
     assert "SignOpsDesigner" in js

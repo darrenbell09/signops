@@ -41,7 +41,7 @@ function render(data, activity) {
   const { state, rules, channels } = data;
   const { active, covered } = coverage(state.employees, state.templates);
 
-  const head = pageHead("Dashboard", `Signature coverage and delivery for ${state.org.name}.`,
+  const head = pageHead("Overview", `Signature coverage and delivery for ${state.org.name}.`,
     button("Open setup", "btn", () => ctx.go("setup")), button("Open signatures", "btn primary", () => ctx.go("signatures")));
   const out = [head];
   if (rules?.drift) {
@@ -66,7 +66,8 @@ function render(data, activity) {
   if (!checklistHidden) left.append(checklistSection(checklist(data)));
   left.append(section("Recent activity", button("View audit log", "link", () => ctx.go("audit")), activity));
   const list = el("div", "", "rows");
-  list.append(...channels.map((c) => row(c.name, c.delivers ? "" : "Legal footer only", el("span", c.label, `badge ${c.kind}`.trim()))));
+  if (!channels.length) list.append(el("p", "Connect a directory to see delivery channels.", "meta"));
+  else list.append(...channels.map((c) => row(c.name, c.delivers ? "" : "Legal footer only", el("span", c.label, `badge ${c.kind}`.trim()))));
   right.append(section("Delivery", button("Manage", "link", () => ctx.go("rollout")), list));
   const grid = el("div", "", "split");
   grid.append(left, right);

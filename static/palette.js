@@ -26,6 +26,12 @@ export function closePalette() {
 // getCommands returns [] while the console is locked. The native dialog returns focus on close.
 export function initPalette(getCommands) {
   const launch = $("#paletteLaunch");
+  const keys = $("#paletteLaunchKeys");
+  if (keys) {
+    const mac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || "")
+      || /Mac OS/i.test(navigator.userAgent || "");
+    keys.textContent = mac ? "⌘K" : "Ctrl K";
+  }
   const dlg = el("dialog", "", "palette", { "aria-label": "Command palette" });
   const input = el("input", "", "palette-input", {
     type: "text", placeholder: "Jump to a screen, signature or person…", autocomplete: "off", spellcheck: "false",

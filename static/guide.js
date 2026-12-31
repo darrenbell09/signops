@@ -91,7 +91,7 @@ function flow() {
     right.append(button("Finish setup", "btn primary", () => {
       G.mode = "";
       G.skipped.clear();
-      setStatus("Setup finished. The checklist on the dashboard shows anything left.", "ok");
+      setStatus("Setup finished. The checklist on Overview shows anything left.", "ok");
       ctx.go("dashboard");
     }));
   } else {

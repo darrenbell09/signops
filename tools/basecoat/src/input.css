@@ -1,0 +1,41 @@
+/* SignOps Basecoat bundle — selective components only. Compile with tools/basecoat/build.sh. */
+@import "tailwindcss";
+@import "basecoat-css/base";
+@import "basecoat-css/components/button";
+@import "basecoat-css/components/badge";
+@import "basecoat-css/components/card";
+@import "basecoat-css/components/dialog";
+@import "basecoat-css/components/dropdown-menu";
+@import "basecoat-css/components/input";
+@import "basecoat-css/components/tabs";
+@import "basecoat-css/components/toast";
+@import "basecoat-css/components/tooltip";
+@import "basecoat-css/components/popover";
+@import "basecoat-css/components/select";
+@import "basecoat-css/components/alert";
+@import "basecoat-css/styles/vega";
+@source "../classes";
+
+/* Map Basecoat/shadcn theme vars onto SignOps v6 tokens (loaded earlier via styles.css).
+   Note: Basecoat --muted / --accent are SURFACE colors, not SignOps text/brand tokens. */
+:root {
+  --background: var(--so-bg);
+  --foreground: var(--so-ink);
+  --card: var(--so-surface);
+  --card-foreground: var(--so-ink);
+  --popover: var(--so-surface);
+  --popover-foreground: var(--so-ink);
+  --primary: var(--so-primary-btn);
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--so-surface-2);
+  --secondary-foreground: var(--so-ink);
+  --muted: var(--so-surface-2);
+  --muted-foreground: var(--so-muted);
+  --accent: var(--so-surface-2);
+  --accent-foreground: var(--so-ink);
+  --destructive: var(--so-err);
+  --border: var(--so-line);
+  --input: var(--so-line-strong);
+  --ring: var(--so-accent-mid);
+  --radius: 10px;
+}
