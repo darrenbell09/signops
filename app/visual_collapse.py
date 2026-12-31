@@ -78,3 +78,40 @@ def collapse_empty(html: str, empty: set[str]) -> str:
     out: list[str] = []
     _emit(_tree(html, empty), out)
     return "".join(out)
+
+
+_WIDTH_ATTR = re.compile(r'\swidth="(\d+)"', re.I)
+_WIDTH_STYLE = re.compile(r"(width:)\d+px", re.I)
+
+
+def _emit_all(node: _Node, out: list[str]) -> None:
+    out.append(node.open)
+    for kid in node.kids:
+        if isinstance(kid, str):
+            out.append(kid)
+        else:
+            _emit_all(kid, out)
+    out.append(node.close)
+
+
+def _expand_tr(node: _Node, full_width: int) -> None:
+    if node.tag == "tr":
+        tds = [k for k in node.kids if isinstance(k, _Node) and k.tag == "td" and not k.sep]
+        seps = [k for k in node.kids if isinstance(k, _Node) and k.tag == "td" and k.sep]
+        if len(tds) == 1 and not seps and _WIDTH_ATTR.search(tds[0].open):
+            tds[0].open = _WIDTH_ATTR.sub(f' width="{full_width}"', tds[0].open, count=1)
+            tds[0].open = _WIDTH_STYLE.sub(rf"\g<1>{full_width}px", tds[0].open, count=1)
+    for kid in node.kids:
+        if isinstance(kid, _Node):
+            _expand_tr(kid, full_width)
+
+
+def expand_sole_columns(html: str, full_width: int = 480) -> str:
+    """When a multi-column row collapses to one width-sized cell, let that cell span the table."""
+    if 'width="' not in html:
+        return html
+    root = _tree(html, set())
+    _expand_tr(root, full_width)
+    out: list[str] = []
+    _emit_all(root, out)
+    return "".join(out)
