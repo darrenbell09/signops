@@ -109,6 +109,17 @@
 .sod-zoom-fit .sod-mail{max-width:100%}
 .sod-zoom-bar{display:flex;gap:4px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
 .sod-zoom-bar .sod-tab{min-width:44px}
+.sod-zoom-float{position:absolute;right:16px;bottom:16px;z-index:4;display:inline-flex;align-items:center;gap:2px;padding:3px;background:#fff;border-radius:var(--so-radius-lg);box-shadow:0 0 0 1px var(--sod-line),0 8px 20px rgba(18,23,21,.12)}
+.sod-zoom-float .sod-zoom-label{padding:0 6px;font:500 11px var(--so-font);color:var(--so-muted)}
+.sod-zoom-float .sod-tab{min-width:40px;height:26px}
+.sod-bar-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sod-preview-as{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 10px;border:0;border-radius:var(--so-radius-md);background:#fff;box-shadow:0 0 0 1px var(--sod-line);font:500 12px var(--so-font);color:var(--so-muted);cursor:pointer}
+.sod-preview-as:disabled{opacity:1;cursor:default}
+.sod-preview-as strong{color:var(--so-ink);font-weight:600}
+.sod-preview-as-chevron{color:var(--so-faint);font-size:10px}
+.sod-upload{display:flex;align-items:center;gap:8px}
+.sod-upload-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sod-upload-btn{height:30px}
 .sod-mail{width:100%;max-width:min(640px,100%);background:#fff;border-radius:var(--so-radius-card);box-shadow:0 0 0 1px var(--sod-line),0 10px 30px rgba(18,23,21,.06);overflow:hidden;min-width:0}
 .sod-mail.mobile{max-width:360px;transform:none}
 .sod-mail.dark{background:#1C2426;color:#F3F6F6}
@@ -143,8 +154,6 @@
 .sod-block.selected > .sod-block-body{box-shadow:0 0 0 2px var(--so-accent);background:#fff}
 .sod-block.dragging{opacity:.45}
 .sod-block-tag{position:absolute;left:10px;top:-10px;z-index:2;padding:1px 6px;border-radius:var(--so-radius-pill);background:var(--so-accent);color:#fff;font:600 10px var(--so-font);pointer-events:none}
-.sod-preview-as{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--so-muted)}
-.sod-preview-as strong{color:var(--so-ink);font-weight:600}
 .sod-draft{display:inline-block;padding:2px 8px;border-radius:var(--so-radius-pill);background:var(--so-warn-soft);color:var(--so-warn);font:600 11px var(--so-font);margin-left:8px}
 .sod-top-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sod-top-title .sod-back{font:500 12px var(--so-font);color:var(--so-accent);background:none;border:0;cursor:pointer;padding:0}

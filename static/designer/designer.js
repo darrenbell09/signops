@@ -1309,7 +1309,7 @@ var SignOpsDesigner = (() => {
           href: asString(raw.href),
           source: isImageSource(raw.source) ? raw.source : "brand",
           src: asString(raw.src),
-          radius: clampInt(raw.radius, 0, 40, 0),
+          radius: clampInt(raw.radius, 0, 999, 0),
           alt: asString(raw.alt)
         };
       case "photo":
@@ -1319,7 +1319,7 @@ var SignOpsDesigner = (() => {
           size: clampInt(raw.size, 32, 128, 64),
           source: isImageSource(raw.source) ? raw.source : "person",
           src: asString(raw.src),
-          radius: clampInt(raw.radius, 0, 64, 0),
+          radius: clampInt(raw.radius, 0, 999, 0),
           alt: asString(raw.alt),
           href: asString(raw.href)
         };
@@ -2116,7 +2116,8 @@ var SignOpsDesigner = (() => {
     stage.append(mail);
     pane.append(stage);
     if (!state.mobile && actions.setZoom) {
-      const zoomBar = el("div", { class: "sod-zoom-bar sod-tab-track", role: "group", "aria-label": "Canvas zoom" });
+      const zoomBar = el("div", { class: "sod-zoom-float sod-tab-track", role: "group", "aria-label": "Canvas zoom" });
+      zoomBar.append(el("span", { class: "sod-zoom-label" }, "Zoom"));
       for (const level of [...ZOOM_LEVELS, "fit"]) {
         const label = level === "fit" ? "Fit" : `${level}%`;
         const btn = el("button", { class: "sod-tab", type: "button" }, label);
@@ -2648,19 +2649,38 @@ var SignOpsDesigner = (() => {
   function upload(body, actions, onFile) {
     const send = actions.upload;
     if (!send) return;
-    const input = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", "aria-label": "Upload image" });
+    const wrap = el("div", { class: "sod-upload" });
+    const input = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", "aria-label": "Upload image", class: "sod-upload-input" });
+    const button = el("button", { class: "sod-btn sod-upload-btn", type: "button" }, "Upload image");
+    button.addEventListener("click", () => input.click());
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       if (!file) return;
       input.disabled = true;
+      button.disabled = true;
       try {
         onFile(await send(file));
       } catch {
         input.disabled = false;
+        button.disabled = false;
         input.value = "";
       }
     });
-    body.append(field3("Upload", input));
+    wrap.append(button, input);
+    body.append(field3("Upload", wrap));
+  }
+  function logoWidthPreset(width, onPick) {
+    const presets = [48, 72, 120];
+    const current = presets.includes(width) ? String(width) : String(presets.reduce((best, n) => Math.abs(n - width) < Math.abs(best - width) ? n : best, presets[0]));
+    return segment2(presets.map(String), current, (label) => onPick(Number(label)));
+  }
+  function shapePreset(radius, onPick) {
+    const presets = [["Square", 0], ["Rounded", 8], ["Circle", 999]];
+    const current = radius >= 40 ? "Circle" : radius >= 4 ? "Rounded" : "Square";
+    return segment2(presets.map(([label]) => label), current, (label) => {
+      const hit = presets.find(([name]) => name === label);
+      if (hit) onPick(hit[1]);
+    });
   }
   function renderInspector(pane, brand, selected, row, column, actions, darkMode = defaultDarkModeColors()) {
     if (selected) {
@@ -2756,12 +2776,13 @@ var SignOpsDesigner = (() => {
         body.append(field3("Source", segment2([selected.type === "logo" ? "brand" : "person", "custom"], selected.source, (source) => {
           if (source === "brand" || source === "person" || source === "custom") actions.patchBlock(selected.id, { source });
         })));
-        body.append(field3("Image URL", textInput(selected.src, (src) => actions.patchBlock(selected.id, { src, source: "custom" }))));
         upload(body, actions, (src) => actions.patchBlock(selected.id, { src, source: "custom" }));
-        body.append(slider(selected.type === "logo" ? "Width" : "Size", selected.type === "logo" ? selected.width : selected.size, selected.type === "logo" ? 40 : 32, selected.type === "logo" ? 240 : 128, (value) => {
-          actions.patchBlock(selected.id, selected.type === "logo" ? { width: value } : { size: value });
-        }));
-        body.append(slider("Radius", selected.radius, 0, 40, (radius) => actions.patchBlock(selected.id, { radius })));
+        if (selected.type === "logo") {
+          body.append(field3("Width", logoWidthPreset(selected.width, (width) => actions.patchBlock(selected.id, { width }))));
+        } else {
+          body.append(field3("Size", logoWidthPreset(selected.size, (size) => actions.patchBlock(selected.id, { size }))));
+        }
+        body.append(field3("Shape", shapePreset(selected.radius, (radius) => actions.patchBlock(selected.id, { radius }))));
         body.append(field3("Alt text", textInput(selected.alt, (alt) => actions.patchBlock(selected.id, { alt }))));
         body.append(field3("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
       }
@@ -3005,22 +3026,10 @@ var SignOpsDesigner = (() => {
         history = redo(history);
         render();
       });
-      const layouts = el("button", { class: "sod-btn", type: "button" }, "Browse layouts");
-      layouts.addEventListener("click", () => {
-        showGallery = true;
-        showHistory = false;
-        render();
-      });
       const historyBtn = el("button", { class: "sod-btn", type: "button" }, "Version history");
       historyBtn.addEventListener("click", () => {
         showHistory = true;
         showGallery = false;
-        render();
-      });
-      const checksBtn = el("button", { class: "sod-btn", type: "button" }, "Checks");
-      checksBtn.addEventListener("click", () => {
-        showChecks = !showChecks;
-        mobilePane = "style";
         render();
       });
       const sendTest = el("button", { class: "sod-btn", type: "button" }, "Send test to me");
@@ -3033,8 +3042,7 @@ var SignOpsDesigner = (() => {
       });
       actions.append(modeTrack, undoBtn, redoBtn);
       if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
-      else actions.append(el("span", { class: "sod-save-note", role: "status" }, "Draft"));
-      actions.append(historyBtn, layouts, checksBtn, sendTest, saveBtn);
+      actions.append(historyBtn, sendTest, saveBtn);
       bar.append(titleWrap, actions);
       return bar;
     }
@@ -3061,11 +3069,24 @@ var SignOpsDesigner = (() => {
     }
     function previewBar() {
       const bar = el("div", { class: "sod-bar" });
-      const previewAs = el("div", { class: "sod-preview-as" });
-      previewAs.append(document.createTextNode("Preview as "), el("strong", {}, person.display_name || person.email));
+      const left = el("div", { class: "sod-bar-group" });
+      const previewAs = el("button", {
+        class: "sod-preview-as",
+        type: "button",
+        "aria-haspopup": "listbox",
+        "aria-label": `Preview as ${person.display_name || person.email}`
+      });
+      const label = person.display_name ? `${person.display_name}${person.job_title ? ` \xB7 ${person.job_title}` : ""}` : person.email;
+      previewAs.append(
+        el("span", { class: "sod-preview-as-label" }, "Preview as"),
+        el("strong", {}, label),
+        el("span", { class: "sod-preview-as-chevron", "aria-hidden": "true" }, "\u25BE")
+      );
+      previewAs.title = "Person picker is wired by the host console.";
+      previewAs.disabled = true;
       const variantTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Message type" });
-      for (const [id, label] of [["newMessage", "New email"], ["reply", "Reply"]]) {
-        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+      for (const [id, label2] of [["newMessage", "New email"], ["reply", "Reply"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label2);
         btn.setAttribute("aria-pressed", variant === id ? "true" : "false");
         btn.addEventListener("click", () => {
           variant = id;
@@ -3074,9 +3095,11 @@ var SignOpsDesigner = (() => {
         });
         variantTrack.append(btn);
       }
+      left.append(previewAs, variantTrack);
+      const right = el("div", { class: "sod-bar-group" });
       const clientTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Client preview" });
-      for (const [id, label] of [["outlook-desktop", "Outlook desktop"], ["outlook-web", "Outlook web"], ["mobile", "Mobile"]]) {
-        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+      for (const [id, label2] of [["outlook-desktop", "Outlook desktop"], ["outlook-web", "Outlook web"], ["mobile", "Mobile"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label2);
         btn.setAttribute("aria-pressed", client === id ? "true" : "false");
         btn.addEventListener("click", () => {
           client = id;
@@ -3085,8 +3108,8 @@ var SignOpsDesigner = (() => {
         clientTrack.append(btn);
       }
       const themeTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Preview theme" });
-      for (const [id, label] of [["light", "Light"], ["dark", "Dark"]]) {
-        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+      for (const [id, label2] of [["light", "Light"], ["dark", "Dark"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label2);
         btn.setAttribute("aria-pressed", theme === id ? "true" : "false");
         btn.addEventListener("click", () => {
           theme = id;
@@ -3100,7 +3123,8 @@ var SignOpsDesigner = (() => {
         showFields = !showFields;
         render();
       });
-      bar.append(previewAs, variantTrack, clientTrack, themeTrack, fieldsBtn);
+      right.append(clientTrack, themeTrack, fieldsBtn);
+      bar.append(left, right);
       return bar;
     }
     function mobileTabs() {
