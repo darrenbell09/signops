@@ -28,9 +28,76 @@ export function channelForProvider(channelId, provider) {
   return false;
 }
 
+/** Single configured directory provider label, or null when none / ambiguous. */
+export function primaryProvider(dirStatus) {
+  const configured = (dirStatus?.providers || []).filter((p) => p.configured);
+  if (configured.length !== 1) return configured[0] || null;
+  return configured[0];
+}
+
+export function providerLabel(dirStatus) {
+  const p = primaryProvider(dirStatus);
+  if (!p) return directoryConnected(dirStatus) ? "Directory" : "No directory";
+  return p.label || ({ m365: "Microsoft 365", google: "Google Workspace" }[p.provider] || p.provider);
+}
+
 export function deliveryChannels(channels) {
   const all = channels.filter((c) => c.delivers);
   return { live: all.filter((c) => c.kind === "ok").length, total: all.length };
+}
+
+function displayName(e) {
+  const name = [e.first_name, e.last_name].filter(Boolean).join(" ").trim();
+  return name || e.display_name || e.email || "Licensed user";
+}
+
+/**
+ * Group active licensed users who need attention. Reasons match the Overview prototype:
+ * missing fields, excluded by a rule (empty until the API exposes exclusions), not synced yet.
+ */
+export function coverageGaps(employees, templates) {
+  const ids = new Set(templates.map((t) => t.id));
+  const fallback = templates.find((t) => t.is_default)?.id;
+  const hasTemplate = (e) => ids.has(e.template_id ?? fallback);
+  const missingFields = [];
+  const excluded = [];
+  const notSynced = [];
+
+  for (const e of employees.filter((emp) => emp.active !== false)) {
+    const named = Boolean((e.first_name || e.last_name || e.display_name || "").trim());
+    if (!hasTemplate(e)) {
+      if (!e.external_id) notSynced.push(e);
+      else missingFields.push(e);
+      continue;
+    }
+    if (!named || !e.email) missingFields.push(e);
+  }
+
+  const groups = [
+    {
+      id: "fields",
+      label: "Missing directory fields",
+      action: "Review fields",
+      route: "people",
+      people: missingFields,
+    },
+    {
+      id: "rule",
+      label: "Excluded by a rule",
+      action: "View rule",
+      route: "rules",
+      people: excluded,
+    },
+    {
+      id: "sync",
+      label: "Not synced yet",
+      action: "Sync now",
+      href: "/directory",
+      people: notSynced,
+    },
+  ];
+  const total = groups.reduce((n, g) => n + g.people.length, 0);
+  return { groups, total, displayName };
 }
 
 // Each item is derived from live data; nothing is stored.
