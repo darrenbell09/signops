@@ -30,6 +30,11 @@ def test_dashboard_is_the_landing_screen():
     assert "Enable a delivery channel before reviewing rollout." in code("dashboard.js")
     assert "Alex Sample" in code("dashboard.js")
     assert "/api/templates/" in code("dashboard-panels.js")
+    panels = code("dashboard-panels.js")
+    assert "fmtAudit" in panels and "parseTs" in panels
+    assert 'el("time", fmtAudit' in panels
+    assert "datetime: d.toISOString()" in panels
+    assert 'timeZoneName: "short"' in code("common.js")
     css = read("dashboard.css")
     assert "gap: 16px" in css
     assert ".ov-cov-empty-row" in css

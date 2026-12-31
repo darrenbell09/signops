@@ -1,5 +1,5 @@
 // Overview lower panels and live signature preview helpers.
-import { $, api, button, el, fmt, plural, sandboxFrame } from "./common.js";
+import { $, api, button, el, fmtAudit, parseTs, plural, sandboxFrame } from "./common.js";
 import { auditLabel } from "./audit.js";
 
 export function activityBlock(activity, rules, go, { hideDrift = false } = {}) {
@@ -93,7 +93,11 @@ export function fillActivity(activity, events) {
     title.append(el("span", auditLabel(e.action), "ev-title"), el("span", e.actor || "—", "ev-actor"));
     const result = el("td");
     result.append(el("span", "Logged", "ov-badge"));
-    tr.append(title, result, el("td", fmt(e.created_at), "num mono when"));
+    const when = el("td", "", "num mono when");
+    const d = parseTs(e.created_at);
+    if (d) when.append(el("time", fmtAudit(e.created_at), "", { datetime: d.toISOString() }));
+    else when.append(document.createTextNode("—"));
+    tr.append(title, result, when);
     body.append(tr);
   }
   table.append(body);
