@@ -503,9 +503,9 @@ dialog.drawer {
   height: calc(100vh - 16px); max-height: calc(100vh - 16px); padding: 28px;
   border: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--elev-3);
   color: var(--ink); opacity: 1; overflow: hidden;
-  display: flex; flex-direction: column; inset: auto; inset-block: auto;
+  display: none; flex-direction: column; inset: auto; inset-block: auto;
 }
-dialog.drawer[open] { opacity: 1; }
+dialog.drawer[open] { display: flex; opacity: 1; }
 dialog.drawer > * {
   max-width: none; scale: none; transform: none; opacity: 1;
   position: static; inset: auto;

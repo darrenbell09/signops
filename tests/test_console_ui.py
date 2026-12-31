@@ -339,6 +339,8 @@ def test_console_ux_critique_structure():
     html = (STATIC / "index.html").read_text()
     css = (STATIC / "styles.css").read_text()
     app = (STATIC / "app.js").read_text()
+    assert "dialog.drawer {" in css and "display: none" in css
+    assert "dialog.drawer[open] { display: flex; opacity: 1; }" in css
     assert 'id="sessionToggle"' in html and 'id="sessionToggleLabel"' in html
     assert 'id="sessionPill"' not in html and 'id="lockBtn"' not in html
     assert 'id="providerBadges"' not in html

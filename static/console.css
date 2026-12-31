@@ -189,6 +189,18 @@ dialog.palette {
 #employeeTable td.actions .btn.ghost { box-shadow: none; color: var(--muted); }
 #employeeTable td.actions .btn.ghost:hover { color: var(--ink); }
 dialog.drawer .facts { margin: var(--space-5) 0; }
+/* Basecoat .drawer pins inset/margin and adds a large child margin-top. Keep the
+   explain/override panel on the right, fully opaque, with actions in view. */
+dialog.drawer {
+  position: fixed;
+  inset: 8px 8px 8px auto;
+  margin: 0;
+  opacity: 1;
+  background: var(--surface);
+}
+dialog.drawer[open] { opacity: 1; }
+dialog.drawer > * { margin-top: 0; }
+dialog.drawer > .drawer-body { overflow-y: auto; }
 .inspect-preview iframe { height: 320px; }
 h2.first { margin-top: 0; }
 #rulesOverview { display: flex; flex-direction: column; min-height: calc(100vh - 180px); }
@@ -219,7 +231,8 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 .designer-bar select { width: auto; max-width: 260px; }
 .designer-bar .check { margin: 0; }
 /* Host More menu lives in the designer top bar via mountDesigner({ topEnd }). */
-.sod-host-more { position: relative; display: inline-flex; align-items: center; }
+.sod-top { position: relative; z-index: 8; }
+.sod-host-more { position: relative; display: inline-flex; align-items: center; z-index: 9; }
 .sod-host-more > summary {
   list-style: none; cursor: pointer;
   display: inline-flex; align-items: center; height: 30px; padding: 0 10px;
@@ -229,7 +242,7 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 .sod-host-more > summary::-webkit-details-marker { display: none; }
 /* Position menu items below the summary trigger — never move the trigger itself. */
 .sod-host-more[open] > :not(summary) {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
   white-space: nowrap;
 }
 .designer-warning { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--warn-soft); }
