@@ -38,7 +38,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 
 - Sidebar navigation groups Signatures, Assignment rules, Employees, Deploy & rollout, Settings & brand and Audit log. Design tokens come from `signops-designer` v6 (`static/tokens/`, mirrored in `static/tokens.json` / `styles.css`): Logo A green, Inter + JetBrains Mono, soft radii. Basecoat is compiled into `static/basecoat.css`.
 - Press ⌘K or Ctrl+K to jump to any screen, signature or licensed user.
-- The console opens on a dashboard with coverage, pending drift, delivery channels, a setup checklist and recent activity.
+- The console opens on Overview: live signature preview, licensed-user coverage with expandable not-covered groups, drift/provider stats, activity, and a setup checklist.
 - Setup offers an Easy or Advanced guided path through brand, licensed users, signatures and delivery.
 - Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
 - Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.

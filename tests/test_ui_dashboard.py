@@ -1,4 +1,4 @@
-"""Dashboard summaries and the API fields they read."""
+"""Overview dashboard summaries and the API fields they read."""
 
 import json
 
@@ -9,7 +9,8 @@ EMPTY = {"state": {"org": {"logo_asset_id": None}, "employees": [], "templates":
          "dirStatus": None, "channels": [{"kind": ""}]}
 FULL = {"state": {"org": {"logo_asset_id": 1}, "employees": [{"template_id": 1}],
                   "templates": [{"id": 1, "is_default": True}], "legal": [{"is_active": True}], "sso": True},
-        "dirStatus": {"providers": [{"configured": True}]}, "channels": [{"kind": "ok", "delivers": True}]}
+        "dirStatus": {"providers": [{"configured": True, "provider": "m365", "label": "Microsoft 365"}]},
+        "channels": [{"kind": "ok", "delivers": True}]}
 
 
 def test_dashboard_is_the_landing_screen():
@@ -17,8 +18,9 @@ def test_dashboard_is_the_landing_screen():
     assert "clearDashboard();" in code("app.js")
     assert "if (mine !== generation) return;" in code("dashboard.js")
     assert ">Overview</button>" in read("index.html")
-    assert 'pageHead("Overview"' in code("dashboard.js")
-    assert ">Dashboard<" not in read("index.html")
+    assert 'href="/static/dashboard.css"' in read("index.html")
+    assert "aria-expanded" in code("dashboard.js")
+    assert "coverageGaps" in code("overview.js")
 
 
 @needs_node
@@ -26,6 +28,31 @@ def test_coverage_counts_active_users_with_a_signature():
     emps = '[{template_id: 1}, {template_id: null}, {template_id: 9}, {template_id: 1, active: false}]'
     assert run_js("overview.js", f"m.coverage({emps}, [{{id: 1, is_default: true}}])") == {"active": 3, "covered": 2}
     assert run_js("overview.js", f"m.coverage({emps}, [{{id: 1}}])") == {"active": 3, "covered": 1}
+
+
+@needs_node
+def test_coverage_gaps_group_uncovered_users():
+    emps = (
+        '[{template_id: null, first_name: "A", email: "a@x.example", external_id: ""},'
+        ' {template_id: null, first_name: "B", email: "b@x.example", external_id: "ext-1"},'
+        ' {template_id: 1, first_name: "", last_name: "", email: "c@x.example", external_id: "ext-2"}]'
+    )
+    # No org default: null template_id counts as uncovered.
+    gaps = run_js("overview.js", f"m.coverageGaps({emps}, [{{id: 1}}])")
+    assert gaps["total"] == 3
+    by_id = {g["id"]: g["people"] for g in gaps["groups"]}
+    assert len(by_id["fields"]) == 2
+    assert len(by_id["sync"]) == 1
+    assert by_id["rule"] == []
+
+
+@needs_node
+def test_provider_label_is_single_tenant():
+    assert run_js("overview.js", "m.providerLabel(null)") == "No directory"
+    assert run_js(
+        "overview.js",
+        'm.providerLabel({providers: [{configured: true, provider: "m365", label: "Microsoft 365"}]})',
+    ) == "Microsoft 365"
 
 
 @needs_node

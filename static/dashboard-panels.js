@@ -1,0 +1,141 @@
+// Overview lower panels and live signature preview helpers.
+import { $, api, button, el, fmt, plural, sandboxFrame } from "./common.js";
+import { auditLabel } from "./audit.js";
+
+export function activityBlock(activity, rules, go) {
+  const sec = el("section", "", "block ov-block", { "aria-labelledby": "activity-title" });
+  const head = el("div", "", "block-head");
+  head.append(
+    el("h2", "Activity", "block-title", { id: "activity-title" }),
+    button("View audit log", "link-quiet", () => go("audit")),
+  );
+  const tabs = el("div", "", "ov-tabs");
+  const tablist = el("div", "", "ov-tablist", { role: "tablist", "aria-label": "Activity views" });
+  const driftCount = rules?.drift?.changes || 0;
+  const tabRecent = button("Recent activity", "ov-tab", null, {
+    role: "tab", id: "tab-activity", "aria-controls": "panel-activity", "aria-selected": "true",
+  });
+  const tabDrift = button("", "ov-tab", null, {
+    role: "tab", id: "tab-drift", "aria-controls": "panel-drift", "aria-selected": "false", tabindex: "-1",
+  });
+  tabDrift.append("Drift queue ", el("span", String(driftCount), "tab-count mono"));
+  const panelRecent = el("div", "", "ov-tabpanel", {
+    role: "tabpanel", id: "panel-activity", "aria-labelledby": "tab-activity",
+  });
+  panelRecent.append(activity);
+  const panelDrift = el("div", "", "ov-tabpanel", {
+    role: "tabpanel", id: "panel-drift", "aria-labelledby": "tab-drift", hidden: "",
+  });
+  if (driftCount) {
+    panelDrift.append(el("p", `${plural(driftCount, "licensed user")} would change signature. Nothing applies until you review.`, "meta"));
+    panelDrift.append(button("Review drift", "btn", () => go("rules")));
+  } else {
+    panelDrift.append(el("p", "No drift waiting for review.", "meta"));
+  }
+  const select = (recent) => {
+    tabRecent.setAttribute("aria-selected", recent ? "true" : "false");
+    tabDrift.setAttribute("aria-selected", recent ? "false" : "true");
+    tabRecent.tabIndex = recent ? 0 : -1;
+    tabDrift.tabIndex = recent ? -1 : 0;
+    panelRecent.hidden = !recent;
+    panelDrift.hidden = recent;
+  };
+  tabRecent.addEventListener("click", () => select(true));
+  tabDrift.addEventListener("click", () => select(false));
+  tablist.append(tabRecent, tabDrift);
+  tabs.append(tablist, panelRecent, panelDrift);
+  sec.append(head, tabs);
+  return sec;
+}
+
+export function setupBlock(items, go, onHide) {
+  const done = items.filter((i) => i.done).length;
+  const sec = el("section", "", "block ov-block", { "aria-labelledby": "setup-title" });
+  const head = el("div", "", "block-head");
+  head.append(
+    el("h2", "Setup checklist", "block-title", { id: "setup-title" }),
+    el("span", `${done} of ${items.length} done`, "mono block-meta"),
+  );
+  const list = el("ol", "", "checks");
+  const next = items.find((i) => !i.done);
+  for (const item of items) {
+    const li = el("li", "", `check${item.done ? " is-done" : ""}${item === next ? " is-next" : ""}`);
+    li.append(
+      el("span", item.done ? "✓" : "", "check-mark", { "aria-hidden": "true" }),
+      el("span", item.title, "check-label"),
+    );
+    if (item.done) li.append(el("span", "Done", "check-meta"));
+    else if (item.href) li.append(el("a", item.action, item === next ? "link-btn" : "link-quiet", { href: item.href }));
+    else if (item.route) li.append(button(item.action, item === next ? "link-btn" : "link-quiet", () => go(item.route)));
+    else li.append(el("span", item.action, "check-meta"));
+    list.append(li);
+  }
+  if (!next) head.append(button("Hide checklist", "link-quiet", () => { onHide(); sec.remove(); }));
+  sec.append(head, list);
+  return sec;
+}
+
+export function fillActivity(activity, events) {
+  if (!events) {
+    activity.replaceChildren(el("p", "Activity is unavailable.", "meta"));
+    return;
+  }
+  if (!events.length) {
+    activity.replaceChildren(el("p", "No admin activity yet.", "meta"));
+    return;
+  }
+  const table = el("table", "", "table activity-table");
+  const body = el("tbody");
+  for (const e of events) {
+    const tr = el("tr");
+    const title = el("td", "", "ev");
+    title.append(el("span", auditLabel(e.action), "ev-title"), el("span", e.actor || "—", "ev-actor"));
+    const result = el("td");
+    result.append(el("span", "Logged", "ov-badge"));
+    tr.append(title, result, el("td", fmt(e.created_at), "num mono when"));
+    body.append(tr);
+  }
+  table.append(body);
+  activity.replaceChildren(table);
+}
+
+export async function refreshLivePreview({
+  panel, employeeId, variant, theme, generation, mine, templates,
+}) {
+  if (!panel) return;
+  const mail = panel.querySelector(".ov-mail");
+  if (!mail) return;
+  mail.dataset.theme = theme;
+  for (const group of panel.querySelectorAll(".ov-seg")) {
+    const buttons = [...group.querySelectorAll(".ov-seg-btn")];
+    const isVariant = group.getAttribute("aria-label") === "Message type";
+    const current = isVariant ? variant : theme;
+    const ids = isVariant ? ["full", "compact"] : ["light", "dark"];
+    buttons.forEach((b, i) => b.setAttribute("aria-checked", ids[i] === current ? "true" : "false"));
+  }
+  if (!employeeId) {
+    mail.replaceChildren(el("p", "Add licensed users to see a live signature preview.", "meta"));
+    return;
+  }
+  mail.replaceChildren(el("p", "Loading preview…", "meta"));
+  try {
+    const data = await api(
+      `/api/employees/${employeeId}/signature?include_legal=1&variant=${encodeURIComponent(variant)}`,
+    );
+    if (mine !== generation()) return;
+    const frame = sandboxFrame(
+      data.preview_html || data.html,
+      "Live signature preview",
+      `sandbox-frame ov-sig-frame${theme === "dark" ? " ov-sig-frame-dark" : ""}${variant === "compact" ? " ov-sig-frame-reply" : ""}`,
+    );
+    mail.replaceChildren(frame);
+    const meta = $("#ov-sig-meta");
+    if (meta) {
+      const name = templates.find((t) => t.is_default)?.name || templates[0]?.name;
+      meta.textContent = name ? `Template: ${name}` : "Signature preview";
+    }
+  } catch (err) {
+    if (mine !== generation()) return;
+    mail.replaceChildren(el("p", `Preview unavailable: ${err.message}`, "meta err-text"));
+  }
+}
