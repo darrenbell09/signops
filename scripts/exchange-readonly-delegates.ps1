@@ -177,6 +177,34 @@ function Get-TrusteeLookupIdentity {
     return $asString.Trim()
 }
 
+function Test-SmtpIdentity([string]$Value) {
+    $key = Normalize-Email $Value
+    return [bool]($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$')
+}
+
+function Test-ResolvedRecipientMatchesIdentity {
+    # Tiny tenants can dump the only recipient for a non-existent -Identity. Accept a
+    # unique hit only when a returned identifier equals the lookup key.
+    param(
+        $Recipient,
+        [string]$Identity
+    )
+    if ($null -eq $Recipient -or [string]::IsNullOrWhiteSpace($Identity)) { return $false }
+    $raw = $Identity.Trim()
+    $norm = Normalize-Email $raw
+    foreach ($prop in @(
+            'PrimarySmtpAddress', 'UserPrincipalName', 'ExternalDirectoryObjectId', 'Guid',
+            'DistinguishedName', 'Name', 'DisplayName', 'Alias', 'Identity'
+        )) {
+        if ($Recipient.PSObject.Properties.Name -contains $prop -and $Recipient.$prop) {
+            $val = ([string]$Recipient.$prop).Trim()
+            if ($val -eq $raw) { return $true }
+            if ((Normalize-Email $val) -eq $norm) { return $true }
+        }
+    }
+    return $false
+}
+
 function Resolve-TrusteeSmtp {
     param(
         [string]$Identity,
@@ -188,14 +216,18 @@ function Resolve-TrusteeSmtp {
     $key = Normalize-Email $raw
     if ($key -and $SmtpByKey.ContainsKey($key)) { return $SmtpByKey[$key] }
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
-    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
+    if (Test-SmtpIdentity $raw) { return $key }
     # Names, aliases, GUIDs, and DNs: resolve only when Get-EXORecipient returns exactly one
     # recipient (GrantSendOnBehalfTo often returns display-name-like strings on live tenants).
     try {
         # Get-EXORecipient rejects UserPrincipalName in -Properties (InvalidProperties).
-        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId -ErrorAction Stop)
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId, DisplayName, Name, Alias, DistinguishedName, Guid -ErrorAction Stop)
         if ($found.Count -ne 1) {
             $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
+            return ''
+        }
+        if (-not (Test-ResolvedRecipientMatchesIdentity -Recipient $found[0] -Identity $raw)) {
+            $ErrorList.Add("Get-EXORecipient for '$raw' returned a recipient that does not match that identity; refusing dump-all.")
             return ''
         }
         $smtp = Get-PrimarySmtp $found[0]
@@ -204,6 +236,9 @@ function Resolve-TrusteeSmtp {
         return ''
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
+            # SMTP-shaped trustees already returned above. A name/GUID/DN miss is not an
+            # unknown SignOps trustee; fail closed so a live grant is not dropped.
+            $ErrorList.Add("Get-EXORecipient for '$raw' was not found; refusing to skip a name lookup.")
             return ''
         }
         $ErrorList.Add("Get-EXORecipient failed for '$raw': " + $_.Exception.Message)
@@ -278,6 +313,28 @@ foreach ($mb in $mailboxes) {
     }
     $sendAsDumpRows += $perms.Count
     foreach ($p in $perms) {
+        $permIdentity = ''
+        if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
+            $permIdentity = [string]$p.Identity
+        }
+        if ($permIdentity) {
+            $permKey = Normalize-Email $permIdentity
+            $resolvedMb = ''
+            if ($permKey -and $smtpByKey.ContainsKey($permKey)) { $resolvedMb = $smtpByKey[$permKey] }
+            elseif ($smtpByKey.ContainsKey($permIdentity)) { $resolvedMb = $smtpByKey[$permIdentity] }
+            elseif ($permKey -eq $mbSmtp -or $permIdentity -eq $lookupId) { $resolvedMb = $mbSmtp }
+            if ($resolvedMb -ne $mbSmtp) {
+                $errors.Add(("Get-EXORecipientPermission for '{0}' returned a row for '{1}'; refusing dump-all." -f $mbSmtp, $permIdentity))
+                Write-JsonResult @{
+                    ok                        = $false
+                    errors                    = @($errors)
+                    mailboxes                 = @()
+                    skipped_unknown_delegates = $skippedUnknown
+                }
+                try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+                exit 1
+            }
+        }
         $act = ''
         if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
             $act = [string]$p.AccessControlType
