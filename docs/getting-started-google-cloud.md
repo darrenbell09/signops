@@ -10,9 +10,9 @@ This path uses **Open in Cloud Shell** and a guided tutorial. It does not use a 
 
 ## Easy setup: 6 steps
 
-1. Click **Open in Cloud Shell** and sign in. The tutorial is pinned to the v0.5.0 release.
+1. Click **Open in Cloud Shell** and sign in. The tutorial is pinned to the v0.6.0 release.
 
-   [Open in Cloud Shell](https://ssh.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fdarrenbell09%2Fsignops&cloudshell_git_branch=v0.5.0&cloudshell_tutorial=docs%2Fcloudshell-tutorial.md)
+   [Open in Cloud Shell](https://ssh.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fdarrenbell09%2Fsignops&cloudshell_git_branch=v0.6.0&cloudshell_tutorial=docs%2Fcloudshell-tutorial.md)
 
    **Cloud Shell** is a terminal in the Google Cloud website.  
    Screenshot placeholder: Open in Cloud Shell.

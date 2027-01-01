@@ -26,8 +26,8 @@ No provider currently offers a SignOps marketplace image. Easy setup on a VPS is
 set -eu
 apt-get update -y
 apt-get install -y curl ca-certificates
-curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
-bash install-vm.sh --release v0.5.0 --source-url https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
+curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.6.0/scripts/install-vm.sh
+bash install-vm.sh --release v0.6.0 --source-url https://raw.githubusercontent.com/darrenbell09/signops/v0.6.0/scripts/install-vm.sh
 ```
 
    Screenshot placeholder: launch script and snapshots.
@@ -55,8 +55,8 @@ Until a DNS name points at the server, the first address may show a browser warn
 Run the one documented installer command, then finish the wizard.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh
-sudo bash install-vm.sh --release v0.5.0 --source-url https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh --public-ip YOUR.PUBLIC.IP
+curl -fsSLO https://raw.githubusercontent.com/darrenbell09/signops/v0.6.0/scripts/install-vm.sh
+sudo bash install-vm.sh --release v0.6.0 --source-url https://raw.githubusercontent.com/darrenbell09/signops/v0.6.0/scripts/install-vm.sh --public-ip YOUR.PUBLIC.IP
 ```
 
 ## Advanced setup

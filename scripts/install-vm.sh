@@ -13,8 +13,8 @@ fi
 
 set -euo pipefail
 
-RELEASE="v0.5.0"
-IMAGE_TAG="0.5.0"
+RELEASE="v0.6.0"
+IMAGE_TAG="0.6.0"
 CADDY_IMAGE="caddy:2.10.2"
 DOMAIN=""
 PUBLIC_IP=""
@@ -29,7 +29,7 @@ usage() {
   cat <<'USAGE'
 Usage: sudo bash install-vm.sh [options]
 
-  --release TAG          Release tag to install (default: v0.5.0). Branches are refused.
+  --release TAG          Release tag to install (default: v0.6.0). Branches are refused.
   --domain HOST          Advanced: DNS name for a trusted HTTPS certificate.
   --public-ip ADDRESS    Public address to print when no domain is set.
   --backup-dir PATH      Advanced: backup directory. Backups stay on.
@@ -83,7 +83,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-is_release_tag "$RELEASE" || die "Pin the installer to a release tag such as v0.5.0. Branch names are refused."
+is_release_tag "$RELEASE" || die "Pin the installer to a release tag such as v0.6.0. Branch names are refused."
 [[ "$BACKUP_KEEP_DAYS" -ge 7 ]] || die "Backup retention must be at least 7 days. Backups cannot be turned off."
 
 if [[ -n "$SOURCE_URL" ]]; then

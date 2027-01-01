@@ -29,7 +29,7 @@ def test_installer_is_executable_and_shellcheck_clean():
     assert "get.docker.com" not in text
     assert "caddy:2.10.2" in text
     assert "umask 077" in text
-    assert "0.5.0" in text
+    assert "0.6.0" in text
     assert 'IMAGE_TAG="${2#v}"' in text
     assert "sqlite3" in text
     assert ".backup" in text
@@ -48,13 +48,13 @@ def test_installer_is_executable_and_shellcheck_clean():
 
 def test_installer_reexecs_under_bash_when_started_with_sh():
     res = subprocess.run(
-        ["sh", str(SCRIPT), "--dry-run", "--release", "v0.5.0"],
+        ["sh", str(SCRIPT), "--dry-run", "--release", "v0.6.0"],
         check=False,
         capture_output=True,
         text=True,
     )
     assert res.returncode == 0
-    assert "ghcr.io/darrenbell09/signops:0.5.0" in res.stdout
+    assert "ghcr.io/darrenbell09/signops:0.6.0" in res.stdout
 
 
 def test_sqlite_online_backup_copies_a_live_database(tmp_path):
@@ -67,11 +67,11 @@ def test_sqlite_online_backup_copies_a_live_database(tmp_path):
 
 
 def test_dry_run_keeps_backups_on_and_pins_release():
-    ok = run_installer("--dry-run", "--release", "v0.5.0")
+    ok = run_installer("--dry-run", "--release", "v0.6.0")
     assert ok.returncode == 0
     assert "Would keep backups" in ok.stdout
-    assert "ghcr.io/darrenbell09/signops:0.5.0" in ok.stdout
-    assert "signops:v0.5.0" not in ok.stdout
+    assert "ghcr.io/darrenbell09/signops:0.6.0" in ok.stdout
+    assert "signops:v0.6.0" not in ok.stdout
     bad = run_installer("--dry-run", "--release", "main")
     assert bad.returncode != 0
     assert "release tag" in bad.stderr
@@ -81,7 +81,7 @@ def test_refuses_http_and_unpinned_source_urls():
     http = run_installer(
         "--dry-run",
         "--source-url",
-        "http://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh",
+        "http://raw.githubusercontent.com/darrenbell09/signops/v0.6.0/scripts/install-vm.sh",
     )
     assert http.returncode != 0
     unpinned = run_installer(
@@ -93,9 +93,9 @@ def test_refuses_http_and_unpinned_source_urls():
     pinned = run_installer(
         "--dry-run",
         "--release",
-        "v0.5.0",
+        "v0.6.0",
         "--source-url",
-        "https://raw.githubusercontent.com/darrenbell09/signops/v0.5.0/scripts/install-vm.sh",
+        "https://raw.githubusercontent.com/darrenbell09/signops/v0.6.0/scripts/install-vm.sh",
     )
     assert pinned.returncode == 0
 

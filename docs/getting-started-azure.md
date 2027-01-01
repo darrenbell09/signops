@@ -12,9 +12,9 @@ You do not edit a `.env` file on the Easy path.
 
 ## Easy setup: 4 steps
 
-1. Click **Deploy to Azure** and sign in. The button uses this repository’s compiled template, pinned to the v0.5.0 release.
+1. Click **Deploy to Azure** and sign in. The button uses this repository’s compiled template, pinned to the v0.6.0 release.
 
-   [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdarrenbell09%2Fsignops%2Fv0.5.0%2Fdeploy%2Fazure%2Fmain.json)
+   [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdarrenbell09%2Fsignops%2Fv0.6.0%2Fdeploy%2Fazure%2Fmain.json)
 
    Screenshot placeholder: Deploy to Azure button.
 
