@@ -26,6 +26,9 @@ LOGIN_CSS = """
   --login-btn-text: #1F1F1F;
   --login-focus: #0B6E4F;
   --login-logo-ring: transparent;
+  --login-primary: #14201B;
+  --login-primary-hover: #0B3D2E;
+  --login-primary-text: #F2F4F3;
   --login-font: "Inter", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -38,15 +41,22 @@ LOGIN_CSS = """
     --login-btn-border: #8E918F;
     --login-btn-text: #E3E3E3;
     --login-logo-ring: #3A443F;
+    --login-primary: #14201B;
+    --login-primary-hover: #0B3D2E;
+    --login-primary-text: #F2F4F3;
   }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--login-bg); color: var(--login-ink);
   font-family: var(--login-font); }
-body { display: flex; justify-content: center; padding: 0 16px; }
+body {
+  display: flex; justify-content: center; align-items: flex-start;
+  min-height: 100vh; padding: 0 16px;
+}
 .login-main {
-  width: 100%; max-width: 360px; margin: 0 auto;
-  padding-top: min(18vh, 140px); padding-bottom: 48px;
+  width: 100%; max-width: 360px; margin: 0 auto 48px;
+  /* Top of the column near 40–45% of the viewport (Studio). */
+  padding-top: max(32px, 42vh);
 }
 .login-logo {
   width: 40px; height: 40px; display: block;
@@ -57,69 +67,119 @@ body { display: flex; justify-content: center; padding: 0 16px; }
 h1 {
   margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25;
 }
-.login-help, .login-footer, .login-secondary, .login-host {
+h1[tabindex="-1"]:focus { outline: none; }
+.login-help, .login-footer, .login-secondary, .login-host, .login-status {
   margin: 0; font-size: 14px; line-height: 1.45; color: var(--login-muted); font-weight: 400;
 }
-.login-secondary { margin-top: 8px; font-size: 13px; }
+.login-account { font-weight: 500; color: var(--login-ink); }
+.login-secondary { margin-top: 8px; font-size: 13px; color: var(--login-muted); opacity: 1; }
 .login-host { margin-top: 16px; color: var(--login-faint); font-size: 12px; }
+.login-status { margin-top: 12px; text-align: center; min-height: 1.45em; }
+.login-status:empty { display: none; }
 .login-notice { margin: 16px 0 0; }
 .login-notice h2 {
   margin: 0 0 6px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em;
 }
 .login-actions { display: grid; gap: 12px; margin: 0; }
 .idp-btn {
-  display: grid; grid-template-columns: 18px 1fr; align-items: center; gap: 12px;
-  min-height: 44px; width: 100%; padding: 0 16px; border-radius: 8px;
+  position: relative; display: flex; align-items: center; justify-content: center;
+  height: 44px; min-height: 44px; max-height: 44px; width: 100%;
+  padding: 0 40px; border-radius: 8px; overflow: hidden;
   border: 1px solid var(--login-btn-border); background: var(--login-btn-bg);
   color: var(--login-btn-text); font: 500 14px/20px var(--login-font);
   text-decoration: none; cursor: pointer; transition: border-color 140ms ease, transform 140ms ease;
 }
-.idp-btn span.label { text-align: center; justify-self: center; margin-left: -18px; }
-.idp-btn img { width: 18px; height: 18px; display: block; }
+.idp-btn span.label { text-align: center; margin: 0; white-space: nowrap; }
+.idp-btn > svg, .idp-btn > img {
+  position: absolute; left: 16px; top: 50%; margin-top: -9px;
+  width: 18px; height: 18px; display: block; flex: none;
+}
 .idp-btn:hover { border-color: var(--login-ink); }
 .idp-btn:focus-visible {
   outline: 2px solid var(--login-focus); outline-offset: 2px;
 }
 .idp-btn:active { transform: scale(0.99); }
-.idp-btn[aria-disabled="true"], .idp-btn:disabled {
+.idp-btn[aria-busy="true"] {
+  opacity: 1; cursor: progress; pointer-events: none;
+}
+.idp-btn[aria-disabled="true"]:not([aria-busy="true"]), .idp-btn:disabled {
   opacity: 0.55; cursor: not-allowed; pointer-events: none;
 }
 .idp-btn .spin {
+  position: absolute; right: 16px; top: calc(50% - 7px);
   width: 14px; height: 14px; border: 2px solid var(--login-btn-border);
   border-top-color: var(--login-btn-text); border-radius: 50%;
-  animation: login-spin 0.7s linear infinite; justify-self: end;
+  animation: login-spin 0.7s linear infinite;
+}
+.login-primary-btn {
+  display: flex; align-items: center; justify-content: center;
+  height: 44px; min-height: 44px; width: 100%; padding: 0 16px; border-radius: 8px;
+  border: 1px solid var(--login-primary); background: var(--login-primary);
+  color: var(--login-primary-text); font: 500 14px/20px var(--login-font);
+  text-decoration: none; cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.login-primary-btn:hover {
+  background: var(--login-primary-hover); border-color: var(--login-primary-hover);
+}
+.login-primary-btn:focus-visible {
+  outline: 2px solid var(--login-focus); outline-offset: 2px;
+}
+.login-primary-btn:active { transform: scale(0.99); }
+.login-secondary-btn {
+  display: flex; align-items: center; justify-content: center;
+  height: 44px; min-height: 44px; width: 100%; padding: 0 16px; border-radius: 8px;
+  border: 1px solid var(--login-btn-border); background: transparent;
+  color: var(--login-btn-text); font: 500 14px/20px var(--login-font);
+  text-decoration: none; cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+.login-secondary-btn:hover { border-color: var(--login-ink); }
+.login-secondary-btn:focus-visible {
+  outline: 2px solid var(--login-focus); outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .idp-btn, .idp-btn:active { transition: none; transform: none; }
+  .idp-btn, .idp-btn:active, .login-primary-btn:active { transition: none; transform: none; }
   .idp-btn .spin { animation: none; border-top-color: var(--login-btn-border);
-    background: var(--login-btn-text); width: 8px; height: 8px; border-radius: 50%; border-width: 0; }
+    background: var(--login-btn-text); width: 8px; height: 8px; border-radius: 50%;
+    border-width: 0; top: calc(50% - 4px); }
 }
 @keyframes login-spin { to { transform: rotate(360deg); } }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
 }
-.login-field { display: grid; gap: 8px; margin: 0; }
-.login-field input {
+/* Beat console `label { color: var(--label) }` from styles.css in dark mode. */
+label.login-field, .login-field {
+  display: grid; gap: 8px; margin: 0;
+  color: var(--login-muted); font: 500 14px/20px var(--login-font); opacity: 1;
+}
+label.login-field input, .login-field input {
   min-height: 44px; width: 100%; padding: 0 12px; border-radius: 8px;
   border: 1px solid var(--login-btn-border); background: var(--login-btn-bg);
   color: var(--login-ink); font: 400 14px/20px var(--login-font);
 }
-.login-field input:focus-visible {
+label.login-field input:focus-visible, .login-field input:focus-visible {
   outline: 2px solid var(--login-focus); outline-offset: 2px;
 }
-.login-field[aria-invalid="true"] input { border-color: #B42318; }
+label.login-field[aria-invalid="true"] input, .login-field[aria-invalid="true"] input {
+  border-color: #B42318;
+}
 .login-links { display: grid; gap: 10px; }
 .login-links a {
   color: var(--login-ink); font-size: 14px; font-weight: 500; text-decoration: underline;
   text-underline-offset: 3px;
 }
 @media (forced-colors: active) {
-  .idp-btn, .login-field input { border: 1px solid CanvasText; }
-  .idp-btn:focus-visible, .login-field input:focus-visible { outline: 2px solid Highlight; }
+  .idp-btn, .login-primary-btn, .login-secondary-btn, .login-field input {
+    border: 1px solid CanvasText;
+  }
+  .idp-btn:focus-visible, .login-primary-btn:focus-visible,
+  .login-secondary-btn:focus-visible, .login-field input:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 """
-
 MS_LOGO = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">'
     '<rect x="1" y="1" width="9" height="9" fill="#f25022"/>'
@@ -300,15 +360,16 @@ def _escape(value: str) -> str:
     return html.escape(value or "", quote=True)
 
 
-def _provider_button(provider: str, *, retry: bool = False, select_account: bool = False) -> str:
+def _provider_button(provider: str, *, select_account: bool = False) -> str:
+    # Brand guidelines require the exact provider labels; never substitute "Try again".
     if provider == "entra":
-        label = "Try again" if retry else "Sign in with Microsoft"
+        label = "Sign in with Microsoft"
         href = "/auth/login/entra"
         if select_account:
             href += "?prompt=select_account"
         logo = MS_LOGO
     else:
-        label = "Try again" if retry else "Sign in with Google"
+        label = "Sign in with Google"
         href = "/auth/login/google"
         logo = GOOGLE_LOGO
     return (
@@ -361,15 +422,16 @@ def render_login(
             actions.append(_provider_button(p))
     elif key.startswith("not_authorized"):
         acct = account.strip() or "this account"
+        acct_html = f'<span class="login-account">{_escape(acct)}</span>'
         if "google" in key:
             body = (
-                f"Google confirmed who you are, but {_escape(acct)} doesn't have access. "
+                f"Google confirmed who you are, but {acct_html} doesn't have access. "
                 "Ask your IT team to add you as a SignOps admin or viewer."
             )
             actions.append(_provider_button("google", select_account=True))
         else:
             body = (
-                f"Microsoft confirmed who you are, but {_escape(acct)} doesn't have access. "
+                f"Microsoft confirmed who you are, but {acct_html} doesn't have access. "
                 f"Ask your IT team to assign you the {_escape(admin_role)} or {_escape(viewer_role)} role, then try again."
             )
             actions.append(_provider_button("entra", select_account=True))
@@ -381,7 +443,7 @@ def render_login(
     elif key.startswith("provider_error"):
         retry = view.retry_provider
         if retry:
-            actions.append(_provider_button(retry, retry=True))
+            actions.append(_provider_button(retry))
         for p in providers:
             if p != retry:
                 actions.append(_provider_button(p))
@@ -396,13 +458,13 @@ def render_login(
     elif key in {"not_configured", "misconfigured", "recovery"}:
         show_setup = view.open_setup if open_setup is None else open_setup
         if show_setup:
-            actions.append('<div class="login-links"><a href="/setup">Open setup</a></div>')
+            actions.append('<a class="login-secondary-btn" href="/setup">Open setup</a>')
         show_providers = []
     elif key in {"setup", "setup_localhost"}:
         if key == "setup_localhost":
             actions.append(
                 '<form method="post" action="/api/setup/unlock" class="login-actions">'
-                '<button class="idp-btn" type="submit"><span class="label" style="margin-left:0">Continue</span></button>'
+                '<button class="login-primary-btn" type="submit">Continue</button>'
                 "</form>"
             )
         else:
@@ -416,7 +478,7 @@ def render_login(
                 f'<label class="login-field"{described}>Setup code'
                 f'<input name="token" type="password" autocomplete="one-time-code" required maxlength="200" />'
                 f"</label>{err_html}"
-                f'<button class="idp-btn" type="submit"><span class="label" style="margin-left:0">Continue</span></button>'
+                f'<button class="login-primary-btn" type="submit">Continue</button>'
                 f"</form>"
             )
         show_providers = []
@@ -471,7 +533,7 @@ def render_login(
     if key in {"setup", "setup_localhost"}:
         footer = ""
 
-    status_line = '<p class="sr-only" role="status" id="loginStatus"></p>'
+    status_line = '<p class="login-status" role="status" id="loginStatus"></p>'
 
     body_html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -546,7 +608,7 @@ def render_setup_wizard(
             f'value="{_escape(public_base_url)}" placeholder="https://signops.example.org"/>'
             "</label>"
             '<p id="setupUrlError" class="login-secondary" hidden></p>'
-            '<button class="idp-btn" type="submit"><span class="label" style="margin-left:0">Continue</span></button>'
+            '<button class="login-primary-btn" type="submit">Continue</button>'
             "</form>"
         )
     elif step in {"url_confirmed", "signin_configured", "signin_verified"}:
@@ -573,7 +635,7 @@ def render_setup_wizard(
                 "</label>"
                 '<p class="login-secondary">After saving, SignOps shows the redirect URI you must register for the provider you chose.</p>'
                 '<p id="setupSigninError" class="login-secondary" hidden></p>'
-                '<button class="idp-btn" type="submit"><span class="label" style="margin-left:0">Save sign-in</span></button>'
+                '<button class="login-primary-btn" type="submit">Save sign-in</button>'
                 "</form>"
             )
         else:
@@ -592,8 +654,8 @@ def render_setup_wizard(
                 sections.append(
                     '<p class="login-help" role="status">Administrator sign-in verified.</p>'
                     '<div class="login-actions">'
-                    '<button class="idp-btn" type="button" id="setupFinish">'
-                    '<span class="label" style="margin-left:0">Finish setup</span></button></div>'
+                    '<button class="login-primary-btn" type="button" id="setupFinish">'
+                    "Finish setup</button></div>"
                     '<p id="setupFinishError" class="login-secondary" hidden></p>'
                 )
             else:

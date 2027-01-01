@@ -18,7 +18,6 @@
     function setBusy(selected) {
       busy = true;
       buttons.forEach(function (btn) {
-        btn.setAttribute("aria-disabled", "true");
         if (btn === selected) {
           btn.setAttribute("aria-busy", "true");
           if (!btn.querySelector(".spin")) {
@@ -30,6 +29,8 @@
           var provider = btn.getAttribute("data-provider");
           var label = provider === "google" ? "Opening Google…" : "Opening Microsoft…";
           if (status) status.textContent = label;
+        } else {
+          btn.setAttribute("aria-disabled", "true");
         }
       });
     }
