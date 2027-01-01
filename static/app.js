@@ -14,6 +14,7 @@ import { closeInspector, inspectEmployee } from "./inspector.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 import { renderConnectPanel } from "./directory-connect.js";
+import { loadDirectory, syncServerRuleNav } from "./directory.js";
 
 const SAMPLE_VALUE = "__sample__";
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -77,6 +78,15 @@ function activateTab(name, { load = true } = {}) {
     if ($("#previewEmployee").value) refreshPreview();
   }
   if (name === "rollout" && state.org) renderRolloutConnectors();
+  if (name === "sync" || name === "gmailPush" || name === "serverRule") loadDirectory();
+}
+
+function reloadActiveScreen() {
+  const name = activeRoute();
+  if (!name) return;
+  if (SCREENS[name] || ["audit", "connect", "sync", "gmailPush", "serverRule", "rules", "rollout"].includes(name)) {
+    activateTab(name);
+  }
 }
 
 initShell((name) => activateTab(name));
@@ -280,7 +290,7 @@ function setSessionUnlocked(unlocked) {
     clearSignatures();
     clearAccess();
     closeInspector();
-  } else if (state.org && (SCREENS[activeRoute()] || activeRoute() === "audit")) activateTab(activeRoute());
+  } else if (state.org) reloadActiveScreen();
   const toggle = $("#sessionToggle");
   const label = $("#sessionToggleLabel");
   // Server sessions use Sign out only; the lock toggle is for in-memory admin-token unlock.
@@ -1004,6 +1014,45 @@ function inspect(emp, opener) {
     brandKit: brandKitSelect(emp), actions, onSaved: clearPreviewCache });
 }
 
+function employeeActions(emp) {
+  const cell = el("td", "", "actions");
+  const box = el("details", "", "menu");
+  const items = el("div", "", "menu-list");
+  const item = (label, run, attrs = {}) => {
+    items.append(button(label, "menu-item", (e) => {
+      box.open = false;
+      run(e);
+    }, attrs));
+  };
+  item("Inspect", (e) => inspect(emp, e.currentTarget), { "aria-label": `Inspect ${emp.email}` });
+  if (state.rulesEnabled && rulesAvailable()) {
+    item("Why?", (e) => openExplain(emp.id, e.currentTarget), {
+      "aria-label": `Why this template for ${emp.email}?`,
+    });
+  }
+  if (state.outlookAddin === "on") {
+    item("Delegates", (e) => openSharedMailbox(emp, e.currentTarget), {
+      "aria-label": `Manage delegates for ${emp.email}`,
+    });
+  }
+  const csvLike = !emp.source || emp.source === "csv" || emp.source === "m365";
+  if (csvLike && emp.is_shared_mailbox) {
+    item("Link to Microsoft 365", () => linkEmployeeM365(emp), {
+      "aria-label": `Link ${emp.email} to Microsoft 365`,
+    });
+  }
+  item("Preview", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` });
+  box.append(el("summary", "…", "btn ghost small", { "aria-label": `Actions for ${emp.email}` }), items);
+  box.addEventListener("toggle", () => {
+    if (!box.open) return;
+    for (const other of $$("#employeeTable details.menu")) {
+      if (other !== box) other.open = false;
+    }
+  });
+  cell.append(box);
+  return cell;
+}
+
 function renderEmployees() {
   const { active, covered } = coverage(state.employees, state.templates);
   $("#coverageMeta").textContent = `${num(covered)} / ${num(active)} licensed users covered`;
@@ -1036,29 +1085,10 @@ function renderEmployees() {
       nameCell.append(" ");
       nameCell.append(el("span", "Shared mailbox", "badge"));
     }
-    tr.append(nameCell, el("td", emp.email), el("td", emp.job_title || ""), el("td", emp.department || ""));
+    tr.append(nameCell, el("td", emp.email), el("td", emp.job_title || "—"), el("td", emp.department || "—"));
     tr.append(el("td", templateLabel(emp)));
     tr.append(el("td", `${assignedByLabel(emp)}${emp.active === false ? " · Inactive" : ""}`));
-    const actions = el("td", "", "actions");
-    actions.append(button("Inspect", "btn small", (e) => inspect(emp, e.currentTarget), { "aria-label": `Inspect ${emp.email}` }));
-    if (state.rulesEnabled && rulesAvailable()) {
-      actions.append(button("Why?", "btn small", (e) => openExplain(emp.id, e.currentTarget), {
-        "aria-label": `Why this template for ${emp.email}?`,
-      }));
-    }
-    if (state.outlookAddin === "on") {
-      actions.append(button("Delegates", "btn small", (e) => openSharedMailbox(emp, e.currentTarget), {
-        "aria-label": `Manage delegates for ${emp.email}`,
-      }));
-    }
-    const csvLike = !emp.source || emp.source === "csv" || emp.source === "m365";
-    if (csvLike && emp.is_shared_mailbox) {
-      actions.append(button("Link to Microsoft 365", "btn small", () => linkEmployeeM365(emp), {
-        "aria-label": `Link ${emp.email} to Microsoft 365`,
-      }));
-    }
-    actions.append(button("Preview", "btn small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
-    tr.append(actions);
+    tr.append(employeeActions(emp));
     tbody.append(tr);
   }
   empty.textContent = "No people match these filters.";
@@ -1449,6 +1479,7 @@ async function loadAll() {
   renderEmployees();
   renderAssets();
   renderRollout();
+  await syncServerRuleNav();
   await renderRolloutConnectors();
   if (state.rulesEnabled) {
     await loadRules(); // People's "Assigned by" needs rule labels
@@ -1457,7 +1488,7 @@ async function loadAll() {
   fillPreviewEmployeeSelect(employees.length ? String(employees[0].id) : SAMPLE_VALUE);
   await refreshPreview();
   refreshTemplatePreview();
-  if (activeRoute() === "audit" || SCREENS[activeRoute()]) activateTab(activeRoute());
+  reloadActiveScreen();
 }
 
 const jsonPost = (path, body, method = "POST") => api(path, jsonBody(method, body));

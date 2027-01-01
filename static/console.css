@@ -1,5 +1,8 @@
 /* Components added by the console redesign. Tokens come from styles.css. */
 
+/* Basecoat remaps --muted to a near-white surface. Restore a text token after that sheet. */
+:root { --muted: var(--so-faint); }
+
 kbd { font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 4px; background: var(--hover); color: var(--muted); }
 
 /* Command palette */
@@ -159,17 +162,16 @@ dialog.palette {
 .menu-item { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; white-space: nowrap; cursor: pointer; }
 .menu-item:hover { background: rgba(17, 24, 28, 0.06); }
 .facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px var(--space-4); margin: 0; font-size: var(--text-sm); }
-/* Basecoat remaps --muted to a near-white surface; use the faint text token directly. */
-.facts dt { color: var(--so-faint); opacity: 1; }
+.facts dt { color: var(--muted); }
 th { color: var(--so-muted); background: var(--so-surface-2); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Signatures */
 .sig-list { display: grid; gap: var(--space-4); }
-.sig-card { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3); transition: box-shadow var(--ease); }
+.sig-card { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3); align-items: center; transition: box-shadow var(--ease); }
 .sig-card:hover { box-shadow: var(--elev-2); }
-.sig-preview { margin: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); padding: 6px; min-height: 180px; background: #fff; }
-.sig-preview iframe { width: 125%; height: 300px; transform: scale(0.8); transform-origin: 0 0; margin-bottom: -60px; }
+.sig-preview { margin: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); padding: 6px; min-height: 0; background: #fff; display: flex; align-items: center; }
+.sig-preview iframe { width: 125%; height: 220px; transform: scale(0.8); transform-origin: 0 0; margin-bottom: -44px; }
 .sig-preview-empty {
   display: grid; place-items: center; gap: 10px; min-height: 168px; padding: 24px 12px;
   color: var(--so-faint); text-align: center;
@@ -203,14 +205,15 @@ th { color: var(--so-muted); background: var(--so-surface-2); }
 /* Employees, rules, deploy */
 #employeeTable td { vertical-align: middle; }
 #employeeTable td.actions {
-  white-space: normal;
-  min-width: 14rem;
+  white-space: nowrap;
+  text-align: right;
+  width: 3rem;
 }
-#employeeTable td.actions .btn {
-  margin: 2px 0 2px 6px;
-  vertical-align: middle;
-}
-#employeeTable td.actions .btn + .btn { margin-left: 6px; }
+#employeeTable td.actions .menu { display: inline-block; }
+#employeeTable td.actions .menu > summary { min-width: 32px; padding: 0 8px; }
+#peopleTableWrap { overflow: visible; }
+#employeeTable td.actions { overflow: visible; }
+#employeeTable .menu-list { z-index: 20; }
 dialog.drawer .facts { margin: var(--space-5) 0; }
 /* Basecoat .drawer pins inset/margin and adds a large child margin-top. Keep the
    explain/override panel on the right, fully opaque, with actions in view. */
@@ -243,9 +246,62 @@ a.subtab { display: inline-flex; align-items: center; text-decoration: none; }
 .token-note { max-width: 440px; margin: var(--space-3) auto 0; text-align: center; font-size: var(--text-xs); }
 #tokenForm[hidden] + .token-note, body.is-ready #tokenForm, body.is-ready .token-note { display: none; }
 body:has([data-sections]):not(.is-ready) .panel { display: none; }
-#providers .card label { margin: var(--space-3) 0; max-width: 280px; }
-#gmailPush .card-list, #serverRule .card-list, #serverRule .code-block { margin-bottom: 20px; }
-#serverRule .sandbox-frame { height: 160px; box-shadow: var(--elev-1); }
+#providers { display: grid; gap: var(--space-4); }
+#providers .provider-card {
+  display: grid; gap: var(--space-4); padding: var(--space-5);
+  border: 1px solid var(--line); border-radius: var(--so-radius-card); background: var(--surface);
+}
+.provider-card-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.provider-card-head h2 { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.provider-facts {
+  display: grid; grid-template-columns: minmax(88px, max-content) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4); margin: 0; align-items: baseline;
+}
+.provider-facts dt { margin: 0; color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
+.provider-facts dd { margin: 0; color: var(--ink); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.provider-tech { margin: 0; }
+.provider-tech > summary {
+  cursor: pointer; list-style: none; color: var(--muted); font-size: var(--text-sm); font-weight: 500;
+}
+.provider-tech > summary::-webkit-details-marker { display: none; }
+.provider-tech[open] > summary { margin-bottom: var(--space-2); }
+.provider-tech-body { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink); }
+.provider-tech-body ul { margin: 0; padding-left: 1.1em; }
+.provider-limits { display: grid; gap: var(--space-2); }
+.provider-limits > .meta { margin: 0; font-weight: 500; color: var(--ink); }
+.provider-limits-row {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3);
+}
+.provider-limits-row label {
+  display: grid; gap: 6px; margin: 0; max-width: none; font-size: var(--text-sm); font-weight: 500;
+}
+.provider-limits-row input[type="number"] { width: 100%; max-width: none; }
+.provider-sync {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+.provider-sync .btn { width: auto; }
+.provider-sync-reason { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+@media (max-width: 720px) {
+  .provider-limits-row { grid-template-columns: 1fr; }
+}
+#panel-gmailPush .card-list, #panel-serverRule .card-list, #panel-serverRule .code-block { margin-bottom: 20px; }
+#serverRuleForm .form-actions, #serverRuleGoogleForm .form-actions {
+  flex-basis: 100%; display: flex; justify-content: flex-end; margin: 0;
+}
+#serverRuleForm .form-actions .btn, #serverRuleGoogleForm .form-actions .btn { width: auto; }
+.run-list { display: grid; gap: var(--space-2); }
+.run-row { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.run-row:last-child { border-bottom: 0; }
+.run-summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: baseline; }
+.run-summary-text { color: var(--ink); font-size: var(--text-sm); }
+.run-error { color: var(--err); font-size: var(--text-sm); }
+.run-facts { margin: var(--space-3) 0 0; grid-template-columns: 220px minmax(0, 1fr); }
+.run-row .btn { margin-top: var(--space-3); }
+#panel-serverRule .sandbox-frame { height: 160px; box-shadow: var(--elev-1); }
 #serverRuleForm .check, #serverRuleGoogleForm .check { flex-basis: 100%; min-height: 0; }
 #rulesOverview > section:last-of-type { margin-bottom: var(--space-6); }
 
@@ -317,16 +373,19 @@ button.connect-choice[aria-disabled="true"]:hover {
 }
 .connect-choice strong { margin: 0; color: inherit; }
 .connect-choice .meta { margin: 0; color: inherit; }
-.connect-card { border-radius: var(--so-radius-card); display: grid; gap: var(--space-4); justify-items: start; width: 100%; }
+.connect-card { border-radius: var(--so-radius-card); display: grid; gap: var(--space-4); justify-items: start; width: 100%; padding-left: 20px; padding-right: 20px; }
 .connect-card > .meta { margin: 0; }
+.connect-card > .btn,
+.connect-card > .connect-connected-actions,
+.connect-card > .connect-exchange-head { margin-left: 0; padding-left: 0; justify-self: start; }
 .connect-exchange-locked { margin: 0; color: var(--so-faint); }
 .connect-exchange-card { width: 100%; max-width: none; }
 .connect-exchange-head {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: var(--space-3); width: 100%;
+  gap: var(--space-3); width: 100%; margin: 0; padding: 0;
 }
-.connect-exchange-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.connect-exchange-title { margin: 0; font-size: var(--text-md); font-weight: 700; }
+.connect-exchange-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: 0; }
+.connect-exchange-title { margin: 0; padding: 0; font-size: var(--text-md); font-weight: 700; }
 .connect-optional-label { background: var(--so-surface-2); color: var(--so-ink-2); }
 .connect-exchange-setup-details,
 .connect-exchange-advanced { margin-top: 0; max-width: none; width: 100%; }
@@ -410,24 +469,13 @@ button.connect-choice[aria-disabled="true"]:hover {
   .connect-choices { grid-template-columns: 1fr; }
 }
 
-/* Directory sync: Exchange delegate preview dialog (centered modal) */
-dialog.modal.exchange-preview-dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(520px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  box-sizing: border-box;
-}
-/* .modal p uses --muted; Basecoat remaps that to a near-white surface. */
+/* Directory sync: Exchange delegate preview dialog uses shared dialog.modal centering. */
 dialog.modal.exchange-preview-dialog .exchange-preview-summary,
 dialog.modal.exchange-preview-dialog .exchange-preview-empty {
   margin: 0;
-  color: var(--so-faint); /* #5F6965 */
-  opacity: 1;
+  color: var(--muted);
   font-size: var(--text-sm);
-  font-weight: 400; /* same weight as .exchange-preview-line */
+  font-weight: 400;
 }
 .exchange-preview-h { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
 .exchange-preview-ul {

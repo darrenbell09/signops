@@ -845,11 +845,11 @@ def test_console_sends_csrf_and_keeps_read_only_users_signed_in():
 def test_directory_page_ids_exist():
     import re
 
-    html = _static("directory.html")
+    html = _static("index.html")
     ids = set(re.findall(r'id="([^"]+)"', html))
     for ref in re.findall(r'\$\("#([A-Za-z][\w-]*)', _static("directory.js")):
-        assert ref in ids, f"directory.js looks up #{ref}, which directory.html lacks"
-    assert 'X-CSRF-Token' in _static("directory.js")
+        assert ref in ids, f"directory.js looks up #{ref}, which index.html lacks"
+    assert 'X-CSRF-Token' in _static("common.js")
 
 
 # ---- review follow-ups (#33) --------------------------------------------------------------------

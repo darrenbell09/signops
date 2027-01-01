@@ -49,7 +49,7 @@ Background and sources: [`phase2-permissions.md`](phase2-permissions.md) (permis
    - **Every management API route needs it** (or IT sign-in via `SSO_PROVIDERS`): roster
      (`/api/employees`), bulk export, audit log, CSV import, directory sync, and all
      create/update routes. Without a token and without SSO the console **fails closed**
-     (HTTP 503) — including local CSV-only installs. Only the page shells (`/`, `/directory`),
+     (HTTP 503) — including local CSV-only installs. Only the page shells (`/`, and `/directory`, which redirects into the console),
      static files, `/api/health` and the public signature images under `/assets/...`
      (email recipients must be able to load them) stay open.
    - **Directory sync** (`/api/directory/*`) also uses the same guard. Synced data can only
@@ -63,7 +63,7 @@ Background and sources: [`phase2-permissions.md`](phase2-permissions.md) (permis
      stored before that check is left out of signatures. Uploads are capped at 2 MB (413, enforced
      while the upload streams in). `/assets/...` never follows a symlink, and answers `HEAD`
      with the same headers as `GET`.
-   - Both console pages (`/` and `/directory`) ask for the token, keep it only in that browser
+   - The console (`/`, including Directory sync at `/#sync`; `/directory` redirects there) asks for the token, keep it only in that browser
      tab's memory, and send it as an `Authorization: Bearer` header. Because it is a header and
      not a cookie, another website cannot make your browser send it (no CSRF).
    - A token shorter than 24 characters **fails closed**: protected routes return 503 until it
@@ -154,7 +154,7 @@ M365_CLIENT_CERT_PATH=/etc/signops/signops-m365.pem
 # M365_CLIENT_SECRET=...          # fallback; prefer the certificate
 ```
 
-Then open `/directory`, unlock with the admin token, and click **Sync now** for Microsoft 365.
+Then open Directory sync at `/#sync`, unlock with the admin token, and click **Sync now** for Microsoft 365.
 
 What sync does: users without a mailbox (`mail` empty), disabled accounts and guests are
 skipped. Paging follows `@odata.nextLink` (only to `graph.microsoft.com`); 429/503/504 responses
@@ -751,7 +751,7 @@ marked **UNVERIFIED**; check it in a test tenant before the full-org step.
    (`/api/server-rule/*`) answers **404** to a signed-in admin. A caller without valid sign-in
    or token gets **401** whether the flag is on or off: the console's sign-in gate runs before
    the flag check, so it doesn't reveal which features are turned on.
-2. Open **Directory** in the console as an **admin** (viewers can't see this panel or the scripts).
+2. Open **Deploy & rollout** → **Server-side notice** in the console as an **admin** (`/#serverRule`). Viewers can't see this panel or the scripts.
 3. **Generate marker.** This makes the per-org marker (`SIGNOPSLEGAL` plus 16 random characters).
    From now on the signatures SignOps renders carry this marker in a hidden span instead of the
    old shared `SIGNOPS-LEGAL`. Push the signatures again (Gmail push; the add-in picks it up on
@@ -926,8 +926,8 @@ It generates sanitized footer HTML, a plain-text fallback, and a Markdown runboo
 under Apps → Google Workspace → Gmail → Compliance. Design: [`docs/phase3-server-side.md`](phase3-server-side.md)
 section 6b. Google docs cited below were checked on **2026-12-17**.
 
-1. Turn on `SERVER_RULE_ENABLED` (same flag as Microsoft 365). Open **Directory** → Server-side
-   legal notice → **Google Workspace**.
+1. Turn on `SERVER_RULE_ENABLED` (same flag as Microsoft 365). Open **Deploy & rollout** →
+   **Server-side notice** → **Google Workspace** (`/#serverRuleGoogle`).
 2. Generate the shared per-org marker if needed (same control as Microsoft 365).
 3. Optional: set a **pilot OU** path (10–20 licensed users). Prefer a child OU before the org root.
 4. Preview the Append footer HTML (sandboxed) and plain-text fallback. Copy the dedup marker,

@@ -1,4 +1,4 @@
-// Section navigation for /directory. Navigation only; directory.js keeps its own auth.
+// Section helpers shared with the console. Navigation only; the API enforces access.
 import { $, $$, el } from "./common.js";
 import { moveIndicator, routeFromHash } from "./shell.js";
 

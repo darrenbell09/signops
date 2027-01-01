@@ -107,7 +107,7 @@ function pageHead(orgName, provider, channelReady) {
     review.title = "Enable a delivery channel before reviewing rollout.";
   }
   actions.append(
-    button("Sync directory", "btn", () => { location.href = "/directory#sync"; }),
+    button("Sync directory", "btn", () => ctx.go("sync")),
     moreActions(),
     review,
   );

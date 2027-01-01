@@ -100,21 +100,41 @@
   box-shadow: var(--so-shadow-1);
 }
 .ov-mail {
+  position: relative;
   background: var(--so-bg-tint);
   border: 1px solid var(--so-line);
   border-radius: var(--so-radius-lg);
   min-height: 220px;
+  max-height: 320px;
   padding: var(--so-space-3);
   overflow: hidden;
 }
 .ov-mail[data-theme="dark"] {
-  background: #1a1f1d;
+  background: #1C2426;
   border-color: #2a322e;
-  color: #e8ece9;
+  color: #E8EEF2;
 }
-.ov-sig-frame { width: 100%; min-height: 180px; border: 0; background: #fff; }
-.ov-sig-frame-dark { filter: none; background: #111; }
-.ov-sig-frame-reply { max-height: 120px; }
+.ov-mail::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 36px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--so-bg-tint));
+}
+.ov-mail[data-theme="dark"]::after {
+  background: linear-gradient(to bottom, transparent, #1C2426);
+}
+.ov-sig-frame {
+  width: 100%;
+  height: 280px;
+  min-height: 180px;
+  border: 0;
+  background: #fff;
+  overflow: hidden;
+}
+.ov-sig-frame-dark { filter: none; background: #1C2426; }
+.ov-sig-frame-reply { height: 140px; max-height: 140px; }
 .ov-sig-meta {
   display: flex;
   justify-content: space-between;

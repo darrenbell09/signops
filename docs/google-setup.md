@@ -295,7 +295,7 @@ footers; SignOps only generates the sanitized HTML, plain-text fallback, and a M
 IT pastes them under Apps → Google Workspace → Gmail → Compliance.
 
 1. Set `SERVER_RULE_ENABLED=true` and restart (same flag as the Microsoft 365 panel).
-2. Open **Directory** → Server-side legal notice → **Google Workspace**.
+2. Open **Deploy & rollout** → **Server-side notice** → **Google Workspace** (`/#serverRuleGoogle`).
 3. Generate the org marker if it is missing (shared with Microsoft 365).
 4. Preview the Append footer HTML and plain text; copy the dedup marker ("Not contains text").
 5. Download the Markdown runbook and follow Content compliance (preferred, with Body → Not

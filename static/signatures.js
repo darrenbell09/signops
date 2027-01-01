@@ -89,7 +89,7 @@ export function showSignatures() {
   const rows = signatureRows(ctx.read());
 
   const head = pageHead("Signatures", "IT-owned designs. Assignment rules decide who gets which one.",
-    button("Start blank", "btn", () => ctx.create(true)), button("New Signature", "btn primary", () => ctx.create(false)));
+    button("Start blank", "btn", () => ctx.create(true)), button("New signature", "btn primary", () => ctx.create(false)));
   const root = $("#panel-signatures");
   if (!rows.length) {
     const empty = el("div", "", "empty-panel");
@@ -139,8 +139,8 @@ function card({ tpl, users, rules, kit, used }) {
 
   const actions = el("div", "", "head-actions");
   actions.append(
-    button("Edit Signature", "btn primary", () => ctx.design(tpl.id), { "aria-label": `Edit Signature ${tpl.name}` }),
-    button("Edit Rules", "btn", () => ctx.go("rules")),
+    button("Edit signature", "btn primary", () => ctx.design(tpl.id), { "aria-label": `Edit signature ${tpl.name}` }),
+    button("Edit rules", "btn", () => ctx.go("rules")),
     menu(tpl),
   );
   const top = el("div", "", "sig-top");

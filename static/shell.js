@@ -2,13 +2,28 @@
 import { $, $$, el } from "./common.js";
 
 // A hash selects a panel only when it names one that exists.
+// serverRuleGoogle opens the Google notice tab on the server-rule panel, so its hash stays.
+const HASH_ALIAS = { serverRuleGoogle: "serverRule", directory: "sync" };
+const KEEP_HASH = new Set(["serverRuleGoogle"]);
+
+function rawHash(hash) {
+  return String(hash || "").replace(/^#\/?/, "");
+}
+
 export function routeFromHash(hash, known) {
-  const name = String(hash || "").replace(/^#\/?/, "");
+  const raw = rawHash(hash);
+  const name = HASH_ALIAS[raw] || raw;
   return known.includes(name) ? name : "";
 }
 
+// Deep links that pick a sub-view keep their hash. Other aliases rewrite to the panel.
+export function hashForRoute(name, hash) {
+  const raw = rawHash(hash);
+  return KEEP_HASH.has(raw) && HASH_ALIAS[raw] === name ? raw : name;
+}
+
 export function knownRoutes() {
-  return [...new Set($$("[data-tab]").map((b) => b.dataset.tab))];
+  return [...new Set($$("[data-tab]").filter((b) => !b.hidden).map((b) => b.dataset.tab))];
 }
 
 export function activeRoute() {
@@ -25,9 +40,10 @@ export function showRoute(name) {
     for (const b of tabs) mark(b, b.dataset.tab === name);
     moveIndicator(nav);
   }
-  for (const b of $$(".tab")) mark(b, b.dataset.tab === primary);
+  for (const b of $$(".console-nav .tab")) mark(b, b.dataset.tab === primary);
   for (const panel of $$(".panel")) panel.classList.toggle("active", panel.id === `panel-${name}`);
-  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  const keep = hashForRoute(name, location.hash);
+  if (location.hash !== `#${keep}`) history.replaceState(null, "", `#${keep}`);
 }
 
 function mark(node, on) {
@@ -36,11 +52,16 @@ function mark(node, on) {
   else node.removeAttribute("aria-current");
 }
 
+function goCanonical(go, name) {
+  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  go(name);
+}
+
 export function initShell(go) {
-  for (const b of $$("[data-tab]")) b.addEventListener("click", () => go(b.dataset.tab));
+  for (const b of $$("[data-tab]")) b.addEventListener("click", () => goCanonical(go, b.dataset.tab));
   const follow = () => {
     const name = routeFromHash(location.hash, knownRoutes());
-    if (name && name !== activeRoute()) go(name);
+    if (name) go(name);
   };
   window.addEventListener("hashchange", follow);
   window.addEventListener("resize", () => $$(".subnav").forEach(moveIndicator));
@@ -63,10 +84,10 @@ export function routeCommands(go) {
   const out = [];
   for (const b of $$("[data-tab]")) {
     const name = b.dataset.tab;
-    if (seen.has(name)) continue;
+    if (b.hidden || seen.has(name)) continue;
     seen.add(name);
     const section = b.closest(".subnav")?.getAttribute("aria-label");
-    out.push({ label: b.textContent.trim(), group: section || "Go to", run: () => go(name) });
+    out.push({ label: b.textContent.trim(), group: section || "Go to", run: () => goCanonical(go, name) });
   }
   return out;
 }

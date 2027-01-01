@@ -2,6 +2,24 @@
 import { $, api, button, el, fmtAudit, parseTs, plural, sandboxFrame } from "./common.js";
 import { auditLabel } from "./audit.js";
 
+// Designer dark remap (#53): light text, muted labels, lightened brand green, dark surface.
+const DARK_PREVIEW_CSS = `
+html,body{margin:0;background:#1C2426!important;color:#E8EEF2!important;color-scheme:dark;}
+table{background:#1C2426!important;}
+td,span,p,div,font{color:#C5D0D2!important;}
+td[style*="font-weight:bold"],span[style*="font-weight:bold"],
+td[style*="font-weight: bold"],span[style*="font-weight: bold"]{color:#E8EEF2!important;}
+a,a span{color:#7DD3C7!important;}
+.so-ink,.so-ink a{color:#E8EEF2!important;}
+.so-muted{color:#C5D0D2!important;}
+.so-primary,.so-link,.so-accent,.so-primary a,.so-link a,.so-accent a{color:#7DD3C7!important;}
+.so-rule,hr{border-color:#3D4A46!important;border-top-color:#3D4A46!important;background:#3D4A46!important;}
+`;
+
+export function darkPreviewHtml(html) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${DARK_PREVIEW_CSS}</style></head><body>${html || ""}</body></html>`;
+}
+
 export function activityBlock(activity, rules, go, { hideDrift = false } = {}) {
   const sec = el("section", "", "block ov-block", { "aria-labelledby": "activity-title" });
   const head = el("div", "", "block-head");
@@ -131,11 +149,13 @@ export async function refreshLivePreview({
       return;
     }
     if (mine !== generation()) return;
+    const html = data.preview_html || data.html;
     const frame = sandboxFrame(
-      data.preview_html || data.html,
+      theme === "dark" ? darkPreviewHtml(html) : html,
       "Live signature preview",
       `sandbox-frame ov-sig-frame${theme === "dark" ? " ov-sig-frame-dark" : ""}${variant === "compact" ? " ov-sig-frame-reply" : ""}`,
     );
+    frame.setAttribute("scrolling", "no");
     mail.replaceChildren(frame);
     const meta = $("#ov-sig-meta");
     if (meta) {
