@@ -24,7 +24,7 @@ def test_designer_saves_schema2_json_without_client_html():
 
 def test_locked_console_does_not_render_screens():
     assert "if (!load || !state.org || !state.sessionUnlocked) return;" in code("app.js")
-    assert "if (activeRoute() === \"audit\" || SCREENS[activeRoute()]) activateTab(activeRoute());" in code("app.js")
+    assert "reloadActiveScreen();" in code("app.js")
     assert "if (mine === generation) after();" in code("guide.js")
 
 

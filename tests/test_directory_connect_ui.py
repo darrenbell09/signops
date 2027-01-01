@@ -23,7 +23,7 @@ def test_connect_controls_point_at_console_connect_route():
     assert "/directory#connect" not in overview
     dash = code("dashboard.js")
     assert 'ctx.go("connect")' in dash
-    assert "/directory#sync" in dash
+    assert 'ctx.go("sync")' in dash
     guide = code("guide.js")
     assert 'ctx.go("connect")' in guide
     assert "/directory#connect" not in guide
@@ -134,16 +134,18 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
 
 def test_directory_review_delegates_uses_existing_confirm_path():
     js = code("directory.js")
-    html = read("directory.html")
+    html = read("index.html")
     css = read("console.css")
     assert "Review delegates" in js
     assert "/api/directory/exchange/preview" in js
     assert 'confirm_exchange_delegates: "1"' in js or 'params.set("confirm_exchange_delegates", "1")' in js
     assert "exchange_preview_fingerprint" in js
     assert "fingerprint_matches_stored_preview" in js or "confirm_available" in js
-    assert "X-CSRF-Token" in js
-    assert "historical run count" in html or "still stores" in html
-    assert "Actions" in html
+    assert "X-CSRF-Token" in read("common.js")
+    assert "still stores" in html
+    assert "runsList" in html
+    assert "Shared mailboxes added" in js
+    assert "Unknown delegates skipped" in js
     assert "can send as" in js
     assert "to add ·" in js
     assert "unknown skipped" in js
@@ -152,8 +154,7 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "margin: auto" in css
     assert "exchange-preview-summary" in css
     preview_css = css[css.index("exchange-preview-summary") :]
-    assert "var(--so-faint)" in preview_css
-    assert "opacity: 1" in preview_css
+    assert "var(--muted)" in preview_css
     assert "←" not in js
     # L1: Confirm shows real Exchange outcome, not a false Sync complete.
     assert "Exchange ${run.exchange_status}" in js or 'Exchange ${run.exchange_status}' in js
@@ -163,27 +164,25 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert 'run.exchange_status === "blocked"' in js or "run.exchange_status === 'blocked'" in js
 
 
-def test_people_actions_use_secondary_buttons_not_ghost():
+def test_people_actions_collapse_into_a_row_menu():
     app = code("app.js")
     css = read("console.css")
-    assert 'button("Link to Microsoft 365", "btn small"' in app
-    assert 'button("Why?", "btn small"' in app
-    assert 'button("Preview", "btn small"' in app
-    assert 'button("Link to Microsoft 365", "btn ghost small"' not in app
-    assert 'button("Why?", "btn ghost small"' not in app
-    assert 'button("Preview", "btn ghost small"' not in app
+    assert 'item("Link to Microsoft 365"' in app
+    assert 'item("Why?"' in app
+    assert 'item("Preview"' in app
+    assert 'el("summary", "…"' in app
     assert "#employeeTable td.actions" in css
-    assert "white-space: normal" in css[css.index("#employeeTable td.actions") :]
+    assert "white-space: nowrap" in css[css.index("#employeeTable td.actions") :]
 
 
 def test_directory_page_redirects_legacy_connect_hash():
     html = read("directory.html")
+    js = read("directory-redirect.js")
     assert 'id="connectPanel"' not in html
-    assert 'href="/#connect"' in html
-    js = code("directory.js")
-    assert 'location.hash === "#connect"' in js
+    assert 'href="/#sync"' in html
+    assert 'hash === "#connect"' in js
     assert 'location.replace("/#connect")' in js
-    assert "renderConnectPanel" not in js
+    assert "renderConnectPanel" not in code("directory.js")
 
 
 def test_connect_status_and_prepare_on_durable_host(client, monkeypatch):

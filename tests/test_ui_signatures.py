@@ -25,7 +25,7 @@ def test_list_is_the_signatures_landing_screen():
     src = code("signatures.js")
     assert "ctx.fillPreview(preview, tpl.id)" in src and "iframe" not in src
     assert src.count('"Start blank"') == 2  # header and empty state
-    for label in ("New Signature", "Edit Signature", "Edit Rules"):
+    for label in ("New signature", "Edit signature", "Edit rules"):
         assert f'button("{label}"' in src
 
 

@@ -40,9 +40,9 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Press ⌘K or Ctrl+K to jump to any screen, signature or licensed user.
 - The console opens on Overview: live signature preview, licensed-user coverage with expandable not-covered groups, drift/provider stats, activity, and a setup checklist.
 - Setup offers an Easy or Advanced guided path through brand, licensed users, signatures and delivery.
-- Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
+- Signatures opens on a searchable card list with previews, New signature, Start blank and Duplicate.
 - Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.
-- Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and directory **Connect** lives at `/#connect` under Setup; `/directory#sync` is for Sync / Gmail push.
+- Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and directory **Connect** lives at `/#connect` under Setup. Directory sync, Gmail push, and the server-side notice use the same console shell (`/#sync`, `/#gmailPush`, `/#serverRule`). Old `/directory` bookmarks redirect there.
 - The Visual Signature Designer is a pinned build of `signops-designer` in `static/designer/`, which replaces EmailBuilder.js. The server validates each design, accepts only `https://` links and builds the table-based HTML that is sent. Older designs migrate automatically; their `mailto:` and `tel:` button links are left out.
 - Social icons in sent signatures are PNGs served by SignOps from `/static/designer/social/`. Set `PUBLIC_BASE_URL` to a public `https://` address so recipients can load them. Brand icons bake a white rounded tile into the PNG so they stay readable when a client paints a dark pane and strips CSS; mono icon sets still swap to light variants when the client keeps `<style>`.
 - In the designer you can preview light and dark appearances, edit dark-mode text/link/icon colors (empty fields auto-derive from the brand), preview the exact sent HTML for any person, turn on the reply layout and switch to Raw HTML. **Preview sent email** also shows deliverability advice.
@@ -117,7 +117,7 @@ Core rules: render only consumes normalized people + email-safe absolute image U
 
 Connect Microsoft 365 or Google Workspace at `/#connect` (Overview checklist **Connect directory**
 opens that page under Setup): choose a provider, prepare the script or Cloud Shell command, save
-the IDs, validate, then Sync on `/directory#sync`. The page accepts the same authenticated admin
+the IDs, validate, then Sync on `/#sync`. Directory sync uses the same authenticated admin
 session as the rest of the console (IT sign-in or first-admin email and password) and still accepts
 the admin token when the server allows it. You also need your own Entra app registration and/or
 Google service account; see [docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no

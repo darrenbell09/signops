@@ -33,15 +33,15 @@ def test_department_pin_needs_confirmation():
     assert handler.index("if (!confirmed) return;") < handler.index("/api/employees/assign-department")
 
 
-def test_directory_shares_the_sidebar():
-    nav = lambda page: re.search(r'<nav class="console-nav".*?</nav>', read(page), re.S).group(0)
-    labels = lambda s: re.findall(r'data-icon="(\w+)" aria-hidden="true"></span>([^<]+)<', s)
-    assert re.findall(r'data-tab="(\w+)"', nav("index.html")) == re.findall(r'href="/#(\w+)"', nav("directory.html"))
-    assert labels(nav("index.html")) == labels(nav("directory.html"))
-    html = read("directory.html")
-    for target in re.findall(r'class="subtab" href="#(\w+)"', html):
-        assert f'id="{target}"' in html
-    assert html.index('id="tokenForm"') < html.index("data-sections")
+def test_directory_lives_in_the_console_shell():
+    html = read("index.html")
+    assert 'id="panel-sync"' in html
+    assert 'data-tab="sync"' in html
+    assert 'id="panel-gmailPush"' in html
+    assert 'id="panel-serverRule"' in html
+    redirect = read("directory.html")
+    assert "directory-redirect.js" in redirect
+    assert 'id="tokenForm"' not in redirect
 
 
 @needs_node

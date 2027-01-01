@@ -100,8 +100,8 @@ HEALTH = {"admin_required": True, "sso_enabled": False, "admin_token_configured"
 ME = [200, {"email": "it@example.org", "csrf_token": "c1", "role": "admin"}]
 SSO_CONFIG = [200, {"enabled": True, "ready": True, "providers": [{"id": "entra", "label": "Microsoft"}],
                     "admin_token_accepted": False}]
-FORM = {"console": "#authForm", "directory": "#tokenForm"}
-PAGES = ["console", "directory"]
+FORM = {"console": "#authForm"}
+PAGES = ["console"]
 
 
 def local(**extra):
@@ -201,13 +201,9 @@ def test_console_expired_session_offers_sign_in_again():
     assert kept["calls"][-1] == ["POST", "/api/local-logout", "c1"]
 
 
-def test_directory_drops_data_when_the_session_ends():
-    assert run("directory", local(), 'await api("/gone").catch(() => {});')["nav"] == ["reload"]
-    got = run("directory", local(**{"/api/directory/status": [401, {}]}))
-    assert got["loads"] == 0 and "#tokenForm" in got["shown"] and "#signOutBtn" not in got["shown"]
-
-
-def test_directory_stays_closed_when_config_fails():
-    got = run("directory", local(**{"/api/health": [500, {}]}))
-    assert got["loads"] == 0 and "#tokenForm" not in got["shown"]
-    assert re.search(r'id="tokenForm"[^>]*hidden', read("directory.html"))
+def test_directory_redirect_keeps_legacy_bookmarks():
+    html = read("directory.html")
+    js = read("directory-redirect.js")
+    assert "directory-redirect.js" in html
+    assert 'location.replace("/#sync")' in js
+    assert 'location.replace("/#connect")' in js

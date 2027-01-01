@@ -181,7 +181,7 @@ strong { font-weight: 600; }
 .brand { display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
 .mark { width: 32px; height: 32px; flex: none; display: block; border-radius: 7px; }
 .brand-name { margin: 0; font-weight: 600; font-size: 15px; letter-spacing: -0.03em; line-height: 1.25; }
-.brand-tag { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.35; }
+.brand-tag { margin: 0; color: var(--so-faint); opacity: 1; font-size: var(--text-xs); line-height: 1.35; }
 .top-actions, .top-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }
 
 /* Borderless Locked / Unlocked toggle. */
@@ -222,6 +222,7 @@ strong { font-weight: 600; }
 }
 .tab:hover { background: var(--hover); color: var(--ink); }
 .tab.active { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--elev-1); }
+.console-nav .tab:not(.active) { background: transparent; box-shadow: none; font-weight: 500; }
 .nav-icon {
   width: 16px; height: 16px; flex: none; background: #71717A;
   mask: var(--icon) center / contain no-repeat; -webkit-mask: var(--icon) center / contain no-repeat;

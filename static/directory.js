@@ -1,79 +1,16 @@
-// Directory sync admin page. All directory data is rendered with textContent (never
-// innerHTML) because names and group titles come from an external system.
-import { endSession, reloadWhenRestored, sandboxFrame, SIGN_OUT_FAILED } from "./common.js";
+// Directory sync, Gmail push, and server-side notice in the console shell.
+// Directory data is rendered with textContent (never innerHTML).
+import { $, api, el, rawFetch, sandboxFrame, setStatus } from "./common.js";
 import { confirmAction } from "./confirm.js";
-import { emptyRow, initSections } from "./directory-nav.js?v=connect-3";
+import { emptyRow } from "./directory-nav.js";
 import { moveIndicator } from "./shell.js";
 
-// Connect lives in the console shell at /#connect — keep legacy bookmarks working.
-if (location.hash === "#connect") {
-  location.replace("/#connect");
-}
-
-const $ = (sel, root = document) => root.querySelector(sel);
-
-let adminToken = ""; // memory only; never written to storage
-let csrfToken = ""; // session CSRF (IT sign-in or first-admin local); the cookie itself is HttpOnly
-let localSession = false;
-
-// The session ended while the page was open: reloading drops the loaded data.
-function sessionLost(status) {
-  if (status !== 401 || !csrfToken) return;
-  csrfToken = "";
-  $("#signOutBtn").hidden = true;
-  if (document.body.classList.contains("is-ready")) window.location.reload();
-}
-
-function setStatus(message, kind = "") {
-  const el = $("#status");
-  el.hidden = !message;
-  el.textContent = message || "";
-  el.className = `status ${kind}`.trim();
-}
-
-async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
-  const method = String(options.method || "GET").toUpperCase();
-  if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) headers["X-CSRF-Token"] = csrfToken;
-  const res = await fetch(path, { ...options, headers, cache: "no-store" });
-  const text = await res.text();
-  let data;
+export async function loadDirectory() {
   try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
+    await refresh();
+  } catch (err) {
+    setStatus(err.message, "err");
   }
-  if (!res.ok) {
-    sessionLost(res.status);
-    const detail = data?.detail || res.statusText;
-    if (detail && typeof detail === "object" && detail.message) {
-      const err = new Error(detail.code ? `${detail.code}: ${detail.message}` : detail.message);
-      err.detail = detail; // e.g. {code, message, run_id} for a run stopped mid-way
-      throw err;
-    }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-  }
-  return data;
-}
-
-function el(tag, text = "", className = "", attrs = {}) {
-  const node = document.createElement(tag);
-  if (text !== "") node.textContent = String(text);
-  if (className) node.className = className;
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === false || v === null || v === undefined) continue;
-    if (k === "disabled") {
-      node.disabled = Boolean(v);
-      continue;
-    }
-    if (k === "checked") {
-      node.checked = Boolean(v);
-      continue;
-    }
-    node.setAttribute(k, v === true ? "" : String(v));
-  }
-  return node;
 }
 
 function fmt(ts) {
@@ -151,27 +88,63 @@ function renderProviders(status) {
   }
 }
 
+const RUN_FIELDS = [
+  ["created", "Created"],
+  ["updated", "Updated"],
+  ["unchanged", "Unchanged"],
+  ["deactivated", "Deactivated"],
+  ["skipped", "Skipped"],
+  ["conflicts", "Conflicts"],
+  ["groups", "Groups"],
+  ["shared_created", "Shared mailboxes added"],
+  ["exchange_status", "Exchange"],
+  ["skipped_unknown_delegates", "Unknown delegates skipped"],
+];
+
+function runProviderLabel(provider) {
+  return { m365: "Microsoft 365", google: "Google Workspace" }[provider] || provider;
+}
+
+function runSummary(r) {
+  const bits = [
+    `${r.created ?? 0} created`,
+    `${r.updated ?? 0} updated`,
+    `${r.unchanged ?? 0} unchanged`,
+  ];
+  if (r.shared_created) bits.push(`${r.shared_created} shared mailbox${r.shared_created === 1 ? "" : "es"} added`);
+  if (r.skipped_unknown_delegates) bits.push(`${r.skipped_unknown_delegates} unknown delegate${r.skipped_unknown_delegates === 1 ? "" : "s"} skipped`);
+  return `${runProviderLabel(r.provider)} · ${r.status} · ${bits.join(", ")} · ${fmt(r.finished_at)}`;
+}
+
 function renderRuns(runs) {
-  const body = $("#runsTable tbody");
-  body.replaceChildren();
+  const root = $("#runsList");
+  root.replaceChildren();
+  if (!runs.length) {
+    root.append(el("p", "No sync runs yet.", "empty"));
+    return;
+  }
   for (const r of runs) {
-    const tr = el("tr");
-    for (const v of [
-      r.provider, r.status, r.created, r.updated, r.unchanged, r.deactivated,
-      r.skipped, r.conflicts, r.groups, r.shared_created ?? 0, r.exchange_status || "off",
-      r.skipped_unknown_delegates ?? 0, fmt(r.finished_at), r.error,
-    ]) tr.append(el("td", v ?? ""));
-    const actions = el("td", "", "actions");
+    const row = el("details", "", "run-row");
+    const summary = el("summary", "", "run-summary");
+    summary.append(el("span", runSummary(r), "run-summary-text"));
+    if (r.error) summary.append(el("span", r.error, "run-error"));
+    row.append(summary);
+    const facts = el("dl", "", "facts run-facts");
+    for (const [key, label] of RUN_FIELDS) {
+      const value = key === "exchange_status" ? (r.exchange_status || "off") : (r[key] ?? 0);
+      if (key === "exchange_status" && value === "off") continue;
+      facts.append(el("dt", label), el("dd", String(value)));
+    }
+    if (r.error) facts.append(el("dt", "Error"), el("dd", r.error));
+    row.append(facts);
     if (r.provider === "m365" && r.exchange_status === "preview") {
       const review = el("button", "Review delegates", "btn small");
       review.type = "button";
       review.addEventListener("click", () => openExchangePreview(r));
-      actions.append(review);
+      row.append(review);
     }
-    tr.append(actions);
-    body.append(tr);
+    root.append(row);
   }
-  if (!runs.length) emptyRow(body, "No sync runs yet.");
 }
 
 function permissionPill(raw) {
@@ -316,7 +289,6 @@ async function refresh() {
   renderGroups(groups);
   await refreshGmail(groups);
   await refreshServerRule();
-  initSections();
 }
 
 // ---- Gmail signature push (slice 2b) ----------------------------------------
@@ -557,15 +529,14 @@ $("#serverRuleTabGoogle").addEventListener("click", () => {
 });
 
 async function refreshServerRule() {
-  const panel = $("#serverRule");
+  const panel = $("#panel-serverRule");
   let status;
   try {
     status = await api("/api/server-rule/status");
   } catch {
-    panel.hidden = true;
     return;
   }
-  panel.hidden = false;
+  if (panel) panel.hidden = false;
   const root = $("#serverRuleStatus");
   root.replaceChildren();
   const card = el("div", "", "card");
@@ -760,13 +731,8 @@ $("#serverRuleGoogleForm").addEventListener("submit", async (event) => {
 $("#serverRuleGoogleBundle").addEventListener("click", async () => {
   try {
     const q = googleQuery();
-    const headers = {};
-    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
-    const res = await fetch(`/api/server-rule/google/bundle${q ? `?${q}` : ""}`, {
-      headers, cache: "no-store",
-    });
+    const res = await rawFetch(`/api/server-rule/google/bundle${q ? `?${q}` : ""}`);
     if (!res.ok) {
-      sessionLost(res.status);
       let detail = res.statusText;
       try {
         const data = await res.json();
@@ -833,82 +799,3 @@ $("#serverRuleForm").addEventListener("submit", async (event) => {
   }
 });
 
-$("#tokenForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  adminToken = event.target.token.value;
-  event.target.token.value = "";
-  try {
-    await refresh();
-    setStatus("Unlocked.", "ok");
-  } catch (err) {
-    adminToken = "";
-    setStatus(err.message, "err");
-  }
-});
-
-$("#signOutBtn").addEventListener("click", async () => {
-  try {
-    window.location.replace(await endSession(localSession, csrfToken));
-  } catch {
-    setStatus(SIGN_OUT_FAILED, "err");
-  }
-});
-
-// False when the session ended before the page loaded; the sign-in options are shown then.
-async function openWithSession(who, label) {
-  csrfToken = who.csrf_token;
-  $("#signOutBtn").hidden = false;
-  setStatus(label, "ok");
-  try {
-    await refresh();
-  } catch (err) {
-    if (csrfToken) throw err;
-  }
-  if (csrfToken) return true;
-  localSession = false;
-  setStatus("Your session ended. Sign in again.", "err");
-  return false;
-}
-
-// Same admin session as the console, checked in the same order as the server gate.
-// Without one, offer sign-in and the token form when the server still accepts the token.
-async function start() {
-  const health = await api("/api/health");
-  if (health.local_login) {
-    const res = await fetch("/api/local-session", { cache: "no-store" });
-    if (res.ok) {
-      const who = await res.json();
-      localSession = true;
-      if (await openWithSession(who, `Signed in as ${who.email}.`)) return;
-    }
-  }
-  if (!health.sso_enabled) {
-    $("#localLoginLink").hidden = !health.local_login;
-    $("#tokenForm").hidden = false;
-    return;
-  }
-  const config = await api("/auth/config");
-  if (!config.ready) {
-    $("#tokenForm").hidden = !config.admin_token_accepted;
-    setStatus("IT sign-in is misconfigured on this server. Check the server log.", "err");
-    return;
-  }
-  const me = await fetch("/auth/me", { cache: "no-store" });
-  if (me.ok) {
-    const who = await me.json();
-    if (await openWithSession(who, `Signed in as ${who.email}${who.role === "admin" ? "" : " (read-only)"}.`)) return;
-  }
-  $("#tokenForm").hidden = !config.admin_token_accepted;
-  $("#localLoginLink").hidden = !health.local_login;
-  const buttons = $("#signinButtons");
-  buttons.replaceChildren();
-  for (const p of config.providers) {
-    const link = el("a", `Sign in with ${p.label}`, "btn primary");
-    link.href = `/auth/login/${encodeURIComponent(p.id)}`;
-    buttons.append(link, " ");
-  }
-  $("#signinBox").hidden = false;
-}
-
-reloadWhenRestored();
-start().catch((err) => setStatus(err.message, "err"));

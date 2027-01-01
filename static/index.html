@@ -85,11 +85,17 @@
       <nav class="subnav" aria-label="Setup" hidden>
         <button type="button" class="subtab" data-tab="setup">Easy setup</button>
         <button type="button" class="subtab" data-tab="connect">Connect directory</button>
+        <button type="button" class="subtab" data-tab="sync">Directory sync</button>
       </nav>
       <nav class="subnav" aria-label="Signatures" hidden>
         <button type="button" class="subtab" data-tab="signatures">All signatures</button>
         <button type="button" class="subtab" data-tab="template">Editor</button>
         <button type="button" class="subtab" data-tab="preview">Preview &amp; export</button>
+      </nav>
+      <nav class="subnav" aria-label="Deploy and rollout" hidden>
+        <button type="button" class="subtab" data-tab="rollout">Deploy &amp; rollout</button>
+        <button type="button" class="subtab" data-tab="gmailPush">Gmail push</button>
+        <button type="button" class="subtab" data-tab="serverRule">Server-side notice</button>
       </nav>
       <nav class="subnav" aria-label="Settings and brand" hidden>
         <button type="button" class="subtab" data-tab="org">Organization</button>
@@ -328,7 +334,7 @@
 
       <section class="panel" id="panel-people">
         <h1>Employees</h1>
-        <p class="lede">Import a CSV, or run a read-only sync from Microsoft 365 or Google Workspace on the Directory sync page (admin access required).</p>
+        <p class="lede">Import a CSV, or run a read-only sync from Microsoft 365 or Google Workspace under Setup → Directory sync.</p>
         <div id="peopleEmptyPanel" class="empty-panel" hidden>
           <p class="empty">No licensed users yet. Choose a starting path:</p>
           <form id="csvFormEmpty" class="empty-actions">
@@ -339,7 +345,7 @@
             </div>
             <button type="submit" class="btn primary" id="csvImportEmptyBtn" disabled>Import CSV</button>
             <a class="btn" href="/static/sample-employees.csv" download>Download sample CSV</a>
-            <a class="btn" href="/directory">Directory sync</a>
+            <a class="btn" href="/#sync">Directory sync</a>
           </form>
         </div>
         <div id="peopleLoaded" hidden>
@@ -351,7 +357,7 @@
             </div>
             <button type="submit" class="btn primary" id="csvImportBtn" disabled>Import CSV</button>
             <a class="btn" href="/static/sample-employees.csv" download>Download sample CSV</a>
-            <a class="btn" href="/directory">Directory sync</a>
+            <a class="btn" href="/#sync">Directory sync</a>
           </form>
           <form id="peopleFilters" class="inline-form" role="search">
             <label>Search <input name="q" type="search" placeholder="Search name or email…" /></label>
@@ -446,7 +452,7 @@
             </div>
             <p class="meta">Push signatures centrally to licensed users’ Gmail mailboxes via the Gmail API (preview + confirm) — no per-user setup.</p>
             <div class="inline-form rollout-actions">
-              <a class="btn" id="rolloutGmailLink" href="/directory#gmailPush">Open Gmail push</a>
+              <a class="btn" id="rolloutGmailLink" href="/#gmailPush">Open Gmail push</a>
               <span class="meta" id="rolloutGmailHint"></span>
             </div>
           </article>
@@ -457,7 +463,7 @@
             </div>
             <p class="meta">Enforce the versioned legal notice centrally at the mail server with dedup protection so mobile and third-party clients are covered too. SignOps generates the PowerShell scripts; IT reviews and runs them in Exchange Online.</p>
             <div class="inline-form rollout-actions">
-              <a class="btn" id="rolloutServerRuleLink" href="/directory#serverRule">Open Microsoft 365 notice</a>
+              <a class="btn" id="rolloutServerRuleLink" href="/#serverRule">Open Microsoft 365 notice</a>
               <span class="meta" id="rolloutServerRuleHint"></span>
             </div>
           </article>
@@ -468,7 +474,7 @@
             </div>
             <p class="meta">Enforce the same versioned legal notice with Content compliance / Append footer in Google Admin. SignOps generates the footer and runbook; IT pastes them. No extra Google Workspace permissions on the SignOps server.</p>
             <div class="inline-form rollout-actions">
-              <a class="btn" id="rolloutServerRuleGoogleLink" href="/directory#serverRuleGoogle">Open Google Workspace notice</a>
+              <a class="btn" id="rolloutServerRuleGoogleLink" href="/#serverRuleGoogle">Open Google Workspace notice</a>
               <span class="meta" id="rolloutServerRuleGoogleHint"></span>
             </div>
           </article>
@@ -516,6 +522,169 @@
             </article>
           </div>
         </details>
+      </section>
+
+
+      <section class="panel" id="panel-sync">
+        <h1>Directory sync</h1>
+        <p class="lede">Read-only pull of licensed users, groups and OUs after a directory is connected. SignOps never writes to the directory. Secrets are never shown here.</p>
+        <p class="meta"><a class="link" href="/#connect">Connect Microsoft 365 or Google Workspace</a> if a provider still says not configured.</p>
+
+        <div id="providers" class="card-list"></div>
+
+        <h2>Recent runs</h2>
+        <p class="meta">Each run has a summary. Open a run for counts with plain labels. The groups table is what SignOps still stores from the latest successful sync.</p>
+        <div id="runsList" class="run-list"></div>
+
+        <h2>Groups and OUs</h2>
+        <p class="meta">Currently stored groups and OUs from directory sync (not a historical run count).</p>
+        <div class="table-wrap">
+          <table id="groupsTable">
+            <thead><tr><th>Source</th><th>Kind</th><th>Name</th><th>Email</th><th>Members</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-gmailPush">
+        <h1>Gmail signature push</h1>
+        <p class="lede">Sets each targeted user's signature on their primary Gmail address. Only active licensed users synced from Google Workspace are eligible. Always preview first: nothing is written until you confirm the exact number of updates.</p>
+        <div id="gmailStatus" class="card-list"></div>
+
+        <form id="gmailPreviewForm" class="inline-form" autocomplete="off">
+          <label>Target
+            <select name="target">
+              <option value="all">All Google Workspace users</option>
+              <option value="group">One group or OU</option>
+              <option value="user">One user</option>
+            </select>
+          </label>
+          <label>Group / OU
+            <select name="group_id"><option value="">—</option></select>
+          </label>
+          <label>User
+            <select name="employee_id"><option value="">—</option></select>
+          </label>
+          <button type="submit" class="btn primary">Preview changes</button>
+        </form>
+
+        <div id="gmailPreview" hidden>
+          <h2>Preview</h2>
+          <p class="meta" id="gmailSummary"></p>
+          <div class="table-wrap">
+            <table id="gmailItems">
+              <thead><tr><th>User</th><th>Action</th><th>Issues</th><th>Changes</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <form id="gmailPushForm" class="inline-form" autocomplete="off">
+            <label>Type the number of signatures to update to confirm
+              <input type="number" name="confirm" min="0" required />
+            </label>
+            <button type="submit" class="btn primary" disabled>Push to Gmail</button>
+          </form>
+        </div>
+
+        <div id="gmailResults" hidden>
+          <h2>Last push results</h2>
+          <p class="meta" id="gmailResultsSummary"></p>
+          <div class="table-wrap">
+            <table id="gmailResultsTable">
+              <thead><tr><th>User</th><th>Outcome</th><th>Error code</th><th>Finished</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <h2>Recent pushes</h2>
+        <div class="table-wrap">
+          <table id="gmailRuns">
+            <thead>
+              <tr>
+                <th>Run</th><th>Target</th><th>Status</th><th>Targeted</th><th>Planned</th>
+                <th>Updated</th><th>Unchanged</th><th>Blocked</th><th>Failed</th>
+                <th>Not attempted</th><th>Created</th><th>Error</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-serverRule">
+        <h1>Server-side legal notice</h1>
+        <p class="lede">Enforce the active legal notice at the mail server for phones, CRMs, and other clients that skip the signature. SignOps generates scripts or a Google Admin runbook; IT reviews and applies them. No new Microsoft or Google permissions are granted to SignOps. Messages that already carry the notice are skipped by a shared per-org marker.</p>
+
+        <div class="subnav server-rule-platform-tabs" role="tablist" aria-label="Mail stack">
+          <button type="button" class="subtab active" id="serverRuleTabM365" role="tab" aria-selected="true" data-platform="m365">Microsoft 365</button>
+          <button type="button" class="subtab" id="serverRuleTabGoogle" role="tab" aria-selected="false" data-platform="google">Google Workspace</button>
+        </div>
+
+        <div id="serverRuleM365" data-platform-panel="m365">
+          <p class="meta">Exchange Online mail flow rule scripts. SignOps never connects to Exchange.</p>
+          <div id="serverRuleStatus" class="card-list"></div>
+          <div class="inline-form">
+            <button type="button" class="btn" id="serverRuleMarker">Generate marker</button>
+            <span class="meta" id="serverRuleMarkerNote"></span>
+          </div>
+
+          <h2>Notice as the rule will append it</h2>
+          <p class="meta" id="serverRulePreviewNote"></p>
+          <div id="serverRulePreview"></div>
+
+          <h2>Generate scripts</h2>
+          <form id="serverRuleForm" class="inline-form" autocomplete="off">
+            <label>Group (pilot of 10-20 licensed users, or all staff)
+              <input type="text" name="group" maxlength="256" required spellcheck="false" />
+            </label>
+            <label>Priority (0 is first; review existing rules first)
+              <input type="number" name="priority" min="0" max="999" value="0" required />
+            </label>
+            <label>Expiry in UTC, not your local time (optional)
+              <input type="datetime-local" name="expiry" />
+            </label>
+            <label class="check"><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
+            <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+              carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
+            <button type="submit" class="btn primary">Generate scripts</button>
+          </form>
+          <ul id="serverRuleFiles" class="card-list"></ul>
+        </div>
+
+        <div id="serverRuleGoogle" data-platform-panel="google" hidden>
+          <p class="meta">Google Admin Content compliance + Append footer runbook. SignOps never connects to Google Admin and needs zero extra Google Workspace permissions.</p>
+          <div id="serverRuleGoogleStatus" class="card-list"></div>
+          <div class="inline-form">
+            <button type="button" class="btn" id="serverRuleGoogleMarker">Generate marker</button>
+            <span class="meta" id="serverRuleGoogleMarkerNote"></span>
+          </div>
+
+          <h2>Append footer preview</h2>
+          <p class="meta" id="serverRuleGooglePreviewNote"></p>
+          <div id="serverRuleGooglePreview"></div>
+          <h3 class="meta">Plain-text fallback</h3>
+          <div class="code-block" id="serverRuleGooglePlainWrap" hidden>
+            <pre id="serverRuleGooglePlain"></pre>
+          </div>
+          <div class="inline-form">
+            <button type="button" class="btn" id="serverRuleGoogleCopyHtml" disabled>Copy HTML</button>
+            <button type="button" class="btn" id="serverRuleGoogleCopyPlain" disabled>Copy plain text</button>
+            <button type="button" class="btn" id="serverRuleGoogleCopyMarker" disabled>Copy dedup marker</button>
+          </div>
+
+          <h2>Content compliance / Append footer setup</h2>
+          <form id="serverRuleGoogleForm" class="inline-form" autocomplete="off">
+            <label>Pilot OU path (optional; start with 10–20 licensed users)
+              <input type="text" name="pilot_ou" maxlength="256" spellcheck="false"
+                     placeholder="/Pilot or leave blank for org root" />
+            </label>
+            <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+              carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
+            <button type="submit" class="btn primary">Refresh Google preview</button>
+            <button type="button" class="btn" id="serverRuleGoogleBundle">Download Markdown runbook</button>
+          </form>
+          <div id="serverRuleGoogleConfig" class="card-list"></div>
+        </div>
       </section>
 
       <section class="panel" id="panel-audit"></section>

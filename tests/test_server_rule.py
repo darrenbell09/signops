@@ -1065,7 +1065,7 @@ def test_render_falls_back_when_the_stored_font_stack_is_bad(env):
 
 def test_console_expiry_is_labelled_utc_and_download_url_revoked_later():
     root = Path(__file__).resolve().parent.parent / "static"
-    js, html = (root / "directory.js").read_text(), (root / "directory.html").read_text()
+    js, html = (root / "directory.js").read_text(), (root / "index.html").read_text()
     assert "Expiry in UTC, not your local time" in html
     assert 'name="legacy_marker_exception" checked' in html
     assert "legacy_marker_exception: f.legacy_marker_exception.checked" in js

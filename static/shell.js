@@ -2,8 +2,11 @@
 import { $, $$, el } from "./common.js";
 
 // A hash selects a panel only when it names one that exists.
+const HASH_ALIAS = { serverRuleGoogle: "serverRule", directory: "sync" };
+
 export function routeFromHash(hash, known) {
-  const name = String(hash || "").replace(/^#\/?/, "");
+  const raw = String(hash || "").replace(/^#\/?/, "");
+  const name = HASH_ALIAS[raw] || raw;
   return known.includes(name) ? name : "";
 }
 
@@ -25,7 +28,7 @@ export function showRoute(name) {
     for (const b of tabs) mark(b, b.dataset.tab === name);
     moveIndicator(nav);
   }
-  for (const b of $$(".tab")) mark(b, b.dataset.tab === primary);
+  for (const b of $$(".console-nav .tab")) mark(b, b.dataset.tab === primary);
   for (const panel of $$(".panel")) panel.classList.toggle("active", panel.id === `panel-${name}`);
   if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
 }

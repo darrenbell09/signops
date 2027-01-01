@@ -246,7 +246,7 @@ export function renderConnectPanel(root, {
 
     if (connected) {
       const actions = el("div", "", "connect-connected-actions");
-      const syncBtn = el("a", "Open Directory sync", "btn primary", { href: "/directory#sync", id: "connectM365OpenSync" });
+      const syncBtn = el("a", "Open Directory sync", "btn primary", { href: "/#sync", id: "connectM365OpenSync" });
       const rotateBtn = button("Replace the Microsoft certificate", "btn", async () => {
         const confirmed = await confirmAction({
           title: "Replace the Microsoft certificate?",

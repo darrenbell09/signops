@@ -447,7 +447,7 @@ def test_server_rule_form_sends_every_field_from_its_own_input():
     from app.schemas import ServerRuleScriptsIn
 
     assert set(pairs) == set(ServerRuleScriptsIn.model_fields)
-    html = (Path(__file__).resolve().parent.parent / "static" / "directory.html").read_text()
+    html = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text()
     form = html.split('<form id="serverRuleForm"', 1)[1].split("</form>", 1)[0]
     for name in ("clear_expiry", "legacy_marker_exception"):
         assert re.search(rf'<input type="checkbox" name="{name}"', form), name
@@ -457,7 +457,7 @@ def test_server_rule_form_sends_every_field_from_its_own_input():
 
 def test_server_rule_google_panel_and_rollout_card_wired():
     """Phase 3b: Google Workspace tab beside M365, copy/download controls, rollout card."""
-    directory = (STATIC / "directory.html").read_text()
+    directory = (STATIC / "index.html").read_text()
     assert 'id="serverRuleTabGoogle"' in directory
     assert 'id="serverRuleGoogle"' in directory
     assert 'id="serverRuleGoogleForm"' in directory
@@ -481,7 +481,7 @@ def test_server_rule_google_panel_and_rollout_card_wired():
     index = (STATIC / "index.html").read_text()
     assert 'id="rolloutServerRuleGoogle"' in index
     assert 'id="rolloutServerRuleGoogleStatus"' in index
-    assert 'href="/directory#serverRuleGoogle"' in index
+    assert 'href="/#serverRuleGoogle"' in index
     assert "seat" not in index.lower()
 
     app = (STATIC / "app.js").read_text()

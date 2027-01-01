@@ -92,7 +92,7 @@ export function coverageGaps(employees, templates) {
       id: "sync",
       label: "Not synced yet",
       action: "Sync now",
-      href: "/directory",
+      href: "/#sync",
       people: notSynced,
     },
   ];

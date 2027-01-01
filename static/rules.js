@@ -358,13 +358,13 @@ function renderGroupSection() {
     const empty = el("div", "", "empty-panel");
     empty.append(el("p", "No group rules yet. Everyone gets the org default unless they have an override.", "empty"));
     empty.append(el("p", "Run a directory sync to list groups and OUs, then add a rule.", "meta"));
-    empty.append(el("a", "Directory sync", "btn", { href: "/directory" }));
+    empty.append(el("a", "Directory sync", "btn", { href: "/#sync" }));
     sec.append(empty);
     return sec;
   }
   if (!S.groups.length) {
     const p = el("p", "No groups yet. Run a directory sync to list groups and OUs. ", "empty");
-    p.append(el("a", "Directory sync", "btn", { href: "/directory" }));
+    p.append(el("a", "Directory sync", "btn", { href: "/#sync" }));
     sec.append(p);
   }
   if (!rules.length) {
@@ -717,7 +717,7 @@ function openRuleDialog(mode, opts, opener) {
     const noun = F.kind === "orgunit" ? "OUs" : "groups";
     if (!candidates.length) {
       const p = el("p", `No ${SOURCE_NAME[F.source]} ${noun} synced. Run a directory sync first. `, "empty");
-      p.append(el("a", "Directory sync", "btn ghost", { href: "/directory" }));
+      p.append(el("a", "Directory sync", "btn ghost", { href: "/#sync" }));
       box.append(p);
       return box;
     }
@@ -1488,7 +1488,7 @@ function renderApplied(root) {
   const google = bySource.find((x) => x.source === "google")?.count || 0;
   const m365 = bySource.find((x) => x.source === "m365")?.count || 0;
   const actions = el("div", "", "inline-form");
-  if (google) actions.append(el("a", "Preview Gmail push", "btn primary", { href: "/directory#gmailPush" }));
+  if (google) actions.append(el("a", "Preview Gmail push", "btn primary", { href: "/#gmailPush" }));
   actions.append(button("View in audit log", "btn", () => ctx.openAudit({ category: "rules", planId: plan.id })));
   actions.append(button("Back to rules", "btn ghost", backToRules));
   root.append(actions);
