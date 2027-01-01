@@ -57,7 +57,7 @@
     },
     "imageTag": {
       "type": "string",
-      "defaultValue": "0.5.0",
+      "defaultValue": "0.6.0",
       "metadata": {
         "description": "Published SignOps image tag."
       }

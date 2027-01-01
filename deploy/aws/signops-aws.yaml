@@ -8,7 +8,7 @@ Parameters:
     AllowedValues: [easy, advanced]
   ImageTag:
     Type: String
-    Default: "0.5.0"
+    Default: "0.6.0"
   DbInstanceClass:
     Type: String
     Default: db.t4g.micro

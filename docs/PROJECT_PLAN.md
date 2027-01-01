@@ -3,7 +3,7 @@
 IT-controlled, vendor-agnostic email signatures for organizations of any size.
 Employees do not design signatures. IT owns brand, layout, legal notices, assets, and rollout.
 
-- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — public **v0.4.0** (Apache 2.0 + CLA)
+- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — last tag **v0.4.0**; **v0.6.0** pending cut (Apache 2.0 + CLA; v0.5.0 skipped)
 - CLA Assistant: active on pull requests
 - Branch protection and security scanning: enabled
 - Local app: http://127.0.0.1:8742
@@ -20,7 +20,7 @@ Employees do not design signatures. IT owns brand, layout, legal notices, assets
 | 3 | Server-side enforcement | In progress (design merged as merged, `738ad6f`; slice 3a merged as merged, `8e0b76f`; live Exchange Online enforcement verified 2026-12-24 with hidden dedup marker; slice 3b Google Workspace server-side legal-notice enforcement merged in PR #14, `ab56291` (v0.3.0): sanitized Append footer HTML/plain text, per-org hidden dedup marker, downloadable Content compliance Markdown runbook, zero new Google Workspace permissions; Google Admin console paste not yet live-verified) ([design](phase3-server-side.md)) |
 | 4 | Marketing / analytics (optional) | Deferred; scheduled campaign banners/CTAs and click analytics stay on the paid commercial side (decided 2026-12-25) |
 | 5 | Visual Signature Designer | Complete (on main, v0.4.0 — IT visual template editor via `@usewaypoint/email-builder` + advisory Deliverability Check; Raw HTML tab kept; fail-closed S1–S12) |
-| 6 | IT sign-in only (v0.6.0) | Planned — Microsoft/Google console sign-in only; remove shared admin token and first-admin password; pre-build review in [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md) |
+| 6 | IT sign-in only (v0.6.0) | Complete on main (PR #75 plan + pre-build; PR #76 slices 6b–6d) — Microsoft/Google console sign-in only; shared admin token and first-admin password removed; setup code / loopback unlock + `python -m app.recover_signin`; built-in scheduler; post-build security Pass and Studio design check Pass; see [`docs/releases/v0.6.0.md`](releases/v0.6.0.md) |
 
 **Verdict:** Phases 1 and 1b are complete and on main (1b squash-merged as GitHub #2, `5301736`, on 2026-10-20). Phase 2 is in progress: slice 2a (read-only directory sync for Microsoft 365 and Google Workspace) is complete on main (GitHub #4, squash `b80e366`, 2026-10-21), as is its hardening follow-up (GitHub #5, squash `f165141`). Slice 2b (Gmail signature push with preview and confirm) is complete on main (GitHub #6, squash `6747806`, 2026-10-21), as is its crash-count follow-up (GitHub #7, squash `2c1b905`). Slice 2c (Group/OU → template assignment rules) is complete on main: backend (merged, squash `dd2a92d`), follow-ups (merged, squash `9162f67`), console UI (merged, squash `31af224`) and review nits (merged, squash `8913df4`). The live keyless Google test passed on 2026-10-22 through GitHub Actions and Workload Identity Federation, with no billing account (merged, squash `ac3f6a2`). `signops-sync` has no key now. Scheduled sync with the multi-worker lock (merged, squash `c2f7297`), slice 2e IT sign-in (merged, squash `8691c88`), hardening follow-ups (merged, squash `5487a24`) and slice 2d Outlook add-in (merged, squash `0c05ecb`) merged on 2026-10-22. The add-in passed its live test in Outlook on the web in the Microsoft 365 test tenant on 2026-10-22, after a fix for a missing `Office.onReady()` call (merged, squash `03733df`). Outlook on the web, classic Outlook on Windows, and Outlook for Android are live-verified; Mac / new Outlook / iOS are still unverified. Since then, shared/delegated mailbox `From:` switching (v0.2.0, PR #11, `eda754f`), delegated user mailboxes with `scripts/sync-m365-delegates.ps1` (v0.2.1, PR #13, `42f9123`) and opt-in compact reply/forward signatures (v0.3.0, PR #15, `3d06365`, live-verified in Outlook on the web 2026-12-26) were added to 2d, and slice 3b added Google Workspace server-side legal-notice enforcement (v0.3.0, PR #14, `ab56291`). Native Windows (PowerShell 5.1 / 7.5.4 setup scripts and 205 pytest tests) and native macOS (`setup.sh` and 134 pytest tests) checks passed on 2026-12-26. Phases 2–3 are the path to true IT lock for licensed users across the organization.
 
@@ -69,7 +69,7 @@ Employees do not design signatures. IT owns brand, layout, legal notices, assets
 | Directory | Employees, groups, fields | CSV; Entra ID + Google Workspace read-only sync (2a, on main) | SCIM, LDAP |
 | Assets | Logos, banners, photos | Local filesystem; URL register (1b) | SharePoint, S3/R2, Google Drive |
 | Deploy | Apply signature to mail | HTML / JSON export; Gmail API push (2b); Outlook event-based add-in (2d, off by default) | Server-side relay |
-| Auth | IT admins | Fail-closed on every install. **Today (through v0.5.x):** `SIGNOPS_ADMIN_TOKEN` or IT sign-in (`SSO_PROVIDERS`); OIDC with Entra ID + Google, roles and named audit actors (2e, on main). **Phase 6 (v0.6.0, planned):** Microsoft Entra ID or Google Workspace sign-in only — shared admin token and first-admin password removed; setup code / loopback unlock + recovery CLI. No unauthenticated local bypass. | SAML (Okta, Ping, ADFS) when a customer needs it |
+| Auth | IT admins | Fail-closed on every install. **Today (v0.6.0 on main):** Microsoft Entra ID or Google Workspace IT sign-in only (`SSO_PROVIDERS`); OIDC with roles and named audit actors (2e + Phase 6). Shared `SIGNOPS_ADMIN_TOKEN` / `SSO_ALLOW_ADMIN_TOKEN` / `SIGNOPS_SETUP_TOKEN` / `admin.token` and first-admin password are gone. First-run setup code or loopback unlock; recovery CLI `python -m app.recover_signin`. No unauthenticated local bypass. | SAML (Okta, Ping, ADFS) when a customer needs it |
 
 **Product-owned (never vendor-locked):** templates, brand kit, legal notice versions, assignment rules, table-based email HTML render, audit log.
 
@@ -278,9 +278,9 @@ Goal: IT designs locked signatures visually without hand-writing HTML, while kee
 - ~~Post-build security & architecture coverage~~ (mandatory S1–S12 tests in `tests/test_phase5_visual.py` + deliverability tests; merged as PR #21)
 - ~~Repo docs updated for v0.4.0~~ (PROJECT_PLAN Phase 5 status; user-facing docs aligned with release capabilities)
 
-## Phase 6 — IT sign-in only (planned, v0.6.0)
+## Phase 6 — IT sign-in only (complete on main, v0.6.0)
 
-Goal: Microsoft Entra ID and Google Workspace sign-in are the only ways into the admin console and management APIs. Remove the shared admin token and the first-admin password login. Decision by Darren, 2027-01-01. UX: login page based on a centered logo, heading and stacked provider buttons; show only configured providers. Pre-build security & architecture review: [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md).
+Goal: Microsoft Entra ID and Google Workspace sign-in are the only ways into the admin console and management APIs. Remove the shared admin token and the first-admin password login. Decision by Darren, 2027-01-01. UX: login page based on a centered logo, heading and stacked provider buttons; show only configured providers. Pre-build security & architecture review: [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md). Shipped on main in PR #76 (`77649b3`); release notes: [`docs/releases/v0.6.0.md`](releases/v0.6.0.md).
 
 - Single `/login` page: **Sign in with Microsoft** and/or **Sign in with Google**
 - First-run setup from the server itself (direct localhost) or with a single-use, expiring setup code written to the server log
@@ -330,21 +330,21 @@ Times and command names below are locked by the pre-build review unless a follow
 
 | Slice | Scope | Status |
 |---|---|---|
-| 6a | Pre-build security and architecture review; finalize this design and the UX spec | Done (this plan section + [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md); Studio PASS 2027-01-01) |
-| 6b | First-run setup with generated code, sign-in configuration, admin test sign-in, recovery CLI | Planned |
-| 6c | New login page and all error states, light and dark | Planned |
-| 6d | Remove admin token, local password login and token automation; migration; scheduler and Outlook changes; docs and tests | Planned |
+| 6a | Pre-build security and architecture review; finalize this design and the UX spec | Done (PR #75; this plan section + [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md); Studio PASS 2027-01-01) |
+| 6b | First-run setup with generated code, sign-in configuration, admin test sign-in, recovery CLI | Done (PR #76) |
+| 6c | New login page and all error states, light and dark | Done (PR #76) |
+| 6d | Remove admin token, local password login and token automation; migration; scheduler and Outlook changes; docs and tests | Done (PR #76) |
 
-All slices land behind ordinary PRs against main. Don't ship a release that removes the token before 6b is complete.
+All slices landed behind ordinary PRs against main (#75 docs/plan, #76 product). Darren cuts the v0.6.0 release (v0.5.0 skipped).
 
 ### Phase gates
 
 - [x] UX spec finalized and checked by Studio before coding
 - [x] Pre-build security and architecture review (high-risk: auth and secrets)
-- [ ] Independent post-build security and architecture review; no open High or security findings
-- [ ] CI green, including upgrade tests and live sign-in with Microsoft and Google test tenants
-- [ ] Studio design check for the login and setup pages
-- [ ] README, `.env.example`, setup guides and this plan updated in the feature PRs
+- [x] Independent post-build security and architecture review; no open High or security findings (Pass on PR #76 tip)
+- [x] CI green on the Phase 6 merge (live Microsoft/Google tenant sign-in remains an operator verification item at cut time)
+- [x] Studio design check for the login and setup pages
+- [x] README, `.env.example`, setup guides and this plan updated in the feature PRs (release-prep follow-up for plan status + release notes)
 - [ ] High-risk merge approval per security guardrails; Darren cuts the release
 
 ## Rollout playbook (product + ops)
@@ -486,7 +486,8 @@ Aligned with [`docs/open-core-boundary.md`](open-core-boundary.md). The items be
 
 | Date | Event |
 |---|---|
-| 2027-01-01 | **Phase 6 planned (v0.6.0):** IT sign-in only — Microsoft Entra ID / Google Workspace for console and management APIs; remove `SIGNOPS_ADMIN_TOKEN`, `SSO_ALLOW_ADMIN_TOKEN`, `SIGNOPS_SETUP_TOKEN`, `admin.token`, and first-admin password. First-run setup code + loopback unlock; recovery CLI `python -m app.recover_signin`; built-in scheduler replaces external cron + token. Pre-build security review: [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md). Slice 6a done (docs); 6b–6d planned. Agents must not merge or cut the release. |
+| 2027-01-01 | **Release decision:** skip **v0.5.0**. Next tag is **v0.6.0**, covering everything on `main` since **v0.4.0** (UI v6, Easy setup, shared-mailbox auto-sync, Phase 6 IT sign-in only, and related fixes). Owner cuts the tag; agents must not merge the cut or publish the GitHub release unless asked. Notes: [`docs/releases/v0.6.0.md`](releases/v0.6.0.md). |
+| 2027-01-01 | **Phase 6 complete on main (v0.6.0):** IT sign-in only — Microsoft Entra ID / Google Workspace for console and management APIs; removed `SIGNOPS_ADMIN_TOKEN`, `SSO_ALLOW_ADMIN_TOKEN`, `SIGNOPS_SETUP_TOKEN`, `admin.token`, and first-admin password. First-run setup code + loopback unlock; recovery CLI `python -m app.recover_signin`; built-in scheduler replaces external cron + token. Pre-build: PR #75 / [`docs/security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md). Build: PR #76 (`77649b3`); slices 6a–6d Done; post-build security Pass; Studio design check Pass. |
 | 2026-12-31 | Paste-safe typography for rendered signatures: text/contact/legal (and classic name/lines) carry font/size/color/weight/line-height on inline `<span>`/`<a>` as well as `<td>`, so Outlook on the web paste keeps styles. Custom `#RRGGBB` text colours accepted. Console fixes: Employees Why? drawer content/actions, Signatures tab contrast, Assets logo checkboxes, New Signature classic flash, More › Classic, visual classic preview, sample person Product Lead. Pin `signops-designer` @ 13c4af1 (designer #13: zoom hit-testing, editable name, Published state, custom colour, social Added markers, row backgrounds). |
 | 2026-12-31 | Brand social icons bake a white rounded tile into the PNG so X/website/GitHub stay visible in Outlook on the web dark mode (which ignores CSS icon swaps). Mono sets keep the light/dark swap. Pin `signops-designer` @ a4df57a (designer #11). |
 | 2026-12-31 | Overview Activity timestamps show viewer-local time with short time-zone label (aligned with audit `fmtAudit`). |

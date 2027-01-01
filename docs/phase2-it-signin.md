@@ -191,28 +191,23 @@ deleted and re-created, or a renamed account reusing an address) is refused and 
   edits, sync, rules apply, Gmail push, ...) records the person's email instead of `it-admin`.
   Bearer requests on an SSO install are recorded as `admin-token`.
 
-### 6. The admin token: break-glass and automation
+### 6. The admin token (removed in Phase 6 / v0.6.0)
 
-- **SSO off (default):** the token behaves exactly as before. No existing deployment or test
-  changes.
-- **SSO on:** the console uses sign-in. The bearer token is **refused** unless
-  `SSO_ALLOW_ADMIN_TOKEN=true`. Turn it on deliberately for break-glass access (IdP outage,
-  lost admin) or automation (for example a cron calling sync), and keep the token in a vault.
-  Token use is audited as `admin-token`.
-- With SSO on, the console shows the token form only when the token is accepted.
-- The in-process directory schedule (`docs/phase2-scheduled-sync.md`) accepts sign-in as its
-  guard, so an SSO deployment doesn't need the token just to sync on a schedule. A cron calling
-  the sync endpoint still does (with `SSO_ALLOW_ADMIN_TOKEN=true`).
-- `GET /api/directory/status` reports the mode as `admin_guard`: `token`, `sso` or `sso+token`.
+Historical (pre–v0.6.0): a shared bearer token and optional `SSO_ALLOW_ADMIN_TOKEN` break-glass
+path existed alongside IT sign-in. **Phase 6 removed** `SIGNOPS_ADMIN_TOKEN`,
+`SSO_ALLOW_ADMIN_TOKEN`, `SIGNOPS_SETUP_TOKEN`, `admin.token`, and first-admin password login.
+Break-glass is now `python -m app.recover_signin`. Automatic sync uses the built-in scheduler
+under IT sign-in (`docs/phase2-scheduled-sync.md`). Historical audit rows may still show
+`admin-token`. `GET /api/directory/status` reports `admin_guard` as `sso` or `closed`.
 
 ### 7. Fail closed
 
 If `SSO_PROVIDERS` is set but the configuration is incomplete or invalid (unknown provider,
 non-GUID tenant, missing credential, missing hosted domain, `PUBLIC_BASE_URL` not `https`),
 every protected route returns 503 naming the variable (never its value), and startup logs a
-warning. The break-glass token still works if it's allowed, so you can always get in to fix it.
-`PUBLIC_BASE_URL` must be `https://` (or `http://localhost` / `http://127.0.0.1` for a
-local trial) because the session cookie is `Secure`.
+warning. Reopen setup with `python -m app.recover_signin` on the server if you need to fix
+sign-in settings. `PUBLIC_BASE_URL` must be `https://` (or `http://localhost` /
+`http://127.0.0.1` for a local trial) because the session cookie is `Secure`.
 
 ### 8. Why not SAML (yet)
 
@@ -241,7 +236,7 @@ from directory sync, so sign-in can never use the sync app's permissions.
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `GET /auth/config` | public | enabled providers and whether the token is accepted (no IDs, no secrets) |
+| `GET /auth/config` | public | enabled providers (no IDs, no secrets; token-accept field removed in Phase 6) |
 | `GET /auth/login/{provider}` | public (rate-limited per IP) | start the flow; end this browser's old session; 303 to the IdP |
 | `GET /auth/callback/{provider}` | public (state-bound) | finish the flow; set the session; 303 to `/` |
 | `GET /auth/me` | session | email, name, role, CSRF token |
@@ -271,13 +266,18 @@ account (`idp` and `acct`), wrong `hd`, unverified email (including `1`), the `e
 being ignored on Entra, a non-admin,
 identity change; session idle and absolute expiry, CSRF and `Origin` checks, logout, viewer
 read-only, role management and its audit, named audit actors, fail-closed misconfiguration;
-and the token path (unchanged with SSO off, refused or allowed as break-glass with SSO on). It
-also checks the Entra certificate assertion (PS256, verified against the certificate's key),
-JWKS caching and key rotation, refusal of RSA keys under 2048 bits, the pending-login cap, the per-IP
-login rate limit (one IP, or one IPv6 /64, /56 or /48 rotating addresses, can't evict another's pending login; 17 IPv4 addresses can't either), the tracked-bucket cap (expired then least recently used evicted, never refused, with O(1) work per start counted rather than timed), the keyed partition (stable per address, different under another install key, never the plain SHA-256) and the pending cap holding under two concurrent workers, `SameSite=Strict` on the session
-with sign-in still working when the callback doesn't carry it, cross-site and same-site cookie
-`GET`s refused before `/api/export/all` writes its audit row, revoking an app-role-only user's
-sessions with no console row, `require_admin` refusing the token, and that no secret, code or access token reaches SignOps' logs or the audit table.
+Phase 6 tests (`tests/test_phase6_signin_only.py`) cover refusal of leftover admin tokens and
+removal of the first-admin password path. It also checks the Entra certificate assertion
+(PS256, verified against the certificate's key), JWKS caching and key rotation, refusal of RSA
+keys under 2048 bits, the pending-login cap, the per-IP login rate limit (one IP, or one IPv6
+/64, /56 or /48 rotating addresses, can't evict another's pending login; 17 IPv4 addresses can't
+either), the tracked-bucket cap (expired then least recently used evicted, never refused, with
+O(1) work per start counted rather than timed), the keyed partition (stable per address,
+different under another install key, never the plain SHA-256) and the pending cap holding under
+two concurrent workers, `SameSite=Strict` on the session with sign-in still working when the
+callback doesn't carry it, cross-site and same-site cookie `GET`s refused before
+`/api/export/all` writes its audit row, revoking an app-role-only user's sessions with no
+console row, and that no secret, code or access token reaches SignOps' logs or the audit table.
 `tests/test_install_key.py` covers the per-install key: 0600 on creation, stable across restarts,
 independent per purpose, the pinned `signops/v1/` prefix, one key when workers race to create
 it, a corrupt, short or long file refused without echoing its content, a directory, dangling

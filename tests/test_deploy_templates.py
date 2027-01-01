@@ -24,7 +24,7 @@ def test_azure_template_keeps_sqlite_off_azure_files():
     assert "recover_signin" in text
     assert "uid=10001" in text
     assert "AzureFileShare" in text or "backupVault" in text
-    assert "0.5.0" in text
+    assert "0.6.0" in text
     assert "setupCodeInstructions" in compiled["outputs"]
     assert compiled["outputs"]["httpsUrl"]
     dumped = json.dumps(compiled)
@@ -66,7 +66,7 @@ def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
     assert "SIGNOPS_TRUSTED_PROXY_HOPS" in text
     assert "10.42.0.0/16" in text
     assert "Custom::BackupRetention" in text
-    assert "0.5.0" in text
+    assert "0.6.0" in text
 
 
 def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
@@ -110,7 +110,7 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "signops-filestore-backup" in text
     assert "backupId=signops-daily" not in text
     assert "filestore backups create" in text
-    assert "0.5.0" in text
+    assert "0.6.0" in text
     backup = (ROOT / "deploy" / "gcp" / "filestore-backup" / "main.py").read_text(encoding="utf-8")
     assert "signops-" in backup
     assert "%Y%m%d-%H%M%S" in backup

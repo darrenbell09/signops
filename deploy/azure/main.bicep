@@ -21,7 +21,7 @@ param containerCpu string = '0.5'
 param containerMemory string = '1Gi'
 
 @description('Published SignOps image tag.')
-param imageTag string = '0.5.0'
+param imageTag string = '0.6.0'
 
 @description('Optional custom hostname. Leave empty for Easy setup.')
 param customDomain string = ''

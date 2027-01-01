@@ -9,7 +9,7 @@ You do not edit a `.env` file on the Easy path.
 
 ## Easy setup: 5 steps
 
-1. Download the v0.5.0 template `deploy/aws/signops-aws.yaml`. In CloudFormation, choose **Create stack**, then **Upload a template file**, and select that file. A **Launch Stack** link works only when this same template is hosted on S3.  
+1. Download the v0.6.0 template `deploy/aws/signops-aws.yaml`. In CloudFormation, choose **Create stack**, then **Upload a template file**, and select that file. A **Launch Stack** link works only when this same template is hosted on S3.  
    Screenshot placeholder: CloudFormation template upload.
 
 2. Confirm the stack name and region. Easy defaults fill the rest.  
