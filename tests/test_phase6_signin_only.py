@@ -261,6 +261,27 @@ def test_setup_page_after_unlock_is_phase6_wizard(client, monkeypatch):
     assert "Identity provider" in page.text or "SignOps address" in page.text
     assert "admin token" not in page.text.lower()
     assert "password" not in page.text.lower() or "Client secret" in page.text
+    # CSP is script-src 'self' — wizard JS must be a same-origin file, not inline.
+    assert 'src="/static/setup-wizard.js"' in page.text
+    assert "<script>" not in page.text.replace('<script src="/static/setup-wizard.js" defer></script>', "")
+
+
+def test_setup_unlock_accepts_same_host_origin(client, monkeypatch):
+    monkeypatch.setattr(setup_wizard, "_raw_peer", lambda request: "127.0.0.1")
+    ok = client.post(
+        "/api/setup/unlock",
+        json={"token": ""},
+        headers={"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"},
+    )
+    assert ok.status_code == 200
+    client.cookies.clear()
+    blocked = client.post(
+        "/api/setup/unlock",
+        json={"token": ""},
+        headers={"Host": "127.0.0.1:8765", "Origin": "https://evil.example"},
+    )
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"]["code"] == "csrf"
 
 
 def test_manifest_download_requires_admin_role(client, monkeypatch):

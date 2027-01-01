@@ -552,6 +552,17 @@ def _require_setup_session(request: Request) -> None:
     _require_setup_csrf(request)
 
 
+def _request_origin(request: Request) -> str:
+    """Origin of this request as the browser sees it (scheme + Host, including port)."""
+    host = (request.headers.get("host") or "").strip().lower()
+    if not host:
+        return ""
+    scheme = request.url.scheme.lower() if request.url.scheme else "http"
+    if _cookie_secure(request):
+        scheme = "https"
+    return f"{scheme}://{host}"
+
+
 def _require_setup_csrf(request: Request) -> None:
     if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
         return
@@ -559,7 +570,13 @@ def _require_setup_csrf(request: Request) -> None:
     if origin is not None:
         from app.sso import public_origin
 
-        if origin.lower() != public_origin():
+        presented = origin.strip().lower().rstrip("/")
+        allowed = {
+            public_origin().rstrip("/"),
+            _request_origin(request).rstrip("/"),
+        }
+        allowed.discard("")
+        if presented not in allowed:
             raise HTTPException(403, {"code": "csrf", "message": "Request refused (CSRF check)."})
     site = request.headers.get("sec-fetch-site", "").lower()
     if site in {"cross-site", "same-site"}:
