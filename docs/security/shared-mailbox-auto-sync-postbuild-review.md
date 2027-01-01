@@ -106,7 +106,7 @@ Independent review of `971546684510736fc2618d70a18c4b260759727e` failed on three
 |---|---|
 | L1 | Manual `scripts/sync-m365-delegates.ps1` fails closed when permission rows omit `AccessControlType`, that leaves zero usable Allow Send As rows for a mailbox, SignOps still has delegates on that mailbox, and the planned delegate list is empty. It does not PUT an empty list. Regression: `test_l1_manual_script_refuses_missing_access_control_type_wipe`. |
 | L2 | Grant script help, setup, and troubleshooting state that documented `Get-ConnectionInformation` output cannot tell device-code sign-in from a browser session. The script never passes `-Device`. No further code change. |
-| R7, R9, R11–R13 | Left open as non-blocking Lows. Tracked in issue #66. No real tenant data. |
+| R7, R9, R11–R13 | Closed on the follow-up branch for issue #66. See the section below. No real tenant data. |
 
 ## Remediation of remaining open items (N13 + UI)
 
@@ -119,7 +119,26 @@ Non-blocking Lows left after the `8fd7fd5` Pass:
 
 | ID | Status |
 |---|---|
-| Remaining non-blocking Lows | R7, R9, R11, R12, and R13, tracked in issue #66. Independent re-review of `8fd7fd5` was Pass with non-blocking Lows. L1 is closed on this branch; L2 is documented. |
+| Remaining non-blocking Lows | Closed in the issue #66 follow-up: R7, R9, R11, R12, R13, and PR #71 Lows L1–L4 and L6. Independent re-review of `8fd7fd5` was Pass with non-blocking Lows. PR #65 L1 is closed; PR #65 L2 is documented. |
+
+## Remediation of issue #66 and PR #71 remaining Lows
+
+Placeholders only: `example.com` / `example.onmicrosoft.com`.
+
+| ID | Resolution |
+|---|---|
+| R7 | `tests/test_exchange_m365_readonly.py` and `tests/test_sync_m365_delegates.py` use `example.com` / `example.onmicrosoft.com` fixtures. |
+| R9 | Exchange preview audit and `run.error` include mailbox and delegate emails from `preview_exchange_delegate_changes`, truncated at 500 characters with `(+N more)`. Regression: `test_r9_preview_detail_includes_mailbox_and_delegate_emails`. |
+| R11 | Helpers split out of `app/providers/exchange_m365_readonly.py` into `exchange_meta.py`, `exchange_fetch.py`, `exchange_plan.py`, and `exchange_apply.py`. Inline imports in `app/directory_sync.py` and the Exchange cert helper are at module top. Public imports stay on `exchange_m365_readonly`. |
+| R12 | Grant-script extra-role cases run as pwsh harnesses: extra role-group roles and service-principal assignments outside the role group fail closed. Regressions: `test_r12_grant_role_group_extra_roles_fail_closed`, `test_r12_grant_sp_assignments_outside_role_group_fail_closed`. |
+| R13 | Viewer `read_only` and missing-CSRF `csrf` tests for `POST /api/employees/shared-mailbox` and `POST /api/employees/{id}/link-m365` use an SSO session. |
+| PR #71 L1 | Runtime stub records `Get-EXORecipient -Properties` and fails if `UserPrincipalName` is requested. Regression: `test_l1_worker_runtime_get_exorecipient_properties_omit_upn`. |
+| PR #71 L2 | Manual unique-name regression removes Send As so PUT success proves Send on Behalf resolution alone. |
+| PR #71 L3 | Preview asserts `skipped_unknown_delegates` increments when a shared-mailbox trustee is skipped. Regression: `test_l3_preview_counts_skipped_shared_mailbox_trustee`. |
+| PR #71 L4 | Grant dehydrated-org, strip, New-RoleGroup, and host allow/refuse paths have pwsh stub tests. |
+| PR #71 L6 | Name/GUID/DN `ObjectNotFound` fails the run. A unique `Get-EXORecipient` hit is accepted only when a returned identifier matches the lookup key, closing the tiny-org dump-all edge. SMTP-shaped trustees still skip lookup and can count as unknown in SignOps. Permission rows whose Identity is not the mailbox being read fail closed. |
+
+Intentional residual: SMTP-shaped trustees that are missing from SignOps still increment `skipped_unknown_delegates`. Shared-mailbox trustees stay skipped the same way.
 
 Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed.
 
