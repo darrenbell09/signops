@@ -251,7 +251,7 @@ if ($errors.Count -gt 0) {
 # dump also returns system/service recipients (ExchangeOnline-<guid>, etc.); those
 # Identities are not unique SMTP/object id/DN and must not enter R4 resolution.
 $sendAsByMailbox = @{}
-$permissionRows = 0
+$sendAsDumpRows = 0
 foreach ($mb in $mailboxes) {
     $mbSmtp = Get-PrimarySmtp $mb
     if (-not $mbSmtp) { continue }
@@ -276,7 +276,7 @@ foreach ($mb in $mailboxes) {
         try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
         exit 1
     }
-    $permissionRows += $perms.Count
+    $sendAsDumpRows += $perms.Count
     foreach ($p in $perms) {
         $act = ''
         if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
@@ -305,7 +305,7 @@ foreach ($mb in $mailboxes) {
     }
 }
 
-if ($mailboxes.Count -gt 0 -and $permissionRows -eq 0) {
+if ($mailboxes.Count -gt 0 -and $sendAsDumpRows -eq 0) {
     $errors.Add('Get-EXORecipientPermission returned no rows but mailboxes were found; refusing empty permission dump.')
     Write-JsonResult @{
         ok                        = $false
