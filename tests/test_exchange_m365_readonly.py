@@ -16,6 +16,7 @@ from app.providers import exchange_m365_readonly as exo
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCHANGE_SCRIPT = ROOT / "scripts" / "exchange-readonly-delegates.ps1"
+MANUAL_SCRIPT = ROOT / "scripts" / "sync-m365-delegates.ps1"
 GRANT_SCRIPT = ROOT / "scripts" / "grant-m365-exchange-read.ps1"
 PWSH = shutil.which("pwsh")
 PWSH_SKIP = "pwsh not installed"
@@ -216,10 +217,26 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert "Get-EXORecipientPermission -Identity" in text
     assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
     assert "Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited" in text
-    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName, ExternalDirectoryObjectId" in text
+    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
     assert "Get-TrusteeLookupIdentity" in text
     assert "Get-EXORecipientPermission failed for in-scope mailbox" in text
     assert "Trustee '$raw' is not a unique SMTP, object id, or distinguished name" not in text
+
+
+def test_exchange_scripts_never_pass_upn_to_get_exorecipient_properties():
+    """Live EXO rejects UserPrincipalName in Get-EXORecipient -Properties (InvalidProperties)."""
+    for path in (EXCHANGE_SCRIPT, MANUAL_SCRIPT):
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(
+            r"Get-EXORecipient\b[^\n]*-Properties\s+([^\n]+)",
+            text,
+            flags=re.IGNORECASE,
+        ):
+            props = match.group(1)
+            assert "UserPrincipalName" not in props, (
+                f"{path.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
+            )
+        assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
@@ -1036,11 +1053,31 @@ def test_r4_worker_resolves_unique_display_name_send_on_behalf(tmp_path):
     assert payload["ok"] is True, payload
     by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
     assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
-    board_perms = {
-        p["email"]: p["permission"] for p in by_smtp["board@contoso.example"]["permissions"]
+    board_perm_pairs = {
+        (p["email"], p["permission"]) for p in by_smtp["board@contoso.example"]["permissions"]
     }
-    # board also has Send As to the same delegate in the mock; Send As wins.
-    assert board_perms["delegate@contoso.example"] == "Send As"
+    # Same delegate may hold both rights; permissions lists every (delegate, right) pair.
+    assert ("delegate@contoso.example", "Send As") in board_perm_pairs
+    assert ("delegate@contoso.example", "Send on Behalf") in board_perm_pairs
+
+
+@needs_pwsh
+def test_worker_lists_both_send_as_and_send_on_behalf_for_same_delegate(tmp_path):
+    """Regression: per-delegate dedupe must not drop Send on Behalf when Send As also exists."""
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    out = _pwsh_file(base, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True, payload
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    board = by_smtp["board@contoso.example"]
+    assert board["delegates"] == ["delegate@contoso.example"]
+    pairs = [(p["email"], p["permission"]) for p in board["permissions"]]
+    assert pairs.count(("delegate@contoso.example", "Send As")) == 1
+    assert pairs.count(("delegate@contoso.example", "Send on Behalf")) == 1
+    assert len(pairs) == 2
 
 
 @needs_pwsh

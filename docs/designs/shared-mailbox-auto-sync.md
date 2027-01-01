@@ -99,6 +99,9 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 - Completeness: script must return `ok: true` and `errors: []` or Python applies **nothing**.
 - Never call Get-EXO\* with empty Identity.
 - Skip trustees not in SignOps; report counts. No self-delegate; shared cannot be a delegate.
+  Shared-mailbox trustees and other unresolved trustees appear in preview as
+  `skipped_unknown_delegates` (intended). Worker `permissions` lists every `(delegate, right)`
+  pair; flat `delegates` stays unique for apply/fingerprint.
 
 ### Runtime
 

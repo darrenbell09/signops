@@ -200,7 +200,8 @@ function Resolve-TrusteeSmtp {
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
     # Names, aliases, GUIDs, and DNs: accept only an exact unique Get-EXORecipient hit.
     try {
-        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName, ExternalDirectoryObjectId -ErrorAction Stop)
+        # Get-EXORecipient rejects UserPrincipalName in -Properties (InvalidProperties).
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId -ErrorAction Stop)
         if ($found.Count -ne 1) {
             throw ("Get-EXORecipient for '{0}' returned {1} recipient(s). Refusing to guess." -f $raw, $found.Count)
         }
@@ -209,7 +210,7 @@ function Resolve-TrusteeSmtp {
         if ($found[0].PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $found[0].PrimarySmtpAddress) {
             return Normalize-Email ([string]$found[0].PrimarySmtpAddress)
         }
-        throw ("Get-EXORecipient for '{0}' returned a recipient without PrimarySmtpAddress or UserPrincipalName." -f $raw)
+        throw ("Get-EXORecipient for '{0}' returned a recipient without PrimarySmtpAddress." -f $raw)
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
             return ''

@@ -660,8 +660,10 @@ def _permission_label(raw: str | None) -> str:
 
 
 def _delegate_permission_map(payload: dict) -> dict[tuple[str, str], str]:
-    """Optional mailbox.permissions [{email, permission}] → (mailbox, delegate) → label.
+    """Optional mailbox.permissions [{email, permission}] → (mailbox, delegate) → one UI label.
 
+    The worker may emit both Send As and Send on Behalf rows for the same delegate.
+    Preview add/remove rows still show one pill; prefer Send As when both rights exist.
     Flat string delegates stay valid; missing labels default to Send As in the preview UI.
     """
     out: dict[tuple[str, str], str] = {}
@@ -682,7 +684,7 @@ def _delegate_permission_map(payload: dict) -> dict[tuple[str, str], str]:
                 continue
             label = _permission_label(str(row.get("permission") or row.get("kind") or ""))
             key = (mailbox, email)
-            # Prefer Send As when both rights exist for the same pair.
+            # Preview UI is one pill per mapping; prefer Send As when both rights exist.
             if key in out and out[key] == "Send As":
                 continue
             out[key] = label

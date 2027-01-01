@@ -15,9 +15,10 @@
 #   { "ok": true|false, "errors": [string], "mailboxes": [
 #       { "smtp": "...", "external_id": "...", "recipient_type": "SharedMailbox"|"UserMailbox",
 #         "delegates": ["a@example.com", ...],
-#         "permissions": [{ "email": "a@example.com", "permission": "Send As"|"Send on Behalf" }] }
+#         "permissions": [{ "email": "a@example.com", "permission": "Send As"|"Send on Behalf" }, ...] }
 #     ], "skipped_unknown_delegates": N }
-#   delegates stays a flat string list for apply/fingerprint; permissions is additive UI metadata.
+#   delegates stays a flat unique SMTP list for apply/fingerprint.
+#   permissions lists every (delegate, right) pair (both rights when a delegate has both).
 #
 [CmdletBinding()]
 param(
@@ -191,15 +192,15 @@ function Resolve-TrusteeSmtp {
     # Names, aliases, GUIDs, and DNs: resolve only when Get-EXORecipient returns exactly one
     # recipient (GrantSendOnBehalfTo often returns display-name-like strings on live tenants).
     try {
-        # Minimum Get-EXORecipient properties omit PrimarySmtpAddress; request it explicitly.
-        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName, ExternalDirectoryObjectId -ErrorAction Stop)
+        # Get-EXORecipient rejects UserPrincipalName in -Properties (InvalidProperties).
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId -ErrorAction Stop)
         if ($found.Count -ne 1) {
             $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
             return ''
         }
         $smtp = Get-PrimarySmtp $found[0]
         if ($smtp) { return $smtp }
-        $ErrorList.Add("Get-EXORecipient for '$raw' returned a recipient without PrimarySmtpAddress or UserPrincipalName.")
+        $ErrorList.Add("Get-EXORecipient for '$raw' returned a recipient without PrimarySmtpAddress.")
         return ''
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
@@ -322,11 +323,15 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
     $rtype = [string]$mb.RecipientTypeDetails
     if ($rtype -ne 'SharedMailbox' -and $rtype -ne 'UserMailbox') { continue }
     $set = New-Object 'System.Collections.Generic.HashSet[string]'
-    $permByEmail = @{}
+    $seenPerm = New-Object 'System.Collections.Generic.HashSet[string]'
+    $permissionRows = New-Object 'System.Collections.Generic.List[object]'
     if ($sendAsByMailbox.ContainsKey($smtp)) {
-        foreach ($d in $sendAsByMailbox[$smtp]) {
+        foreach ($d in ($sendAsByMailbox[$smtp] | Sort-Object)) {
             [void]$set.Add($d)
-            $permByEmail[$d] = 'Send As'
+            $pairKey = "$d|Send As"
+            if ($seenPerm.Add($pairKey)) {
+                $permissionRows.Add([pscustomobject]@{ email = $d; permission = 'Send As' })
+            }
         }
     }
     if ($mb.PSObject.Properties.Name -contains 'GrantSendOnBehalfTo' -and $null -ne $mb.GrantSendOnBehalfTo) {
@@ -340,9 +345,10 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
                 continue
             }
             [void]$set.Add($delegateSmtp)
-            # Prefer Send As when both rights exist for the same delegate.
-            if (-not $permByEmail.ContainsKey($delegateSmtp)) {
-                $permByEmail[$delegateSmtp] = 'Send on Behalf'
+            # List every right; do not collapse Send on Behalf when Send As also exists.
+            $pairKey = "$delegateSmtp|Send on Behalf"
+            if ($seenPerm.Add($pairKey)) {
+                $permissionRows.Add([pscustomobject]@{ email = $delegateSmtp; permission = 'Send on Behalf' })
             }
         }
     }
@@ -351,9 +357,7 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
         $ext = [string]$mb.ExternalDirectoryObjectId
     }
     $permissions = @(
-        foreach ($d in ($set | Sort-Object)) {
-            [ordered]@{ email = $d; permission = $permByEmail[$d] }
-        }
+        $permissionRows | Sort-Object -Property email, permission
     )
     $outMailboxes.Add([ordered]@{
         smtp            = $smtp

@@ -979,7 +979,9 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
   changes (`PATCH` flag, `PUT` delegates). Idempotent.
 - Supports `-WhatIf` for a complete dry-run preview (`[CmdletBinding(SupportsShouldProcess)]`).
 - Respects SignOps invariants (no self-delegate, shared mailboxes cannot be delegates, skip
-  addresses missing from SignOps).
+  addresses missing from SignOps). Trustees that are themselves shared mailboxes, or that are
+  missing from SignOps, count toward `skipped_unknown_delegates` in preview (intended; they are
+  not applied as delegates).
 
 ```powershell
 # Preview (no SignOps writes):
@@ -1034,7 +1036,11 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
    Large removals also need **Allow Exchange delegate removals above the limit** (limit is based on
    mappings for mailboxes in the Exchange plan; removing every mapping on those mailboxes always
    needs the override). Exchange sync covers **mailbox delegates, user and shared** (Send As and
-   Send on Behalf on every in-scope `UserMailbox` and `SharedMailbox`).
+   Send on Behalf on every in-scope `UserMailbox` and `SharedMailbox`). The worker `permissions`
+   array lists every `(delegate, right)` pair (both Send As and Send on Behalf when both exist);
+   the flat `delegates` list stays unique SMTP addresses for apply/fingerprint. Trustees that are
+   themselves shared mailboxes (or unknown to SignOps) are skipped and counted in
+   `skipped_unknown_delegates` — that is intended, not a sync failure.
 6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
    People (`POST /api/employees/{id}/link-m365`) with the Entra object id. When Microsoft 365 is
    connected, SignOps looks the id up in Graph before saving.
