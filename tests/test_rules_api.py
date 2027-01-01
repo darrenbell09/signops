@@ -153,7 +153,7 @@ def test_apply_needs_the_exact_count_then_writes_rules_assignments_and_audit(env
     assert actions.count("template_assignment_changed") == 2
     assert {"rules_previewed", "rules_applied", "rules_apply_refused"} <= set(actions)
     applied = next(e for e in events if e["action"] == "rules_applied")
-    assert "diff=+group:google:sales" in applied["detail"] and all(e["actor"] == "it-admin" for e in events)
+    assert "diff=+group:google:sales" in applied["detail"] and all(e["actor"] == "admin@example.org" for e in events)
     # Re-preview the same rules: nothing left to change.
     again = preview(env, body(tpl, [("google", "sales", "sales")])).json()["plan"]
     assert again["changes"] == 0 and again["reassignments"] == 0 and not again["rules_changed"]

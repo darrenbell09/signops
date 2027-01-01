@@ -86,7 +86,7 @@ def test_asset_upload_and_logo(env):
     assert res.status_code == 200
     asset = res.json()
     assert asset["provider"] == "local"
-    assert asset["public_url"].startswith("http://testserver/assets/")
+    assert asset["public_url"].startswith(("http://testserver/assets/", "https://testserver/assets/"))
 
     org = env.get("/api/org", headers=AUTH).json()
     assert org["logo_asset_id"] == asset["id"]

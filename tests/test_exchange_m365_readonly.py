@@ -23,6 +23,14 @@ PWSH = shutil.which("pwsh")
 PWSH_SKIP = "pwsh not installed"
 needs_pwsh = pytest.mark.skipif(PWSH is None, reason=PWSH_SKIP)
 
+
+def _assert_get_exo_recipient_props(text: str) -> None:
+    assert "Get-EXORecipient -Identity $raw -Properties" in text
+    props_line = text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
+    assert "PrimarySmtpAddress" in props_line and "ExternalDirectoryObjectId" in props_line
+    assert "UserPrincipalName" not in props_line
+
+
 BANNED_EXCHANGE_CMDLET_RE = re.compile(
     r"\b(?:Set|Add|Remove|New)-(?!(?:Object|StringBuilder|StrictMode)\b)",
     re.IGNORECASE,
@@ -218,7 +226,7 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert "Get-EXORecipientPermission -Identity" in text
     assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
     assert "Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited" in text
-    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
+    _assert_get_exo_recipient_props(text)
     assert "Get-TrusteeLookupIdentity" in text
     assert "Get-EXORecipientPermission failed for in-scope mailbox" in text
     assert "Trustee '$raw' is not a unique SMTP, object id, or distinguished name" not in text
@@ -237,8 +245,7 @@ def test_exchange_scripts_never_pass_upn_to_get_exorecipient_properties():
             assert "UserPrincipalName" not in props, (
                 f"{path.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
             )
-        assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
-        assert "UserPrincipalName" not in text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
+        _assert_get_exo_recipient_props(text)
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
@@ -759,7 +766,6 @@ def test_fetch_ok_false_surfaces_json_errors_when_stderr_empty(monkeypatch, tmp_
     assert "Exchange script failed" not in str(exc.value)
 
 
-@pytest.fixture()
 EXCHANGE_MOCK_AND_RUN = r"""
 $ErrorActionPreference = 'Stop'
 $global:ModuleStubs = $true

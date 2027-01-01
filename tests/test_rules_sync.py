@@ -92,7 +92,7 @@ def test_movers_are_drift_for_review_not_moved(google, env):
     drift = env.get("/api/rules", headers=AUTH).json()["drift"]
     assert drift["changes"] == 1 and drift["detected_at"]
     ev = [e for e in audit(env) if e["action"] == "rule_drift_detected"]
-    assert ev and "changes=1" in ev[0]["detail"] and ev[0]["actor"] == "it-admin"
+    assert ev and "changes=1" in ev[0]["detail"] and ev[0]["actor"] == "admin@example.org"
 
 
 def test_deleted_group_leaves_rule_missing_and_members_drift(google, env):

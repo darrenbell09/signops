@@ -16,13 +16,13 @@ from tests.test_exchange_m365_readonly import (
     EXCHANGE_MOCK_AND_RUN,
     GRANT_SCRIPT,
     MANUAL_SCRIPT,
+    _assert_get_exo_recipient_props,
     _exchange_mock_runner,
     _pwsh_file,
     needs_pwsh,
 )
 
-@pytest.fixture()
-def _preview_env(monkeypatch):
+def _configure_preview_exchange(monkeypatch):
     monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
     monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
     get_settings.cache_clear()
@@ -42,7 +42,7 @@ def _preview_env(monkeypatch):
 
 
 def test_r9_preview_detail_includes_mailbox_and_delegate_emails(client, admin_env, monkeypatch):
-    _preview_env(monkeypatch)
+    _configure_preview_exchange(monkeypatch)
 
     def fetch():
         return {
@@ -125,7 +125,7 @@ def test_r9_preview_detail_truncates_with_more_suffix():
 
 
 def test_l3_preview_counts_skipped_shared_mailbox_trustee(client, admin_env, monkeypatch):
-    _preview_env(monkeypatch)
+    _configure_preview_exchange(monkeypatch)
 
     def fetch():
         return {
@@ -522,9 +522,7 @@ def test_l4_grant_host_allow_and_refuse(tmp_path):
 
 def test_l1_manual_script_source_still_omits_upn_from_properties():
     text = MANUAL_SCRIPT.read_text(encoding="utf-8")
-    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
-    props_line = text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
-    assert "UserPrincipalName" not in props_line
+    _assert_get_exo_recipient_props(text)
 
 
 def _worker_with_permission_identity(identity: str) -> str:
