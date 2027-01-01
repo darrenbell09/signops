@@ -83,7 +83,7 @@ A separate Claude Opus xhigh re-review of `ddcdba2` started and then errored bef
 
 ## Final re-review verdict: **Pass with non-blocking Lows**
 
-An independent read-only re-review of `8fd7fd5768dd1bc32e0ac6ece274f0c2e4d0e225` recorded **Pass with non-blocking Lows**. Prior Highs H1–H5, N1, and N2 stayed closed. Requested Mediums R1–R3 and Lows R4, R5, R6, and R10 were closed on that tip. R8 was partial (L2). L1 was a residual of R6. This branch then closed L1 and documented L2. Remaining Lows R7, R9, R11, R12, and R13 are non-blocking and tracked in a follow-up issue.
+An independent read-only re-review of `8fd7fd5768dd1bc32e0ac6ece274f0c2e4d0e225` recorded **Pass with non-blocking Lows**. Prior Highs H1–H5, N1, and N2 stayed closed. Requested Mediums R1–R3 and Lows R4, R5, R6, and R10 were closed on that tip. R8 was partial (L2). L1 was a residual of R6. This branch then closed L1 and documented L2. Remaining Lows R7, R9, R11, R12, and R13 are non-blocking and tracked in issue #66.
 
 ## Remediation of Grok 4.7 xhigh findings (R-section)
 
@@ -106,7 +106,7 @@ Independent review of `971546684510736fc2618d70a18c4b260759727e` failed on three
 |---|---|
 | L1 | Manual `scripts/sync-m365-delegates.ps1` fails closed when permission rows omit `AccessControlType`, that leaves zero usable Allow Send As rows for a mailbox, SignOps still has delegates on that mailbox, and the planned delegate list is empty. It does not PUT an empty list. Regression: `test_l1_manual_script_refuses_missing_access_control_type_wipe`. |
 | L2 | Grant script help, setup, and troubleshooting state that documented `Get-ConnectionInformation` output cannot tell device-code sign-in from a browser session. The script never passes `-Device`. No further code change. |
-| R7, R9, R11–R13 | Left open as non-blocking Lows. Tracked together for one follow-up issue. No real tenant data. |
+| R7, R9, R11–R13 | Left open as non-blocking Lows. Tracked in issue #66. No real tenant data. |
 
 ## Remediation of remaining open items (N13 + UI)
 
@@ -119,7 +119,7 @@ Non-blocking Lows left after the `8fd7fd5` Pass:
 
 | ID | Status |
 |---|---|
-| Remaining non-blocking Lows | R7, R9, R11, R12, and R13. Independent re-review of `8fd7fd5` was Pass with non-blocking Lows. L1 is closed on this branch; L2 is documented. |
+| Remaining non-blocking Lows | R7, R9, R11, R12, and R13, tracked in issue #66. Independent re-review of `8fd7fd5` was Pass with non-blocking Lows. L1 is closed on this branch; L2 is documented. |
 
 Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed.
 
