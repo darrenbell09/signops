@@ -229,5 +229,9 @@ def test_dark_mode_accent_text_and_muted_pill_contrast():
     # #7CC3A2 on dark surface #1C2426 must meet WCAG AA for normal text.
     assert _contrast_ratio("#7CC3A2", "#1C2426") >= 4.5
     assert _contrast_ratio("#C5D0D2", "#2E393C") >= 4.5  # muted pill ink-2 on surface-3
-    assert "flex-wrap: nowrap" in console[console.index(".sig-title") :][:200]
-    assert "text-overflow: ellipsis" in console[console.index(".sig-title h2") :][:220]
+    title_block = console[console.index(".sig-title") : console.index(".sig-top > .head-actions")]
+    assert "flex-wrap: wrap" in title_block
+    assert "max-width: 28ch" in title_block
+    assert "text-overflow: ellipsis" in title_block
+    # Title group may shrink; do not force nowrap (that ellipsized "Company standard").
+    assert "flex-wrap: nowrap" not in title_block.split("{", 1)[1].split("}", 1)[0]
