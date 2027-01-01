@@ -16,11 +16,23 @@ Start with the host you chose in [Getting started](getting-started.md). Docker C
 
 ## Microsoft 365 has not approved SignOps
 
-**What you see.** Setup says Microsoft 365 has not approved SignOps yet.
+**What you see.** Setup or **Directory → Connect** says Microsoft 365 has not approved SignOps yet.
 
 **What it means.** The two read-only permissions are not consented.
 
-**What to do.** Sign in as a Global Administrator or Privileged Role Administrator and accept the two read-only permissions. Then validate again.
+**What to do.** Sign in as a Global Administrator or Privileged Role Administrator and accept the two read-only permissions (`User.Read.All` and `GroupMember.Read.All`). Stay on the Connect page and validate again. Overview shows Connected only after validate succeeds.
+
+## Directory connect goes in circles
+
+**What you see.** Overview or Setup says **Connect directory**, but you land on a page with Sync disabled and no way to enter Tenant ID / Client ID — or Prepare keeps asking you to start over.
+
+**What it means.** Older builds linked Connect to Directory sync without a connect form. On a serverless host with SQLite under `/tmp`, the Microsoft certificate and database also disappear between requests, so Prepare can never finish.
+
+**What to do.**
+
+1. Open **Directory → Connect** (`/directory#connect`). Use **Prepare Microsoft 365 script** (or the Google Cloud Shell command), save the IDs, then **Validate**. Do not return to Overview until validate succeeds.
+2. If Connect says the host is ephemeral or serverless: set `DATABASE_URL` to PostgreSQL (or SQLite on a mounted volume), mount persistent storage for the Microsoft certificate, and set `M365_TENANT_ID`, `M365_CLIENT_ID`, and `M365_CLIENT_CERT_PATH` (or the Google keyless variables). See [self-hosted-setup.md](self-hosted-setup.md).
+3. CSV import on **Employees** still works without a directory connection.
 
 ## SignOps will not start
 

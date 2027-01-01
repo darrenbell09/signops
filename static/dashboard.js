@@ -90,7 +90,7 @@ function coverageEmpty() {
   const row = el("div", "", "ov-cov-empty-row");
   row.append(
     el("p", "Connect a directory to see coverage", "meta"),
-    button("Connect directory", "btn", () => { location.href = "/directory"; }),
+    button("Connect directory", "btn", () => { location.href = "/directory#connect"; }),
   );
   panel.append(row);
   return panel;
@@ -107,7 +107,7 @@ function pageHead(orgName, provider, channelReady) {
     review.title = "Enable a delivery channel before reviewing rollout.";
   }
   actions.append(
-    button("Sync directory", "btn", () => { location.href = "/directory"; }),
+    button("Sync directory", "btn", () => { location.href = "/directory#sync"; }),
     moreActions(),
     review,
   );

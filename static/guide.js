@@ -180,7 +180,7 @@ function stepContent(id, facts, { state, channels }) {
   } else if (id === "people") {
     out.push(upload("Choose CSV…", ".csv,text/csv", "Import CSV", ctx.importCsv),
       links(el("a", "Download sample CSV", "link", { href: "/static/sample-employees.csv", download: true }),
-        el("a", "Connect directory", "btn", { href: "/directory" })));
+        el("a", "Connect directory", "btn", { href: "/directory#connect" })));
   } else if (id === "signature") {
     const tpl = state.templates.find((t) => t.is_default);
     if (tpl) {

@@ -42,7 +42,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - Setup offers an Easy or Advanced guided path through brand, licensed users, signatures and delivery.
 - Signatures opens on a searchable card list with previews, New Signature, Start blank and Duplicate.
 - Settings & brand has sub-tabs for Organization, Brand kits, Internal domains, Assets, Legal notices and a read-only Sign-in & hosting view.
-- Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and `/directory` shares the console sidebar.
+- Employees has an inspection drawer, the rules draft bar floats, department pins ask for confirmation, and `/directory` (including **Connect** at `/directory#connect`) shares the console sidebar.
 - The Visual Signature Designer is a pinned build of `signops-designer` in `static/designer/`, which replaces EmailBuilder.js. The server validates each design, accepts only `https://` links and builds the table-based HTML that is sent. Older designs migrate automatically; their `mailto:` and `tel:` button links are left out.
 - Social icons in sent signatures are PNGs served by SignOps from `/static/designer/social/`. Set `PUBLIC_BASE_URL` to a public `https://` address so recipients can load them. Brand icons bake a white rounded tile into the PNG so they stay readable when a client paints a dark pane and strips CSS; mono icon sets still swap to light variants when the client keeps `<style>`.
 - In the designer you can preview light and dark appearances, edit dark-mode text/link/icon colors (empty fields auto-derive from the brand), preview the exact sent HTML for any person, turn on the reply layout and switch to Raw HTML. **Preview sent email** also shows deliverability advice.
@@ -115,12 +115,14 @@ Core rules: render only consumes normalized people + email-safe absolute image U
 
 ## Directory sync (read-only)
 
-Sync licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant at
-`/directory`. The page accepts the same authenticated admin session as the rest of the console
+Connect Microsoft 365 or Google Workspace at `/directory#connect` (Overview checklist **Connect
+directory** opens that page): Prepare the script or Cloud Shell command, save the IDs, validate,
+then Sync. The page accepts the same authenticated admin session as the rest of the console
 (IT sign-in or first-admin email and password) and still accepts the admin token when the server
 allows it. You also need your own Entra app registration and/or Google service account; see
 [docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no directory writes, no mailbox
-access.
+access. Serverless hosts with temporary SQLite need a durable `DATABASE_URL` and certificate
+storage first — [troubleshooting](docs/troubleshooting.md#directory-connect-goes-in-circles).
 
 ## Gmail signature push
 

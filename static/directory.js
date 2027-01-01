@@ -2,7 +2,8 @@
 // innerHTML) because names and group titles come from an external system.
 import { endSession, reloadWhenRestored, sandboxFrame, SIGN_OUT_FAILED } from "./common.js";
 import { confirmAction } from "./confirm.js";
-import { emptyRow, initSections } from "./directory-nav.js";
+import { renderConnectPanel } from "./directory-connect.js?v=connect-1";
+import { emptyRow, initSections } from "./directory-nav.js?v=connect-1";
 import { moveIndicator } from "./shell.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -125,7 +126,26 @@ function renderGroups(groups) {
   if (!groups.length) emptyRow(body, "No groups or OUs synced yet.");
 }
 
-async function refresh() {
+async function refreshConnect() {
+  const root = $("#connectPanel");
+  if (!root) return;
+  try {
+    await renderConnectPanel(root, {
+      api,
+      setStatus,
+      onConnected: async () => {
+        await refresh({ skipConnect: true });
+      },
+    });
+  } catch (err) {
+    root.replaceChildren();
+    const msg = el("p", err.message || "Connect failed to load.", "status err");
+    root.append(el("h1", "Connect a directory"), msg);
+    setStatus(err.message, "err");
+  }
+}
+
+async function refresh(opts = {}) {
   const [status, runs, groups] = await Promise.all([
     api("/api/directory/status"),
     api("/api/directory/runs"),
@@ -136,7 +156,14 @@ async function refresh() {
   renderGroups(groups);
   await refreshGmail(groups);
   await refreshServerRule();
+  // Land unconfigured installs on Connect so Overview's button is not a dead end.
+  const connected = (status.providers || []).some((p) => p.configured);
+  if (!connected && (!location.hash || location.hash === "#sync")) {
+    location.hash = "#connect";
+  }
   initSections();
+  // Fill Connect after sections are shown. A prior hash change must not leave an empty panel.
+  if (!opts.skipConnect) await refreshConnect();
 }
 
 // ---- Gmail signature push (slice 2b) ----------------------------------------

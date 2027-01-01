@@ -58,7 +58,9 @@ export async function showAccess() {
   root.replaceChildren(head, ...sections.map(([title, items]) => {
     const list = el("div", "", "rows");
     list.append(...items.map((i) => row(i.title, i.detail, el("span", i.label, `badge ${i.kind}`.trim()))));
-    const aside = title === "Directory connections" ? el("a", "Open directory sync", "link", { href: "/directory" }) : null;
+    const aside = title === "Directory connections"
+      ? el("a", "Connect or sync directory", "link", { href: "/directory#connect" })
+      : null;
     return section(title, aside, list);
   }));
 }

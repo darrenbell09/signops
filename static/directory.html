@@ -53,7 +53,7 @@
         <span id="signinButtons"></span>
       </div>
 
-      <form id="tokenForm" class="inline-form auth-form" autocomplete="off" hidden>
+      <form id="tokenForm" class="inline-form auth-form" method="post" action="#" autocomplete="off" hidden>
         <label>Admin token
           <input type="password" name="token" required autocomplete="off" spellcheck="false" />
         </label>
@@ -63,14 +63,20 @@
       <p class="meta token-note">The token is held in this tab's memory only and is cleared when you close or reload it.</p>
 
       <nav class="subnav" aria-label="Directory sections" data-sections hidden>
+        <a class="subtab" href="#connect">Connect</a>
         <a class="subtab" href="#sync">Directory sync</a>
         <a class="subtab" href="#gmailPush">Gmail push</a>
         <a class="subtab" href="#serverRule">Server-side notice</a>
       </nav>
 
+      <section class="panel" id="connect">
+        <div id="connectPanel"></div>
+      </section>
+
       <section class="panel active" id="sync">
         <h1>Directory sync</h1>
-        <p class="lede">Read-only pull of licensed users, groups and OUs from your own Microsoft 365 or Google Workspace tenant. SignOps never writes to the directory. Credentials stay in server environment variables and are never shown here.</p>
+        <p class="lede">Read-only pull of licensed users, groups and OUs after a directory is connected. SignOps never writes to the directory. Secrets are never shown here.</p>
+        <p class="meta"><a class="link" href="#connect">Connect Microsoft 365 or Google Workspace</a> if a provider still says not configured.</p>
 
         <div id="providers" class="card-list"></div>
 
@@ -239,6 +245,6 @@
       </section>
     </main>
   </div>
-  <script src="/static/directory.js" type="module"></script>
+  <script src="/static/directory.js?v=connect-2" type="module"></script>
 </body>
 </html>

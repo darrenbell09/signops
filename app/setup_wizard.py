@@ -48,6 +48,7 @@ META_PUBLIC_URL = "setup:public_base_url"
 META_ALLOWED_HOSTS = "setup:allowed_hosts"
 META_BACKUP_DAYS = "setup:backup_retention_days"
 META_TOKEN_FINGERPRINT = "setup:token_fingerprint"
+META_SETUP_SESSION_PREFIX = "setup:sess:"
 
 STATUS_PENDING = "pending"
 STATUS_UNLOCKED = "unlocked"
@@ -381,9 +382,43 @@ def _write_secret_file(path: Path, value: str) -> None:
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
 
 
+def _purge_expired_setup_sessions(db: Session, now: float) -> None:
+    """Drop expired setup session rows so multi-instance hosts do not accumulate them."""
+    from app.models import AppMeta
+
+    stale = [
+        row for row in db.query(AppMeta).filter(AppMeta.key.startswith(META_SETUP_SESSION_PREFIX)).all()
+        if _session_expired(row.value, now)
+    ]
+    for row in stale:
+        db.delete(row)
+
+
+def _session_expired(raw_expires: str, now: float) -> bool:
+    try:
+        return float(raw_expires) <= now
+    except (TypeError, ValueError):
+        return True
+
+
 def _new_setup_session() -> str:
     token = secrets.token_urlsafe(32)
-    _setup_sessions[hashlib.sha256(token.encode()).hexdigest()] = time.time() + SESSION_TTL_SECONDS
+    key = hashlib.sha256(token.encode()).hexdigest()
+    expires = time.time() + SESSION_TTL_SECONDS
+    _setup_sessions[key] = expires
+    # Persist so serverless / multi-worker hosts share the wizard session.
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        _purge_expired_setup_sessions(db, time.time())
+        _set_meta(db, META_SETUP_SESSION_PREFIX + key, str(expires))
+        db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("setup session could not be stored; this worker keeps it in memory only")
+    finally:
+        db.close()
     return token
 
 
@@ -392,16 +427,59 @@ def _setup_session_ok(request: Request) -> bool:
     if not raw or len(raw) > 200:
         return False
     key = hashlib.sha256(raw.encode()).hexdigest()
+    now = time.time()
     expires = _setup_sessions.get(key)
-    if expires is None or time.time() >= expires:
+    if expires is not None and now < expires:
+        return True
+    if expires is not None and now >= expires:
         _setup_sessions.pop(key, None)
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        stored = _meta(db, META_SETUP_SESSION_PREFIX + key)
+        if not stored or _session_expired(stored, now):
+            if stored:
+                from app.models import AppMeta
+
+                row = db.get(AppMeta, META_SETUP_SESSION_PREFIX + key)
+                if row is not None:
+                    db.delete(row)
+                    db.commit()
+            _setup_sessions.pop(key, None)
+            return False
+        _setup_sessions[key] = float(stored)
+        return True
+    except Exception:
         return False
-    return True
+    finally:
+        db.close()
 
 
 def _require_setup_session(request: Request) -> None:
     if not _setup_session_ok(request):
-        raise HTTPException(401, {"code": "setup_locked", "message": "Enter the setup code first."})
+        raise HTTPException(
+            401,
+            {
+                "code": "setup_locked",
+                "message": "Enter the setup code first. If you already did, this host may have restarted — paste the setup code again and continue from the step you reached.",
+            },
+        )
+
+
+def _clear_persisted_setup_sessions() -> None:
+    import app.db as dbmod
+    from app.models import AppMeta
+
+    db = dbmod.SessionLocal()
+    try:
+        for row in db.query(AppMeta).filter(AppMeta.key.startswith(META_SETUP_SESSION_PREFIX)).all():
+            db.delete(row)
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _gone_if_complete(db: Session) -> None:
@@ -419,14 +497,15 @@ def _public_base_url() -> str:
     return get_settings().public_base_url
 
 
-def public_status(db: Session) -> dict:
+def public_status(db: Session, request: Request | None = None) -> dict:
     status = setup_status(db)
     return {
         "setup_required": wizard_blocks_console(),
         "setup_complete": status == STATUS_COMPLETE,
         "mode": _meta(db, META_MODE) or "easy",
         "step": status,
-        "public_base_url": _public_base_url(),
+        "public_base_url": _meta(db, META_PUBLIC_URL) or _public_base_url(),
+        "session_ok": bool(request is not None and _setup_session_ok(request)),
     }
 
 
@@ -502,7 +581,7 @@ def setup_page(request: Request):
 
 
 @router.get("/api/setup/status")
-def setup_status_route():
+def setup_status_route(request: Request):
     import app.db as dbmod
 
     db = dbmod.SessionLocal()
@@ -511,7 +590,7 @@ def setup_status_route():
             raise HTTPException(404, "Not Found")
         if not wizard_active() and not setup_token_present_but_short():
             raise HTTPException(404, "Not Found")
-        return public_status(db)
+        return public_status(db, request)
     finally:
         db.close()
 
@@ -687,6 +766,7 @@ def finish(request: Request):
 
     apply_connect_overlay(settings)
     _setup_sessions.clear()
+    _clear_persisted_setup_sessions()
     response = JSONResponse({
         "ok": True,
         "setup_complete": True,
