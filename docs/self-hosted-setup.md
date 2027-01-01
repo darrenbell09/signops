@@ -1012,9 +1012,11 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
 5. The first successful Exchange read is always a **preview** (`exchange_status=preview`) and does
    not change delegates, even if the confirm box is checked on that run. Review the add/remove
    counts on Directory sync, then re-run with **Confirm Exchange delegate changes after reviewing a
-   preview**. Confirm applies only when the plan still matches that preview. Large removals also
-   need **Allow Exchange delegate removals above the limit** (limit is based on current mappings;
-   removing every mapping always needs the override).
+   preview**. Confirm applies only when the plan, current SignOps mappings, and projected shared
+   flags still match that preview. A blocked removal does not consume confirm. Large removals also
+   need **Allow Exchange delegate removals above the limit** (limit is based on mappings for
+   mailboxes in the Exchange plan; removing every mapping on those mailboxes always needs the
+   override).
 6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
    People (`POST /api/employees/{id}/link-m365`) with the Entra object id. When Microsoft 365 is
    connected, SignOps looks the id up in Graph before saving.

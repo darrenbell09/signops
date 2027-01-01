@@ -218,6 +218,7 @@ def run_sync(
         )
         db.add(run)
         db.commit()
+        run_id = run.id
         graph_committed = False
         try:
             try:
@@ -268,6 +269,8 @@ def run_sync(
                             )
                             run.skipped_unknown_delegates = skipped_unknown
                         except leases.LeaseLost:
+                            db.rollback()
+                            run = db.get(models.DirectorySyncRun, run_id) or run
                             run.exchange_status = "unavailable"
                             exchange_error = "exchange: directory lease lost during delegate step"
                             log.error(
@@ -275,6 +278,8 @@ def run_sync(
                                 provider.name,
                             )
                         except Exception as exc:
+                            db.rollback()
+                            run = db.get(models.DirectorySyncRun, run_id) or run
                             run.exchange_status = "error"
                             exchange_error = f"exchange: unexpected error ({type(exc).__name__})"
                             log.exception(
@@ -290,6 +295,8 @@ def run_sync(
                     run.exchange_status = "off"
             except leases.LeaseLost:
                 if graph_committed:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
                     run.status = "success"
                     run.exchange_status = "unavailable"
                     log.error(
@@ -298,22 +305,28 @@ def run_sync(
                     )
                 else:
                     db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
                     run.status = "failed"
                     run.error = LOST_LOCK_ERROR
                     log.error("directory sync for %s not saved: lost the directory lease", provider.name)
             except DirectoryError as exc:
                 if graph_committed:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
                     run.status = "success"
                     run.exchange_status = "error"
                     run.error = f"exchange: {exc}"[:500]
                     log.warning("directory sync for %s: Graph saved but Exchange failed: %s", provider.name, run.error)
                 else:
                     db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
                     run.status = "failed"
                     run.error = str(exc)[:500]
                     log.warning("directory sync failed: %s", run.error)
             except Exception as exc:  # never leak internals (could include request data) to the UI
                 if graph_committed:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
                     run.status = "success"
                     run.exchange_status = "error"
                     run.error = f"exchange: unexpected error ({type(exc).__name__})"
@@ -323,6 +336,7 @@ def run_sync(
                     )
                 else:
                     db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
                     run.status = "failed"
                     run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
                     log.exception("directory sync crashed for %s", provider.name)

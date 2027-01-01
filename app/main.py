@@ -821,7 +821,6 @@ def link_employee_to_m365(
                 f"email={emp.email} external_id={external_id} is_shared_mailbox={emp.is_shared_mailbox}",
             )
             db.flush()
-            rules.assign_joiners(db, org.id, [emp])
             db.commit()
             db.refresh(emp)
             return emp

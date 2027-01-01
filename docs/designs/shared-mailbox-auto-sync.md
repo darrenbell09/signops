@@ -86,14 +86,14 @@ Candidate when **all** of:
 3. Custom role group `SignOps Exchange Recipient Read` containing:
    - Built-in **View-Only Recipients**
    - Custom management role **parented on Mail Recipients**, then strip every entry except **`Get-RecipientPermission`**
-4. Grant script verifies `Get-ManagementRoleEntry` before `Add-RoleGroupMember`. Refuses if any Set-/Add-/Remove-/New- entry remains on the custom role.
+4. Grant script verifies `Get-ManagementRoleEntry` and existing service-principal role assignments before `Add-RoleGroupMember`. It assigns `Exchange.ManageAsApp` only after those Exchange checks succeed. Refuses if any Set-/Add-/Remove-/New- entry remains on the custom role.
 5. Do **not** assign Exchange Administrator, Exchange Recipient Administrator, Global Reader, or full Mail Recipients.
 
 Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORecipient`. No `ConnectionUri` / `AzureADAuthorizationEndpointUri` from config. Organization = `M365_EXCHANGE_ORGANIZATION`.
 
 ### Apply vs type
 
-- `RecipientTypeDetails = SharedMailbox` → may set/keep `is_shared_mailbox` (unless `exclude`) **only when the SignOps row is matched by `source=m365` and `external_id`** (O1). Then replace delegates only after a first-run preview (`exchange_status=preview`) and a later confirm (`confirm_exchange_delegates=1`), subject to the delegate-removal guard (`allow_delegate_removals`; see O2). Checking confirm on the first run still only previews. Confirm applies only when the current plan fingerprint still matches the stored preview (organization + mailbox delegate ids). A changed plan is previewed again.
+- `RecipientTypeDetails = SharedMailbox` → may set/keep `is_shared_mailbox` (unless `exclude`) **only when the SignOps row is matched by `source=m365` and `external_id`** (O1). Then replace delegates only after a first-run preview (`exchange_status=preview`) and a later confirm (`confirm_exchange_delegates=1`), subject to the delegate-removal guard (`allow_delegate_removals`; see O2). Checking confirm on the first run still only previews. Confirm applies only when the current plan fingerprint still matches the stored preview (organization, mailbox delegate ids, current SignOps mappings, and projected shared flags). A changed plan or a mapping/flag change since the preview is previewed again. The org is marked confirmed only after a successful apply; a blocked removal does not consume confirm. The removal limit and total-wipe check count mappings on mailboxes in the Exchange plan, so an unrelated CSV mapping does not hide a wipe of Exchange-managed lists. The directory lease is re-checked immediately before apply.
 - `UserMailbox` → refresh delegates for a matched row; never set shared flag. Email-only matches on an existing row do not promote. When the match is `m365` + `external_id` and the badge source is `sync` or `exchange`, Exchange may clear the shared flag.
 - Room/Equipment → no flag, no delegates from Exchange step.
 - Completeness: script must return `ok: true` and `errors: []` or Python applies **nothing**.
@@ -110,7 +110,7 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 
 - Prefer (A) for auto-create.
 - Dedicated admin POST (CSRF-gated): create shared mailbox employee with `source=m365`, `external_id` = directory object id (stored lower case), `is_shared_mailbox=true`, validated email. Used by `sync-m365-delegates.ps1` when creating missing SharedMailbox rows.
-- **Link to Microsoft 365** (O3): admin `POST /api/employees/{id}/link-m365` attaches an Entra object id to an existing shared row so directory sync stops reporting a conflict. Only shared rows can be linked. Relink is allowed. When Microsoft 365 is configured, SignOps looks the object id up in Graph and rejects a missing id or an id whose mail does not match the row.
+- **Link to Microsoft 365** (O3): admin `POST /api/employees/{id}/link-m365` attaches an Entra object id to an existing shared row so directory sync stops reporting a conflict. Only shared rows can be linked. Relink is allowed. When Microsoft 365 is configured, SignOps looks the object id up in Graph and rejects a missing id or an id whose mail does not match the row. Linking does not re-run joiner template rules, so an existing template pin stays in place.
 - `-WhatIf` / `-SkipCreateMissing` on the script.
 
 ## Connect UI

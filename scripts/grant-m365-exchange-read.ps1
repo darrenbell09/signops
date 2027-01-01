@@ -97,17 +97,6 @@ if (-not $exoSp) {
     throw 'Office 365 Exchange Online service principal not found in this tenant.'
 }
 
-$existing = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -All |
-    Where-Object { $_.AppRoleId -eq $exoManageAsAppRoleId -and $_.ResourceId -eq $exoSp.Id }
-if (-not $existing) {
-    Write-Host 'Assigning Exchange.ManageAsApp (application)…'
-    New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -PrincipalId $sp.Id `
-        -ResourceId $exoSp.Id -AppRoleId $exoManageAsAppRoleId | Out-Null
-    Write-Host 'Granted Exchange.ManageAsApp. An Entra admin must ensure admin consent is complete for this app.'
-} else {
-    Write-Host 'Exchange.ManageAsApp already assigned on the service principal.'
-}
-
 Write-Host 'Signing in to Exchange Online (interactive browser)…'
 Import-Module ExchangeOnlineManagement -ErrorAction Stop
 Connect-ExchangeOnline -ShowBanner:$false | Out-Null
@@ -181,6 +170,17 @@ try {
 if ($otherAssignments.Count -gt 0) {
     $names = ($otherAssignments | ForEach-Object { $_.Role }) -join ', '
     throw "Service principal already has Exchange role assignment(s) outside '$RoleGroupName': $names. Resolve these before granting SignOps read-only access."
+}
+
+$existing = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -All |
+    Where-Object { $_.AppRoleId -eq $exoManageAsAppRoleId -and $_.ResourceId -eq $exoSp.Id }
+if (-not $existing) {
+    Write-Host 'Assigning Exchange.ManageAsApp (application)…'
+    New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -PrincipalId $sp.Id `
+        -ResourceId $exoSp.Id -AppRoleId $exoManageAsAppRoleId | Out-Null
+    Write-Host 'Granted Exchange.ManageAsApp. An Entra admin must ensure admin consent is complete for this app.'
+} else {
+    Write-Host 'Exchange.ManageAsApp already assigned on the service principal.'
 }
 
 if (-not $already) {

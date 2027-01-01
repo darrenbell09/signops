@@ -143,11 +143,35 @@ def _set_meta_value(db: Session, key: str, value: str) -> None:
 
 
 def _preview_fingerprint(
-    organization: str, planned: list[tuple[models.Employee, list[int]]]
+    db: Session,
+    org: models.Organization,
+    organization: str,
+    planned: list[tuple[models.Employee, list[int]]],
+    payload: dict,
 ) -> str:
+    employees = (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id, models.Employee.active.is_(True))
+        .all()
+    )
+    plans = _parse_mailbox_plans(payload.get("mailboxes") or [], employees)
+    projected = {plan.employee.id: _projected_shared_flag(plan) for plan in plans}
     parts = [organization.strip().lower()]
     for emp, ids in sorted(planned, key=lambda item: item[0].id):
-        parts.append(f"{emp.id}:{','.join(str(i) for i in sorted(ids))}")
+        current = sorted(
+            row.delegate_employee_id
+            for row in db.query(models.SharedMailboxDelegate)
+            .filter(
+                models.SharedMailboxDelegate.organization_id == org.id,
+                models.SharedMailboxDelegate.shared_employee_id == emp.id,
+            )
+            .all()
+        )
+        parts.append(
+            f"{emp.id}:shared={int(projected.get(emp.id, bool(emp.is_shared_mailbox)))}:"
+            f"now={','.join(str(i) for i in current)}:"
+            f"plan={','.join(str(i) for i in sorted(ids))}"
+        )
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
@@ -720,7 +744,7 @@ def run_exchange_delegate_step(
         leases.assert_held_in(db, lease, ttl=lease_ttl)
         planned, preview, skipped_script = plan_exchange_delegate_apply(db, org, payload)
         organization = (get_settings().m365_exchange_organization or "").strip().lower()
-        fingerprint = _preview_fingerprint(organization, planned)
+        fingerprint = _preview_fingerprint(db, org, organization, planned, payload)
         already_confirmed = _delegates_confirmed(db) and _meta_value(
             db, EXCHANGE_DELEGATES_CONFIRMED_KEY
         ) in ("1", organization)
@@ -745,15 +769,18 @@ def run_exchange_delegate_step(
                 skipped_script,
                 f"exchange: preview pending confirmation ({preview_detail})",
             )
-        if confirm_exchange_delegates and not already_confirmed:
-            _set_meta_value(db, EXCHANGE_DELEGATES_CONFIRMED_KEY, organization or "1")
-            db.commit()
         removals = _count_delegate_removals(db, org, planned)
-        mapping_count = (
-            db.query(models.SharedMailboxDelegate)
-            .filter(models.SharedMailboxDelegate.organization_id == org.id)
-            .count()
-        )
+        planned_ids = [emp.id for emp, _ids in planned]
+        mapping_count = 0
+        if planned_ids:
+            mapping_count = (
+                db.query(models.SharedMailboxDelegate)
+                .filter(
+                    models.SharedMailboxDelegate.organization_id == org.id,
+                    models.SharedMailboxDelegate.shared_employee_id.in_(planned_ids),
+                )
+                .count()
+            )
         limit = delegate_remove_limit(mapping_count)
         wipe = mapping_count > 0 and removals >= mapping_count
         if (wipe or removals > limit) and removals > allow_delegate_removals:
@@ -764,7 +791,10 @@ def run_exchange_delegate_step(
             services.audit(db, org.id, "exchange_delegate_blocked", msg[:500])
             db.flush()
             return "error", skipped_script, msg[:500]
+        leases.assert_held_in(db, lease, ttl=lease_ttl)
         skipped = apply_delegate_snapshot(db, org, payload, actor=actor)
+        if confirm_exchange_delegates and not already_confirmed:
+            _set_meta_value(db, EXCHANGE_DELEGATES_CONFIRMED_KEY, organization or "1")
         db.flush()
         return "connected", skipped, None
     except ExchangeSyncError as exc:

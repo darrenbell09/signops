@@ -235,7 +235,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What it means.** The first read-only Exchange pass listed delegate changes but did not apply them. Checking confirm on that same first run still only previews. This limits accidental mass removal on the first (B) run.
 
-**What to do.** Review the add/remove counts on the latest Directory sync run. Re-run M365 directory sync with **Confirm Exchange delegate changes after reviewing a preview**. Confirm applies only if the planned delegate set still matches that preview; otherwise SignOps previews again. Large delegate removals also need **Allow Exchange delegate removals above the limit**. The limit is based on the current mapping count (default 10%, floor 5). Removing every mapping always needs the override.
+**What to do.** Review the add/remove counts on the latest Directory sync run. Re-run M365 directory sync with **Confirm Exchange delegate changes after reviewing a preview**. Confirm applies only if the planned delegate set, current SignOps mappings, and projected shared flags still match that preview; otherwise SignOps previews again. A blocked removal does not mark the org confirmed, so a later scheduled run still previews a new plan. Large delegate removals also need **Allow Exchange delegate removals above the limit**. The limit is based on mappings for mailboxes in the Exchange plan (default 10%, floor 5). Removing every mapping on those mailboxes always needs the override.
 
 ## Exchange delegate sync stuck on missing permission or unavailable
 
