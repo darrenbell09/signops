@@ -661,9 +661,14 @@ def _pwsh_file(code: str, tmp_path: Path) -> subprocess.CompletedProcess:
     )
 
 
+def _exchange_mock_runner(template: str) -> str:
+    """Expand ``{script}`` and convert ``{{`` / ``}}`` to PowerShell braces."""
+    return template.format(script=EXCHANGE_SCRIPT.as_posix())
+
+
 @needs_pwsh
 def test_exchange_readonly_script_mock_success(tmp_path):
-    runner = EXCHANGE_MOCK_AND_RUN.format(script=EXCHANGE_SCRIPT.as_posix())
+    runner = _exchange_mock_runner(EXCHANGE_MOCK_AND_RUN)
     out = _pwsh_file(runner, tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads(out.stdout.strip().splitlines()[-1])
@@ -677,37 +682,39 @@ def test_exchange_readonly_script_mock_success(tmp_path):
     assert "denied@contoso.example" not in delegates
 
 
-EXCHANGE_ZERO_PERMS_RUN = EXCHANGE_MOCK_AND_RUN.replace(
-    """function global:Get-EXORecipientPermission {{
+_PERMS_STUB = """function global:Get-EXORecipientPermission {
     param($ResultSize)
     @(
-        [pscustomobject]@{{
+        [pscustomobject]@{
             Identity = 'board@contoso.example'
             Trustee = 'NT AUTHORITY\\SELF'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'
-        }},
-        [pscustomobject]@{{
+        },
+        [pscustomobject]@{
             Identity = 'board@contoso.example'
             Trustee = 'delegate@contoso.example'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'
-        }},
-        [pscustomobject]@{{
+        },
+        [pscustomobject]@{
             Identity = 'board@contoso.example'
             Trustee = 'denied@contoso.example'
             AccessRights = @('SendAs')
             AccessControlType = 'Deny'
-        }}
+        }
     )
-}}""",
-    "function global:Get-EXORecipientPermission {{ param($ResultSize) @() }}",
+}"""
+
+EXCHANGE_ZERO_PERMS_RUN = EXCHANGE_MOCK_AND_RUN.replace(
+    _PERMS_STUB,
+    "function global:Get-EXORecipientPermission { param($ResultSize) @() }",
 )
 
 
 @needs_pwsh
 def test_exchange_readonly_script_fails_on_zero_permissions(tmp_path):
-    runner = EXCHANGE_ZERO_PERMS_RUN.format(script=EXCHANGE_SCRIPT.as_posix())
+    runner = _exchange_mock_runner(EXCHANGE_ZERO_PERMS_RUN)
     out = _pwsh_file(runner, tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads(out.stdout.strip().splitlines()[-1])
