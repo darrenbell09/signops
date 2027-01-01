@@ -19,7 +19,10 @@ from app import leases, models, rules, services
 from app.config import get_settings
 from app.models import utcnow
 from app.providers.base import DirectorySnapshot, DirectorySyncProvider
+from app.providers.directory_google import GoogleWorkspaceDirectoryProvider
 from app.providers.directory_http import DirectoryError
+from app.providers.directory_m365 import Microsoft365DirectoryProvider
+from app.providers import exchange_m365_readonly as exo
 
 log = logging.getLogger("signops.directory")
 
@@ -80,9 +83,6 @@ def directory_lock(engine, *, owner: str | None = None, busy_timeout_ms: int | N
 
 
 def get_sync_providers() -> dict[str, DirectorySyncProvider]:
-    from app.providers.directory_google import GoogleWorkspaceDirectoryProvider
-    from app.providers.directory_m365 import Microsoft365DirectoryProvider
-
     return {
         "m365": Microsoft365DirectoryProvider(),
         "google": GoogleWorkspaceDirectoryProvider(),
@@ -253,8 +253,6 @@ def run_sync(
                 )
                 db.commit()
                 if provider.name == "m365":
-                    from app.providers import exchange_m365_readonly as exo
-
                     if get_settings().m365_exchange_delegate_sync:
                         exchange_error: str | None = None
                         try:
