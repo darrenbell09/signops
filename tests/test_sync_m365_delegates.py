@@ -43,14 +43,17 @@ def test_sync_m365_delegates_ps1_parses_in_pwsh():
 
 
 @needs_pwsh
-def test_sync_m365_delegates_exits_closed_and_ignores_token(tmp_path: Path):
-    path = tmp_path / "run.ps1"
-    path.write_text(
-        f"& '{SCRIPT.as_posix()}' -AdminToken 'leftover-token-value-xxxxxxxxxxxx'\n",
-        encoding="utf-8",
-    )
+def test_sync_m365_delegates_exits_closed_and_ignores_token():
     r = subprocess.run(
-        [PWSH, "-NoProfile", "-NonInteractive", "-File", str(path)],
+        [
+            PWSH,
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(SCRIPT),
+            "-AdminToken",
+            "leftover-token-value-xxxxxxxxxxxx",
+        ],
         capture_output=True,
         text=True,
         timeout=60,

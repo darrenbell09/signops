@@ -22,7 +22,6 @@ BACKUP_DIR="/var/backups/signops"
 BACKUP_KEEP_DAYS="7"
 DATA_DIR="/var/lib/signops/data"
 ENV_FILE="/etc/signops/signops.env"
-TOKEN_FILE="/root/signops-setup-code"
 DRY_RUN=0
 SOURCE_URL=""
 

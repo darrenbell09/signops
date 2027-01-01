@@ -298,39 +298,15 @@ def test_l6_worker_dump_all_unique_recipient_fails_closed(tmp_path):
     assert payload["mailboxes"] == []
 
 
-@needs_pwsh
-def test_l6_manual_dump_all_unique_recipient_fails_closed(tmp_path):
-    from tests.test_sync_m365_delegates import MOCK_AND_RUN, SCRIPT, _pwsh
+def test_l6_manual_sync_script_no_longer_dumps_or_uploads():
+    """Phase 6: token upload path retired; L6 dump-all fail-closed stays on EXCHANGE_SCRIPT tests."""
+    from tests.test_sync_m365_delegates import SCRIPT
 
-    runner = MOCK_AND_RUN.replace(
-        "GrantSendOnBehalfTo = @('ceo@example.com')",
-        "GrantSendOnBehalfTo = @('Missing Person')",
-    ).replace(
-        """function global:Get-EXORecipient {{
-    param([string]$Identity, $Properties)
-    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; UserPrincipalName = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
-    }}
-    if ($Identity -eq 'ea@example.com') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
-    }}
-    throw "recipient not found: $Identity"
-}}""",
-        """function global:Get-EXORecipient {{
-    param([string]$Identity, $Properties)
-    return [pscustomobject]@{{
-        PrimarySmtpAddress = 'only@example.com'
-        DisplayName = 'Only User'
-        Name = 'Only User'
-    }}
-}}""",
-    )
-    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
-    assert out.returncode == 0, out.stdout + out.stderr
-    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
-    assert data["error"] is not None
-    assert "dump-all" in data["error"].lower() or "does not match" in data["error"].lower()
-    assert not any(c["Method"].upper() == "PUT" for c in data["calls"])
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "Get-EXORecipient" not in text
+    assert "Invoke-RestMethod" not in text
+    assert "/api/employees" not in text
+    assert "exit 2" in text
 
 
 def _extract_grant_functions(*names: str) -> str:
@@ -577,48 +553,12 @@ def test_worker_refuses_send_as_identity_of_another_mailbox(tmp_path):
     assert payload["mailboxes"] == []
 
 
-@needs_pwsh
-def test_l1_manual_runtime_get_exorecipient_properties_omit_upn(tmp_path):
-    """L1: manual script runtime stub rejects UserPrincipalName in Get-EXORecipient -Properties."""
-    from tests.test_sync_m365_delegates import MOCK_AND_RUN, SCRIPT, _pwsh
+def test_l1_manual_sync_script_no_longer_calls_exorecipient():
+    """Phase 6: manual sync-m365-delegates.ps1 is guidance-only; L1 lives on EXCHANGE_SCRIPT tests."""
+    from tests.test_sync_m365_delegates import SCRIPT
 
-    runner = MOCK_AND_RUN.replace(
-        "GrantSendOnBehalfTo = @('ceo@example.com')",
-        "GrantSendOnBehalfTo = @('Support Test')",
-    ).replace(
-        """function global:Get-EXORecipient {{
-    param([string]$Identity, $Properties)
-    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; UserPrincipalName = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
-    }}
-    if ($Identity -eq 'ea@example.com') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
-    }}
-    throw "recipient not found: $Identity"
-}}""",
-        """function global:Get-EXORecipient {{
-    param([string]$Identity, $Properties)
-    $props = @($Properties)
-    if ($props -contains 'UserPrincipalName') {{
-        throw 'UserPrincipalName must not be passed to Get-EXORecipient -Properties'
-    }}
-    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
-    }}
-    if ($Identity -eq 'ea@example.com') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com' }}
-    }}
-    throw "recipient not found: $Identity"
-}}""",
-    )
-    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
-    assert out.returncode == 0, out.stdout + out.stderr
-    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
-    assert data["error"] is None, data
-    board_puts = [
-        c
-        for c in data["calls"]
-        if c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/1/shared-mailbox-delegates")
-    ]
-    assert board_puts, data
-    assert 2 in board_puts[0]["Body"]["delegate_ids"]
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "Get-EXORecipient" not in text
+    assert "UserPrincipalName" not in text
+    assert "Invoke-RestMethod" not in text
+    assert "exit 2" in text
