@@ -747,6 +747,23 @@ def preview_exchange_delegate_changes(
     }
 
 
+def live_delegate_preview_fingerprint(
+    db: Session,
+    org: models.Organization,
+    payload: dict,
+) -> str:
+    """Fingerprint of the live Exchange plan (same inputs as Review delegates)."""
+    planned, _preview, _skipped = plan_exchange_delegate_apply(db, org, payload)
+    organization = (get_settings().m365_exchange_organization or "").strip().lower()
+    return _preview_fingerprint(db, org, organization, planned, payload).strip().lower()
+
+
+def store_delegate_preview(db: Session, fingerprint: str) -> None:
+    """Record a preview hash so Review delegates can Confirm the current plan."""
+    _set_delegates_previewed(db)
+    _set_meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY, fingerprint.strip().lower())
+
+
 def stored_preview_fingerprint(db: Session) -> str:
     return (_meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) or "").strip().lower()
 
@@ -759,6 +776,13 @@ def reviewed_fingerprint_matches_stored(db: Session, reviewed: str | None) -> bo
     if not stored:
         return False
     return hmac.compare_digest(reviewed.strip().lower(), stored)
+
+
+def reviewed_fingerprint_matches_live(reviewed: str | None, live: str | None) -> bool:
+    """True when the reviewed fingerprint equals the live Exchange plan hash."""
+    if not reviewed or not live:
+        return False
+    return hmac.compare_digest(reviewed.strip().lower(), live.strip().lower())
 
 
 def apply_delegate_snapshot(
@@ -888,12 +912,10 @@ def run_exchange_delegate_step(
             and hmac.compare_digest(stored_fingerprint, fingerprint.strip().lower())
         )
         reviewed_fingerprint = (exchange_preview_fingerprint or "").strip().lower()
-        if (
-            confirm_exchange_delegates
-            and not already_confirmed
-            and stored_fingerprint
-            and _delegates_previewed(db)
-        ):
+        # Manual Confirm (dialog or checkbox) always binds to the reviewed plan,
+        # including after the org is already confirmed. Scheduled runs omit confirm
+        # and keep applying later Exchange reads under the removal-limit guard.
+        if confirm_exchange_delegates and stored_fingerprint and _delegates_previewed(db):
             if not reviewed_fingerprint:
                 msg = "exchange: confirm requires exchange_preview_fingerprint from Review delegates"
                 services.audit(db, org.id, "exchange_delegate_blocked", msg[:500], actor=actor)
@@ -913,6 +935,15 @@ def run_exchange_delegate_step(
                     "open Review delegates again"
                 )
                 services.audit(db, org.id, "exchange_delegate_blocked", msg[:500], actor=actor)
+                if already_confirmed:
+                    # GET preview is read-only, so store the live plan for the next Review.
+                    store_delegate_preview(db, fingerprint)
+                    db.flush()
+                    return (
+                        "preview",
+                        skipped_script,
+                        f"{msg[:500]}; exchange: preview pending confirmation",
+                    )
                 db.flush()
                 return "error", skipped_script, msg[:500]
             preview_matches = True

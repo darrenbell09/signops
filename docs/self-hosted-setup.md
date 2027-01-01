@@ -1020,7 +1020,9 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
    not change delegates, even if the confirm box is checked on that run. On Directory sync, open
    **Review delegates** on the preview run (or re-run with **Confirm Exchange delegate changes after
    reviewing a preview**). Confirm applies only when the plan, current SignOps mappings, and
-   projected shared flags still match that preview. A blocked removal does not consume confirm.
+   projected shared flags still match that preview, including after the org is already confirmed.
+   A stale reviewed fingerprint returns HTTP 409. Scheduled runs after the first confirm keep the
+   removal-limit guard. A blocked removal does not consume confirm.
    Large removals also need **Allow Exchange delegate removals above the limit** (limit is based on
    mappings for mailboxes in the Exchange plan; removing every mapping on those mailboxes always
    needs the override).

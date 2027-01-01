@@ -1350,19 +1350,30 @@ def directory_sync_now(
     missing = provider.status()["missing"]
     if missing:
         raise HTTPException(400, "Provider not configured. Missing: " + ", ".join(missing))
-    # M1: dialog Confirm must match the stored preview the admin reviewed.
+    # M1/L4: dialog Confirm must match the stored preview and the live plan being applied.
     if confirm_exchange_delegates and exchange_preview_fingerprint is not None:
         from app.providers import exchange_m365_readonly as exo
 
+        stale = {
+            "code": "preview_stale",
+            "message": "The Exchange preview you reviewed is no longer current. "
+            "Open Review delegates again, then Confirm.",
+        }
         if not exo.reviewed_fingerprint_matches_stored(db, exchange_preview_fingerprint):
-            raise HTTPException(
-                409,
-                {
-                    "code": "preview_stale",
-                    "message": "The Exchange preview you reviewed is no longer current. "
-                    "Open Review delegates again, then Confirm.",
-                },
-            )
+            raise HTTPException(409, stale)
+        st = exo.status()
+        if st.enabled and st.configured:
+            try:
+                payload = exo.fetch_delegates()
+                live = exo.live_delegate_preview_fingerprint(db, org, payload)
+            except exo.ExchangeSyncError:
+                live = ""
+            if live and not exo.reviewed_fingerprint_matches_live(
+                exchange_preview_fingerprint, live
+            ):
+                exo.store_delegate_preview(db, live)
+                db.commit()
+                raise HTTPException(409, stale)
     try:
         return directory_sync.run_sync(
             db,

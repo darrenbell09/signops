@@ -438,6 +438,197 @@ def test_confirm_stale_dialog_fingerprint_http_409(monkeypatch, client, admin_en
         get_settings.cache_clear()
 
 
+def test_confirm_after_org_confirmed_stale_fingerprint_applies_nothing(
+    monkeypatch, client, admin_env
+):
+    """L4: after first confirm, dialog Confirm still binds to the reviewed fingerprint."""
+    import app.db as dbmod
+
+    mailbox_state: list[dict] = []
+
+    def fetch():
+        return _payload([mailbox_state[0]])
+
+    _enable_exchange(monkeypatch, fetch)
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        alice = models.Employee(
+            organization_id=org.id,
+            email="alice@example.com",
+            active=True,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        bob = models.Employee(
+            organization_id=org.id,
+            email="bob@example.com",
+            active=True,
+            source="m365",
+            external_id="cccccccc-cccc-cccc-cccc-cccccccccccc",
+        )
+        db.add_all([board, alice, bob])
+        db.commit()
+        _clear_exchange_meta(db)
+        mailbox_state.append(
+            _mailbox(
+                "board@example.com",
+                "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                ["alice@example.com"],
+            )
+        )
+        assert _step(db, org)[0] == "preview"
+        alice_fp = exo.stored_preview_fingerprint(db)
+        assert _confirm(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=alice_fp,
+        )[0] == "connected"
+        assert [d.id for d in services.list_shared_mailbox_delegates(db, org, board)] == [
+            alice.id
+        ]
+
+        mailbox_state[0] = _mailbox(
+            "board@example.com",
+            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            ["alice@example.com", "bob@example.com"],
+        )
+        preview = exo.preview_exchange_delegate_changes(db, org, fetch())
+        assert preview["confirm_available"] is False
+        assert any(row["delegate_email"] == "bob@example.com" for row in preview["adds"])
+
+        status, _skipped, err = _step(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=alice_fp,
+        )
+        assert status == "preview"
+        assert err and "current Exchange plan" in err
+        assert [d.id for d in services.list_shared_mailbox_delegates(db, org, board)] == [
+            alice.id
+        ]
+        assert exo.stored_preview_fingerprint(db) != alice_fp
+
+        # Scheduled-style run after confirm still applies under the removal-limit guard.
+        assert _step(db, org)[0] == "connected"
+        ids = {d.id for d in services.list_shared_mailbox_delegates(db, org, board)}
+        assert ids == {alice.id, bob.id}
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_confirm_after_org_confirmed_stale_fingerprint_http_409(
+    monkeypatch, client, admin_env
+):
+    """L4 HTTP: Confirm with the old alice fingerprint returns 409 and applies nothing."""
+    from tests.test_directory_sync import AUTH, FakeProvider
+
+    provider = FakeProvider()
+    monkeypatch.setattr("app.directory_sync.get_sync_providers", lambda: {"m365": provider})
+    mailbox_state: list[dict] = []
+
+    def fetch():
+        return _payload([mailbox_state[0]])
+
+    _enable_exchange(monkeypatch, fetch)
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        alice = models.Employee(
+            organization_id=org.id,
+            email="alice@example.com",
+            active=True,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        bob = models.Employee(
+            organization_id=org.id,
+            email="bob@example.com",
+            active=True,
+            source="m365",
+            external_id="cccccccc-cccc-cccc-cccc-cccccccccccc",
+        )
+        db.add_all([board, alice, bob])
+        db.commit()
+        _clear_exchange_meta(db)
+        mailbox_state.append(
+            _mailbox(
+                "board@example.com",
+                "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                ["alice@example.com"],
+            )
+        )
+        assert _step(db, org)[0] == "preview"
+        alice_fp = exo.stored_preview_fingerprint(db)
+        assert _confirm(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=alice_fp,
+        )[0] == "connected"
+        mailbox_state[0] = _mailbox(
+            "board@example.com",
+            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            ["alice@example.com", "bob@example.com"],
+        )
+        preview = client.get("/api/directory/exchange/preview", headers=AUTH)
+        assert preview.status_code == 200, preview.text
+        body = preview.json()
+        assert body["confirm_available"] is False
+    finally:
+        db.close()
+
+    refused = client.post(
+        "/api/directory/sync/m365"
+        f"?confirm_exchange_delegates=1&exchange_preview_fingerprint={alice_fp}",
+        headers=AUTH,
+    )
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert detail["code"] == "preview_stale"
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = (
+            db.query(models.Employee)
+            .filter(models.Employee.email == "board@example.com")
+            .one()
+        )
+        alice = (
+            db.query(models.Employee)
+            .filter(models.Employee.email == "alice@example.com")
+            .one()
+        )
+        assert [d.id for d in services.list_shared_mailbox_delegates(db, org, board)] == [
+            alice.id
+        ]
+        assert exo.stored_preview_fingerprint(db) != alice_fp
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_confirm_repreviews_when_current_delegates_changed(
     monkeypatch, client, admin_env
 ):
