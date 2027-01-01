@@ -149,6 +149,29 @@ function Get-PrimarySmtp {
     return ''
 }
 
+function Test-RecipientNotFound {
+    param($ErrorRecord)
+    if ($null -eq $ErrorRecord) { return $false }
+    $category = $null
+    $fqid = ''
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } elseif ($ErrorRecord.PSObject.Properties['CategoryInfo']) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } else {
+        return $false
+    }
+    if ($category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) {
+        return $true
+    }
+    if ($fqid -match '(?i)ManagementObjectNotFound') {
+        return $true
+    }
+    return $false
+}
+
 function Resolve-TrusteeSmtp {
     param(
         [string]$Identity,
@@ -170,8 +193,7 @@ function Resolve-TrusteeSmtp {
             return Normalize-Email ([string]$rec.PrimarySmtpAddress)
         }
     } catch {
-        $msg = [string]$_.Exception.Message
-        if ($msg -match '(?i)not found|couldn.t be found|ManagementObjectNotFound') {
+        if (Test-RecipientNotFound -ErrorRecord $_) {
             return ''
         }
         throw
@@ -221,8 +243,10 @@ foreach ($mb in $mailboxes) {
 Write-SyncInfo 'Reading Send As permissions…'
 $sendAsByMailbox = @{}  # smtp -> set of delegate smtps
 $sendAsReadFailed = @{}
+$usedUnlimitedSendAsDump = $false
 try {
     $perms = @(Get-EXORecipientPermission -ResultSize Unlimited)
+    $usedUnlimitedSendAsDump = $true
 } catch {
     # Some tenants/modules require per-mailbox; fall back.
     Write-SyncWarn 'Get-EXORecipientPermission -ResultSize Unlimited failed; scanning per mailbox.'
@@ -237,6 +261,14 @@ try {
             Write-SyncWarn ("  skipped Send As for {0}: {1}" -f $smtp, $_.Exception.Message)
         }
     }
+}
+
+if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0 -and $usedUnlimitedSendAsDump) {
+    throw (
+        'Get-EXORecipientPermission -ResultSize Unlimited returned no permission rows while '
+        + "$($mailboxes.Count) mailbox(es) were found. Refusing to treat this as no Send As "
+        + 'permissions; re-run when Exchange read access is healthy.'
+    )
 }
 
 foreach ($p in $perms) {

@@ -425,6 +425,47 @@ def test_n4_exchange_user_mailbox_clears_exchange_badge(client, admin_env):
         db.close()
 
 
+def test_r3_exchange_user_mailbox_skips_clear_when_sync_force(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        ext = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        emp = models.Employee(
+            organization_id=org.id,
+            email="force@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            shared_mailbox_flag_source="sync",
+            shared_mailbox_sync="force",
+            source="m365",
+            external_id=ext,
+        )
+        db.add(emp)
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "force@example.com",
+                    "external_id": ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": [],
+                },
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(emp)
+        assert emp.is_shared_mailbox is True
+        assert emp.shared_mailbox_sync == "force"
+    finally:
+        db.close()
+
+
 def test_n5_plan_counts_promotion_caused_delegate_removals(client, admin_env):
     import app.db as dbmod
 

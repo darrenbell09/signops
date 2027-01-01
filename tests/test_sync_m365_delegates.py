@@ -37,7 +37,9 @@ def test_sync_m365_delegates_fails_closed_on_lookup_and_collision():
     text = SCRIPT.read_text(encoding="utf-8")
     assert "Refusing to guess" in text
     assert "throw" in text
-    assert "not found|couldn.t be found|ManagementObjectNotFound" in text
+    assert "Test-RecipientNotFound" in text
+    assert "ErrorCategory]::ObjectNotFound" in text
+    assert "Refusing to treat this as no Send As" in text
 
 
 @needs_pwsh

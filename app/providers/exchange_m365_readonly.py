@@ -547,7 +547,11 @@ def _projected_shared_flag(plan: _MailboxPlan) -> bool:
             and _norm_external_id(emp.external_id) == plan.mailbox_external_id
         ):
             return True
-    if plan.recipient_type == "UserMailbox" and plan.match_kind == "m365_ext":
+    if (
+        plan.recipient_type == "UserMailbox"
+        and plan.match_kind == "m365_ext"
+        and mode != "force"
+    ):
         if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
             return False
     return bool(emp.is_shared_mailbox)
@@ -684,7 +688,11 @@ def apply_delegate_snapshot(
                             f"flag_source=exchange external_id={plan.mailbox_external_id}",
                             actor=actor,
                         )
-                elif plan.recipient_type == "UserMailbox" and plan.match_kind == "m365_ext":
+                elif (
+                    plan.recipient_type == "UserMailbox"
+                    and plan.match_kind == "m365_ext"
+                    and mode != "force"
+                ):
                     if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
                         emp.is_shared_mailbox = False
                         emp.shared_mailbox_flag_source = "sync"
