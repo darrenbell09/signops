@@ -105,6 +105,11 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "m365Connected()" in connect
     assert "confirmAction" in connect
     assert "window.confirm" not in connect
+    # Exchange opt-in explainer is visible before Microsoft 365 is connected.
+    assert "connect-exchange-section" in connect
+    assert "connect Microsoft 365 first" in connect
+    assert "The first Exchange pass is a preview" in connect
+    assert "connect-exchange-section.is-disabled" in css
     # Stepper states: no opacity; done = hard accent fill (basecoat remaps --accent).
     connect_css = css[css.index("/* Directory connect"):]
     assert "opacity" not in connect_css
@@ -114,6 +119,19 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "var(--so-ink-2)" in css or "var(--ink-2)" in css
     assert "border-radius: 10px" in css
     assert "width: 100%" in connect_css  # script header/body edge-to-edge
+
+
+def test_people_actions_use_secondary_buttons_not_ghost():
+    app = code("app.js")
+    css = read("console.css")
+    assert 'button("Link to Microsoft 365", "btn small"' in app
+    assert 'button("Why?", "btn small"' in app
+    assert 'button("Preview", "btn small"' in app
+    assert 'button("Link to Microsoft 365", "btn ghost small"' not in app
+    assert 'button("Why?", "btn ghost small"' not in app
+    assert 'button("Preview", "btn ghost small"' not in app
+    assert "#employeeTable td.actions" in css
+    assert "white-space: normal" in css[css.index("#employeeTable td.actions") :]
 
 
 def test_directory_page_redirects_legacy_connect_hash():

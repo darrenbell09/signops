@@ -201,8 +201,15 @@ dialog.palette {
 
 /* Employees, rules, deploy */
 #employeeTable td { vertical-align: middle; }
-#employeeTable td.actions .btn.ghost { box-shadow: none; color: var(--muted); }
-#employeeTable td.actions .btn.ghost:hover { color: var(--ink); }
+#employeeTable td.actions {
+  white-space: normal;
+  min-width: 14rem;
+}
+#employeeTable td.actions .btn {
+  margin: 2px 0 2px 6px;
+  vertical-align: middle;
+}
+#employeeTable td.actions .btn + .btn { margin-left: 6px; }
 dialog.drawer .facts { margin: var(--space-5) 0; }
 /* Basecoat .drawer pins inset/margin and adds a large child margin-top. Keep the
    explain/override panel on the right, fully opaque, with actions in view. */
@@ -311,6 +318,17 @@ button.connect-choice[aria-disabled="true"]:hover {
 .connect-choice .meta { margin: 0; color: inherit; }
 .connect-card { border-radius: var(--so-radius-card); display: grid; gap: var(--space-4); justify-items: start; }
 .connect-card > .meta { margin: 0; }
+.connect-exchange-section {
+  display: grid; gap: var(--space-3); width: 100%; max-width: 52ch;
+  padding-top: var(--space-2); border-top: 1px solid var(--line);
+}
+.connect-exchange-section > .meta,
+.connect-exchange-section > p { margin: 0; }
+.connect-exchange-section.is-disabled,
+.connect-exchange-section.is-disabled > .meta,
+.connect-exchange-section.is-disabled > p {
+  color: var(--so-muted);
+}
 .connect-flow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-4); }
 .connect-flow-head h2 { margin: 0; }
 .connect-progress {

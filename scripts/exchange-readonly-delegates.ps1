@@ -98,10 +98,29 @@ function Normalize-Email([string]$Value) {
 }
 
 function Test-RecipientNotFound {
-    param($Exception)
-    if ($null -eq $Exception) { return $false }
-    $msg = [string]$Exception.Message
-    return $msg -match "(?i)(couldn't be found|not found|does not exist|wasn't found|no recipient|object .+ not found)"
+    # Fail closed: only treat the Exchange ObjectNotFound / ManagementObjectNotFound
+    # category+id as a missing trustee. Message text that merely says "not found"
+    # (throttling, ambiguous names, service errors) must NOT count as unknown.
+    param($ErrorRecord)
+    if ($null -eq $ErrorRecord) { return $false }
+    $category = $null
+    $fqid = ''
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } elseif ($ErrorRecord.PSObject.Properties['CategoryInfo']) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } else {
+        return $false
+    }
+    if ($category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) {
+        return $true
+    }
+    if ($fqid -match '(?i)ManagementObjectNotFound') {
+        return $true
+    }
+    return $false
 }
 
 function Get-PrimarySmtp {
@@ -156,7 +175,7 @@ function Resolve-TrusteeSmtp {
         $smtp = Get-PrimarySmtp $rec
         if ($smtp) { return $smtp }
     } catch {
-        if (Test-RecipientNotFound -Exception $_.Exception) {
+        if (Test-RecipientNotFound -ErrorRecord $_) {
             return ''
         }
         $ErrorList.Add("Get-EXORecipient failed for '$raw': " + $_.Exception.Message)

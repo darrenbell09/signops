@@ -182,27 +182,36 @@ export function renderConnectPanel(root, {
       prepareBtn,
     );
 
-    if (m365Connected() && status?.exchange) {
-      const ex = status.exchange;
+    const ex = status?.exchange || {};
+    const exchangeSection = el("div", "", "connect-exchange-section");
+    if (m365Connected()) {
       const badge = el("p", "", `meta connect-exchange-badge connect-exchange-${ex.state || "off"}`);
       badge.append(document.createTextNode(`Exchange delegates (optional): ${ex.state || "off"}. `));
       badge.append(document.createTextNode(ex.reason || ""));
-      card.append(badge);
-      card.append(
-        para(
-          "To refresh Send As and Send on Behalf during directory sync, grant read-only Exchange access. "
-          + "SignOps only views who can send from shared or delegated mailboxes; it cannot change mailboxes, "
-          + "permissions, or mail flow.",
-        ),
-        para(
-          "On a Windows PC with Entra and Exchange admin rights, run scripts/grant-m365-exchange-read.ps1 "
-          + `using your Client ID. Then set ${ex.env_enable || "M365_EXCHANGE_DELEGATE_SYNC=1"} and `
-          + `${ex.env_organization || "M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com"} on the SignOps host `
-          + "(primary *.onmicrosoft.com domain). Install pwsh and ExchangeOnlineManagement if this server runs sync. "
-          + "The first Exchange pass is a preview; confirm it on Directory sync before delegates change.",
-        ),
+      exchangeSection.append(badge);
+    } else {
+      const pending = el("p", "", "meta connect-exchange-pending");
+      pending.append(
+        document.createTextNode("Exchange delegates (optional): connect Microsoft 365 first."),
       );
+      exchangeSection.append(pending);
+      exchangeSection.classList.add("is-disabled");
     }
+    exchangeSection.append(
+      para(
+        "To refresh Send As and Send on Behalf during directory sync, grant read-only Exchange access. "
+        + "SignOps only views who can send from shared or delegated mailboxes; it cannot change mailboxes, "
+        + "permissions, or mail flow.",
+      ),
+      para(
+        "On a Windows PC with Entra and Exchange admin rights, run scripts/grant-m365-exchange-read.ps1 "
+        + `using your Client ID. Then set ${ex.env_enable || "M365_EXCHANGE_DELEGATE_SYNC=1"} and `
+        + `${ex.env_organization || "M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com"} on the SignOps host `
+        + "(primary *.onmicrosoft.com domain). Install pwsh and ExchangeOnlineManagement if this server runs sync. "
+        + "The first Exchange pass is a preview; confirm it on Directory sync before delegates change.",
+      ),
+    );
+    card.append(exchangeSection);
 
     if (m365Connected()) {
       const rotateBtn = button("Replace the Microsoft certificate", "btn", async () => {

@@ -99,6 +99,68 @@ def test_exchange_readonly_script_bans_mutating_cmdlets():
         assert "UseDeviceCode" not in stripped
 
 
+def test_n13_recipient_not_found_uses_error_category_not_message():
+    """N13: only ObjectNotFound / ManagementObjectNotFound count as missing trustees."""
+    text = EXCHANGE_SCRIPT.read_text(encoding="utf-8")
+    assert "couldn't be found|not found|does not exist" not in text
+    assert "ObjectNotFound" in text
+    assert "ManagementObjectNotFound" in text
+    assert "Test-RecipientNotFound -ErrorRecord" in text
+
+
+@needs_pwsh
+def test_n13_recipient_not_found_rejects_message_only_errors(tmp_path):
+    """A 'not found' message with a non-ObjectNotFound category must fail closed."""
+    harness = textwrap.dedent(
+        f"""
+        $ErrorActionPreference = 'Stop'
+        $src = Get-Content -LiteralPath '{EXCHANGE_SCRIPT.as_posix()}' -Raw
+        if ($src -notmatch '(?ms)^function Test-RecipientNotFound \\{{.*?^\\}}') {{
+            throw 'Test-RecipientNotFound not found'
+        }}
+        Invoke-Expression $Matches[0]
+
+        $notFoundEx = [System.Management.Automation.ItemNotFoundException]::new(
+            "The operation couldn't be found because of throttling"
+        )
+        $objectNotFound = [System.Management.Automation.ErrorRecord]::new(
+            $notFoundEx,
+            'ManagementObjectNotFoundException',
+            [System.Management.Automation.ErrorCategory]::ObjectNotFound,
+            'trustee'
+        )
+        $throttled = [System.Management.Automation.ErrorRecord]::new(
+            $notFoundEx,
+            'ExchangeThrottling',
+            [System.Management.Automation.ErrorCategory]::ResourceUnavailable,
+            'trustee'
+        )
+        $messageOnly = [System.Management.Automation.ErrorRecord]::new(
+            [System.Exception]::new('recipient not found: trustee'),
+            'RestApiError',
+            [System.Management.Automation.ErrorCategory]::InvalidOperation,
+            'trustee'
+        )
+        if (-not (Test-RecipientNotFound -ErrorRecord $objectNotFound)) {{
+            throw 'ObjectNotFound must match'
+        }}
+        if (Test-RecipientNotFound -ErrorRecord $throttled) {{
+            throw 'throttling must not match'
+        }}
+        if (Test-RecipientNotFound -ErrorRecord $messageOnly) {{
+            throw 'message-only not found must not match'
+        }}
+        if (Test-RecipientNotFound -ErrorRecord $null) {{
+            throw 'null must not match'
+        }}
+        Write-Output 'ok'
+        """
+    )
+    out = _pwsh_file(harness, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "ok" in out.stdout
+
+
 @needs_pwsh
 def test_grant_script_parses():
     code = (

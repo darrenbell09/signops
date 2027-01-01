@@ -81,19 +81,24 @@ A separate Claude Opus xhigh re-review of `ddcdba2` started and then errored bef
 | P6 | Grant script assigns `Exchange.ManageAsApp` only after Exchange role checks. Regression: `test_grant_script_assigns_manage_as_app_after_role_checks`. |
 | P7 | Scheduled Graph and Exchange audits use actor `scheduler`. Regression: `test_scheduled_exchange_and_graph_audits_use_scheduler_actor`. |
 
-## Final re-review verdict: **Incomplete**
+## Final re-review verdict: **Pending**
 
-The required fresh, separate, read-only Claude Opus xhigh re-review of the final tip could not be started: the Cloud Agent usage limit blocked a new reviewer, and a retry of the earlier `ddcdba2` reviewer was also refused. This document therefore does **not** record an Opus Pass.
+N13 and the Employees/Connect UI items above are closed on this tip. The required fresh, separate, read-only Claude Opus xhigh re-review of the final tip has not been run yet; this document therefore does **not** record an Opus Pass.
+
+## Remediation of remaining open items (N13 + UI)
+
+| ID | Resolution |
+|---|---|
+| N13 | Worker `Test-RecipientNotFound` matches only `ErrorCategory.ObjectNotFound` or a FullyQualifiedErrorId containing `ManagementObjectNotFound`. Message-only “not found” (throttling, invalid operation) fails closed into `errors` instead of counting as an unknown trustee. Regressions: `test_n13_recipient_not_found_uses_error_category_not_message`, `test_n13_recipient_not_found_rejects_message_only_errors`. |
+| UI | Employees action buttons (`Link to Microsoft 365`, Why, Preview, Delegates) use the console secondary `btn small` style (not ghost). The actions cell wraps at normal widths. Connect shows the Exchange opt-in explainer before Microsoft 365 is connected, muted with “connect Microsoft 365 first.” |
 
 Open items that keep PR #65 from being merge-ready on review grounds:
 
 | ID | Status |
 |---|---|
-| Required Opus xhigh re-review of the final tip | Not completed. H1–H5, O1–O3, M3–M13, and P1–P7 still need that independent verdict. |
-| N13 | Worker `Test-RecipientNotFound` still treats a broad `not found` message as a missing trustee. Not re-reviewed on the final tip. |
-| UI | Employees action buttons (`Link to Microsoft 365`, Why, Preview) are ghost-styled and clip in the table at normal widths. Connect Exchange copy appears only after Microsoft 365 is connected. |
+| Required Opus xhigh re-review of the final tip | Pending. H1–H5, O1–O3, M3–M13, P1–P7, N13, and the UI fixes still need that independent verdict. |
 
-Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed. Local pytest on the follow-up tip: 2099 passed, 1 skipped.
+Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed.
 
 ## 1. Result (initial review at e872b00): **Fail**
 

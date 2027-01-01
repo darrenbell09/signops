@@ -1042,22 +1042,22 @@ function renderEmployees() {
     const actions = el("td", "", "actions");
     actions.append(button("Inspect", "btn small", (e) => inspect(emp, e.currentTarget), { "aria-label": `Inspect ${emp.email}` }));
     if (state.rulesEnabled && rulesAvailable()) {
-      actions.append(button("Why?", "btn ghost small", (e) => openExplain(emp.id, e.currentTarget), {
+      actions.append(button("Why?", "btn small", (e) => openExplain(emp.id, e.currentTarget), {
         "aria-label": `Why this template for ${emp.email}?`,
       }));
     }
     if (state.outlookAddin === "on") {
-      actions.append(button("Delegates", "btn ghost small", (e) => openSharedMailbox(emp, e.currentTarget), {
+      actions.append(button("Delegates", "btn small", (e) => openSharedMailbox(emp, e.currentTarget), {
         "aria-label": `Manage delegates for ${emp.email}`,
       }));
     }
     const csvLike = !emp.source || emp.source === "csv" || emp.source === "m365";
     if (csvLike && emp.is_shared_mailbox) {
-      actions.append(button("Link to Microsoft 365", "btn ghost small", () => linkEmployeeM365(emp), {
+      actions.append(button("Link to Microsoft 365", "btn small", () => linkEmployeeM365(emp), {
         "aria-label": `Link ${emp.email} to Microsoft 365`,
       }));
     }
-    actions.append(button("Preview", "btn ghost small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
+    actions.append(button("Preview", "btn small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
     tr.append(actions);
     tbody.append(tr);
   }
