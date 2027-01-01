@@ -182,6 +182,8 @@ def test_grant_script_refuses_linux_host_patterns():
     assert "Assert-ExchangeInteractiveBrowserSignIn" in text
     assert "Get-ConnectionInformation" in text
     assert "Connect-ExchangeOnline -ShowBanner:$false" in text
+    assert "never passes -Device" in text
+    assert "cannot tell a device-code user session from a browser session" in text
 
 
 def test_grant_script_enforces_exact_role_group_and_sp_assignments():

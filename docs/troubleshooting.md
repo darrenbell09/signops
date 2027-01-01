@@ -219,7 +219,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 **What it means.** Graph heuristic auto-create only treats **disabled** Entra members with **empty `assignedLicenses`** and mail as shared-mailbox candidates. Rooms, equipment, and enabled users are skipped. Existing licensed rows are never auto-promoted to shared.
 
 **What to do.** Confirm the object in Entra matches the heuristic (design
-[shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. `force` keeps the shared badge even if Exchange later reports a user mailbox. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides. If the manual script reports an empty Send As dump, re-run after Exchange read access is healthy; it will not clear existing delegates from an empty dump.
+[shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. `force` keeps the shared badge even if Exchange later reports a user mailbox. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides. If the manual script reports an empty Send As dump, or permission rows without `AccessControlType` that would clear a mailbox that already has delegates, re-run after Exchange read access is healthy; it will not clear those delegates from that dump.
 
 ## Directory sync reports a conflict for a CSV shared mailbox
 
@@ -247,7 +247,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 1. Use **certificate** auth for M365 (`M365_CLIENT_CERT_PATH`); client secret alone cannot run Exchange sync.
 2. Set `M365_EXCHANGE_ORGANIZATION` to the primary `example.onmicrosoft.com` domain (not a vanity domain or tenant GUID).
-3. Run `scripts/grant-m365-exchange-read.ps1` on Windows and confirm `Exchange.ManageAsApp` plus the custom read-only role group (see [phase2-permissions.md](phase2-permissions.md)).
+3. Run `scripts/grant-m365-exchange-read.ps1` on Windows with a browser and confirm `Exchange.ManageAsApp` plus the custom read-only role group (see [phase2-permissions.md](phase2-permissions.md)). The script never passes `-Device`. Documented Exchange connection info cannot prove browser sign-in versus device code; the host checks and the missing `-Device` switch are what keep device code out.
 4. Install `pwsh` and `ExchangeOnlineManagement` on the sync host. Restart SignOps after env changes.
 5. Re-run M365 directory sync and check the latest run’s `exchange_status` on **Directory → Sync**.
 

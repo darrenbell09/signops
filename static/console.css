@@ -161,6 +161,7 @@ dialog.palette {
 .facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px var(--space-4); margin: 0; font-size: var(--text-sm); }
 /* Basecoat remaps --muted to a near-white surface; use the faint text token directly. */
 .facts dt { color: var(--so-faint); opacity: 1; }
+th { color: var(--so-muted); background: var(--so-surface-2); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Signatures */

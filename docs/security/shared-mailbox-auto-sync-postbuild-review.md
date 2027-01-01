@@ -81,9 +81,9 @@ A separate Claude Opus xhigh re-review of `ddcdba2` started and then errored bef
 | P6 | Grant script assigns `Exchange.ManageAsApp` only after Exchange role checks. Regression: `test_grant_script_assigns_manage_as_app_after_role_checks`. |
 | P7 | Scheduled Graph and Exchange audits use actor `scheduler`. Regression: `test_scheduled_exchange_and_graph_audits_use_scheduler_actor`. |
 
-## Final re-review verdict: **Pending**
+## Final re-review verdict: **Pass with non-blocking Lows**
 
-An independent Grok 4.7 xhigh read-only re-review of `9715466` recorded **Fail** (no Highs; H1–H5, N1, and N2 stayed closed). R1–R3 and the security-related Lows R4, R5, R6, R8, and R10 are closed on this branch (see the R-section below). This document does **not** record a Pass; a fresh independent re-review of the new tip has not been run.
+An independent read-only re-review of `8fd7fd5768dd1bc32e0ac6ece274f0c2e4d0e225` recorded **Pass with non-blocking Lows**. Prior Highs H1–H5, N1, and N2 stayed closed. Requested Mediums R1–R3 and Lows R4, R5, R6, and R10 were closed on that tip. R8 was partial (L2). L1 was a residual of R6. This branch then closed L1 and documented L2. Remaining Lows R7, R9, R11, R12, and R13 are non-blocking and tracked in a follow-up issue.
 
 ## Remediation of Grok 4.7 xhigh findings (R-section)
 
@@ -96,9 +96,17 @@ Independent review of `971546684510736fc2618d70a18c4b260759727e` failed on three
 | R3 | Exchange `UserMailbox` clear skips `shared_mailbox_sync=force` and `exclude`, regardless of `flag_source`. `auto` + `sync`/`exchange` still clears (N4). Regressions: `test_r3_exchange_user_mailbox_skips_clear_when_sync_force`, `test_r3_exchange_user_mailbox_skips_clear_when_sync_exclude`. |
 | R4 | Worker and manual scripts resolve trustees by unique SMTP, object id, or distinguished name only. A display-name `Get-EXORecipient` lookup is refused. Ambiguous multi-recipient lookups fail closed. Regressions: `test_r4_worker_refuses_display_name_trustee`, `test_r4_manual_script_refuses_display_name_trustee`. |
 | R5 | `POST /api/employees/{id}/link-m365` rejects a Graph object with empty mail and empty UPN. Regression: `test_r5_link_m365_rejects_empty_graph_mail_and_upn`. |
-| R6 | Missing or empty `AccessControlType` is not treated as Allow; the row is skipped. Regressions: `test_r6_worker_skips_missing_access_control_type`, `test_r6_manual_script_skips_missing_access_control_type`. |
-| R8 | After `Connect-ExchangeOnline`, the grant script checks `Get-ConnectionInformation` and refuses device-code, certificate, or non-connected sessions. It does not pass `-Device`. Regression: `test_r8_grant_script_refuses_device_code_exchange_sign_in`. |
+| R6 | Missing or empty `AccessControlType` is not treated as Allow; the row is skipped. Regressions: `test_r6_worker_skips_missing_access_control_type`, `test_r6_manual_script_skips_missing_access_control_type`. L1 (below) stops the manual script from PUTting an empty list when that skip would wipe a mailbox that already has delegates. |
+| R8 | The grant script never passes `-Device` and refuses Linux, WSL, Cloud Shell, and non-interactive hosts. After connect it refuses certificate or disconnected Exchange sessions. Documented `Get-ConnectionInformation` fields cannot distinguish device-code sign-in from a browser session (L2); that limit is stated in the script help and setup docs. Regression: `test_r8_grant_script_refuses_device_code_exchange_sign_in`. |
 | R10 | `POST /api/employees/shared-mailbox` Graph-verifies the object id when Microsoft 365 is configured (found, mail or UPN present, matches posted email). Regression: `test_r10_create_shared_mailbox_verifies_graph_object`. |
+
+## Remediation after the 8fd7fd5 re-review
+
+| ID | Resolution |
+|---|---|
+| L1 | Manual `scripts/sync-m365-delegates.ps1` fails closed when permission rows omit `AccessControlType`, that leaves zero usable Allow Send As rows for a mailbox, SignOps still has delegates on that mailbox, and the planned delegate list is empty. It does not PUT an empty list. Regression: `test_l1_manual_script_refuses_missing_access_control_type_wipe`. |
+| L2 | Grant script help, setup, and troubleshooting state that documented `Get-ConnectionInformation` output cannot tell device-code sign-in from a browser session. The script never passes `-Device`. No further code change. |
+| R7, R9, R11–R13 | Left open as non-blocking Lows. Tracked together for one follow-up issue. No real tenant data. |
 
 ## Remediation of remaining open items (N13 + UI)
 
@@ -107,11 +115,11 @@ Independent review of `971546684510736fc2618d70a18c4b260759727e` failed on three
 | N13 | Worker `Test-RecipientNotFound` matches only `ErrorCategory.ObjectNotFound` or a FullyQualifiedErrorId containing `ManagementObjectNotFound`. Message-only “not found” (throttling, invalid operation) fails closed into `errors` instead of counting as an unknown trustee. Regressions: `test_n13_recipient_not_found_uses_error_category_not_message`, `test_n13_recipient_not_found_rejects_message_only_errors`. |
 | UI | Employees action buttons (`Link to Microsoft 365`, Why, Preview, Delegates) use the console secondary `btn small` style (not ghost). The actions cell wraps at normal widths. Connect shows the Exchange opt-in explainer before Microsoft 365 is connected, muted with “connect Microsoft 365 first.” |
 
-Open items that keep PR #65 from being merge-ready on review grounds:
+Non-blocking Lows left after the `8fd7fd5` Pass:
 
 | ID | Status |
 |---|---|
-| Independent re-review of the final tip | Pending. Grok 4.7 xhigh of `9715466` was Fail on R1–R3. Those Mediums and security Lows R4/R5/R6/R8/R10 are closed on this branch; a fresh independent verdict of the new tip is still required. |
+| Remaining non-blocking Lows | R7, R9, R11, R12, and R13. Independent re-review of `8fd7fd5` was Pass with non-blocking Lows. L1 is closed on this branch; L2 is documented. |
 
 Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed.
 

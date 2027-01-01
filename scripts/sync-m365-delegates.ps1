@@ -261,6 +261,8 @@ foreach ($mb in $mailboxes) {
 Write-SyncInfo 'Reading Send As permissions…'
 $sendAsByMailbox = @{}  # smtp -> set of delegate smtps
 $sendAsReadFailed = @{}
+$missingAccessControlType = @{}  # smtp -> $true when a permission row omitted AccessControlType
+$usableAllowRows = @{}  # smtp -> count of Allow Send As rows
 try {
     $perms = @(Get-EXORecipientPermission -ResultSize Unlimited)
 } catch {
@@ -285,9 +287,20 @@ if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
 }
 
 foreach ($p in $perms) {
+    $mbSmtp = ''
+    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
+        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey
+        if (-not $mbSmtp) { $mbSmtp = Normalize-Email ([string]$p.Identity) }
+    }
     $act = ''
     if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
         $act = [string]$p.AccessControlType
+    }
+    if (-not $act) {
+        if ($mbSmtp -and $mbBySmtp.ContainsKey($mbSmtp)) {
+            $missingAccessControlType[$mbSmtp] = $true
+        }
+        continue
     }
     if ($act -notmatch '(?i)^Allow$') { continue }
     $rights = @($p.AccessRights)
@@ -298,12 +311,9 @@ foreach ($p in $perms) {
     if (-not $hasSendAs) { continue }
     $trustee = [string]$p.Trustee
     if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
-    $mbSmtp = ''
-    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
-        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey
-        if (-not $mbSmtp) { $mbSmtp = Normalize-Email ([string]$p.Identity) }
-    }
     if (-not $mbSmtp -or -not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    if (-not $usableAllowRows.ContainsKey($mbSmtp)) { $usableAllowRows[$mbSmtp] = 0 }
+    $usableAllowRows[$mbSmtp] = [int]$usableAllowRows[$mbSmtp] + 1
     $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey
     if (-not $delegateSmtp) {
         if ($trustee -match '@') {
@@ -351,6 +361,28 @@ foreach ($emp in $employees) {
     if ($e) { $byEmail[$e] = $emp }
 }
 Write-SyncInfo ("  {0} employee(s) in SignOps" -f $employees.Count)
+
+# L1: missing AccessControlType must not PUT an empty delegate list for a mailbox
+# that already has delegates. Same fail-closed rule as an empty Send As dump.
+foreach ($smtp in @($missingAccessControlType.Keys)) {
+    if (-not $byEmail.ContainsKey($smtp)) { continue }
+    $usable = 0
+    if ($usableAllowRows.ContainsKey($smtp)) { $usable = [int]$usableAllowRows[$smtp] }
+    if ($usable -gt 0) { continue }
+    $targetId = [int]$byEmail[$smtp].id
+    $current = Invoke-SignOpsJson -Method GET -Url "$baseUrl/api/employees/$targetId/shared-mailbox-delegates" -Headers $headers
+    $currentIds = @(@($current.delegates) | ForEach-Object { [int]$_.employee_id })
+    if ($currentIds.Count -eq 0) { continue }
+    $planned = @()
+    if ($desired.ContainsKey($smtp)) {
+        $planned = @($desired[$smtp] | Where-Object { $_ -and $_ -ne $smtp -and $byEmail.ContainsKey($_) })
+    }
+    if ($planned.Count -eq 0) {
+        throw (
+            'Get-EXORecipientPermission returned rows without AccessControlType for {0}, and that left no usable Send As rows while SignOps still has delegates. Refusing to treat this as no Send As permissions; re-run when Exchange read access is healthy. Clearing delegate lists needs an explicit override in SignOps, not omitted AccessControlType.' -f $smtp
+        )
+    }
+}
 
 $stats = [ordered]@{
     mailboxes_seen          = $desired.Count

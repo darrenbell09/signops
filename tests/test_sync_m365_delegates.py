@@ -365,3 +365,32 @@ def test_r6_manual_script_skips_missing_access_control_type(tmp_path):
         if c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/2/shared-mailbox-delegates")
     ]
     assert ceo_puts == [] or ceo_puts[0]["Body"]["delegate_ids"] == []
+
+
+@needs_pwsh
+def test_l1_manual_script_refuses_missing_access_control_type_wipe(tmp_path):
+    runner = MOCK_AND_RUN.replace(
+        "AccessControlType = 'Allow'\n",
+        "",
+    ).replace(
+        """    if ($Uri -match '/api/employees/(\\d+)/shared-mailbox-delegates$' -and $Method -eq 'GET') {{
+        return [pscustomobject]@{{ shared_employee_id = [int]$Matches[1]; is_shared_mailbox = $false; delegates = @() }}
+    }}""",
+        """    if ($Uri -match '/api/employees/(\\d+)/shared-mailbox-delegates$' -and $Method -eq 'GET') {{
+        $eid = [int]$Matches[1]
+        $delegates = @()
+        if ($eid -eq 1) {{
+            $delegates = @([pscustomobject]@{{ employee_id = 2; email = 'ceo@contoso.example' }})
+        }}
+        return [pscustomobject]@{{ shared_employee_id = $eid; is_shared_mailbox = $false; delegates = $delegates }}
+    }}""",
+    ).replace(
+        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @()",
+    )
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is not None
+    assert "AccessControlType" in data["error"]
+    assert not any(c["Method"].upper() == "PUT" for c in data["calls"])

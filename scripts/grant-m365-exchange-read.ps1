@@ -1,7 +1,12 @@
 # SignOps: grant read-only Exchange Online access for optional delegate sync (B).
 #
 # Run interactively on Windows with a browser (Entra + Exchange admin).
-# Does NOT use device code. Refuses Cloud Shell, WSL, Linux, and non-interactive hosts.
+# Does NOT use device code. This script never passes -Device to Connect-ExchangeOnline.
+# Refuses Cloud Shell, WSL, Linux, and non-interactive hosts.
+# Get-ConnectionInformation documents State, TokenStatus, and CertificateAuthentication.
+# Those documented fields cannot tell a device-code user session from a browser session.
+# After connect the script refuses certificate or disconnected sessions. Browser vs
+# device code relies on the host refusals and on never requesting device code.
 # Never prints secrets. Does not talk to SignOps.
 #
 # What this grants (least privilege for app-only Connect-ExchangeOnline):
@@ -56,8 +61,9 @@ function Assert-InteractiveWindowsAdminHost {
 }
 
 function Assert-ExchangeInteractiveBrowserSignIn {
-    # Get-ConnectionInformation has no TokenCredentialType. Require a live user
-    # session (not certificate / app-only) and refuse Device / DeviceCode markers.
+    # Documented Get-ConnectionInformation fields cannot distinguish device code
+    # from a browser session. Refuse certificate / disconnected sessions. Device
+    # markers are checked only when a module happens to expose them.
     if (-not (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
         throw 'Get-ConnectionInformation is required to verify Exchange sign-in. Device code sign-in is not allowed.'
     }
