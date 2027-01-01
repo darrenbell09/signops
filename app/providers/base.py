@@ -23,7 +23,8 @@ class DirectoryPerson:
     external_id: str = ""
     # M365 shared-mailbox heuristic (Graph-only sync); other providers leave defaults.
     is_shared_mailbox: bool = False
-    account_enabled: bool = True
+    # True = enabled, False = disabled, None = unknown (property missing from directory).
+    account_enabled: bool | None = True
 
 
 @dataclass

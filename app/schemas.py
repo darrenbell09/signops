@@ -489,11 +489,13 @@ class EmployeeOut(BaseModel):
     office: str = ""
     company: str = ""
     source: str = "csv"
+    external_id: str = ""
     template_source: str | None = "default"
     template_rule_id: int | None = None
     template_assigned_at: datetime | None = None
     is_shared_mailbox: bool = False
     shared_mailbox_sync: str = "auto"
+    shared_mailbox_flag_source: str = "sync"
     brand_kit_id: int | None = None
 
 
@@ -700,6 +702,22 @@ GUID_RE = re.compile(
 )
 
 
+class LinkM365Body(BaseModel):
+    """Link a CSV-only employee row to a Microsoft 365 directory object id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    external_id: str = Field(min_length=36, max_length=36)
+
+    @field_validator("external_id")
+    @classmethod
+    def _external_id_guid(cls, value: str) -> str:
+        v = value.strip().lower()
+        if not GUID_RE.fullmatch(v):
+            raise ValueError("external_id must be a GUID (Microsoft 365 object id)")
+        return v
+
+
 class SharedMailboxCreateBody(BaseModel):
     """Dedicated admin create for M365 shared mailboxes (manual delegate script)."""
 
@@ -712,7 +730,7 @@ class SharedMailboxCreateBody(BaseModel):
     @field_validator("external_id")
     @classmethod
     def _external_id_guid(cls, value: str) -> str:
-        v = value.strip()
+        v = value.strip().lower()
         if not GUID_RE.fullmatch(v):
             raise ValueError("external_id must be a GUID (Microsoft 365 object id)")
         return v
@@ -800,6 +818,7 @@ class DirectorySyncRunOut(BaseModel):
     trigger: str = "manual"
     exchange_status: str = "off"
     shared_created: int = 0
+    skipped_unknown_delegates: int = 0
 
 
 class DirectoryScheduleOut(BaseModel):

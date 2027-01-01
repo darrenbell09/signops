@@ -115,15 +115,18 @@ def test_fetch_pages_users_and_groups_with_minimal_select():
     assert [p.email for p in snap.people] == [
         "alex@acme.example",
         "jordan@acme.example",
+        "old@acme.example",
         "board@acme.example",
     ]
-    alex, jordan, board = snap.people
+    alex, jordan, old, board = snap.people
     assert (alex.first_name, alex.last_name, alex.display_name) == ("Alex", "Rivera", "Alex Rivera")
     assert (alex.job_title, alex.department, alex.office) == ("Head of IT", "IT", "Chicago")
     assert (alex.phone, alex.mobile, alex.company) == ("+1 555 0100", "+1 555 0101", "Acme")
     # Missing attributes come back as empty strings, not None.
     assert (jordan.first_name, jordan.phone, jordan.mobile, jordan.office) == ("", "", "", "")
-    assert snap.skipped == 3  # guest, disabled (no assignedLicenses key), no mailbox
+    assert snap.skipped == 2  # guest, no mailbox
+    old = snap.people[2]
+    assert (old.is_shared_mailbox, old.account_enabled) == (False, False)
     assert (board.is_shared_mailbox, board.account_enabled) == (True, False)
 
     assert len(snap.groups) == 1
@@ -154,7 +157,7 @@ def test_throttling_honors_retry_after(status):
     sleeps: list[float] = []
     snap = provider(graph, sleeps).fetch()
     assert sleeps == [7.0]
-    assert len(snap.people) == 3
+    assert len(snap.people) == 4
 
 
 def test_throttling_gives_up_after_max_retries():
@@ -308,5 +311,5 @@ def test_retry_wait_within_deadline_still_retries():
     sleeps: list[float] = []
     p = provider(graph, sleeps, directory_sync_timeout_seconds=10)
     p._clock = lambda: 0.0
-    assert len(p.fetch().people) == 3
+    assert len(p.fetch().people) == 4
     assert sleeps == [3.0]

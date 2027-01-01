@@ -221,6 +221,22 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 **What to do.** Confirm the object in Entra matches the heuristic (design
 [shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides.
 
+## Directory sync reports a conflict for a CSV shared mailbox
+
+**What you see.** A shared mailbox you created from CSV keeps showing as a sync conflict, or M365 sync will not adopt the row.
+
+**What it means.** Graph and Exchange matching require `source=m365` and a lower-case Entra object id on the employee. CSV-only rows are not linked to directory objects until you attach one.
+
+**What to do.** On **People**, open the employee and use **Link to Microsoft 365** with the Entra object id (same id as in the Microsoft 365 admin portal). Or recreate the row with `POST /api/employees/shared-mailbox` so SignOps stores `source=m365` and `external_id` from the start.
+
+## Exchange delegate sync waiting for confirmation (preview)
+
+**What you see.** `exchange_status` is `preview` after a successful M365 directory sync.
+
+**What it means.** The first read-only Exchange pass listed delegate changes but did not apply them until an admin confirms. This limits accidental mass removal on the first (B) run.
+
+**What to do.** Review the planned changes on **Directory → Sync** (and the latest run details). Re-run M365 directory sync with **Confirm Exchange delegates** enabled. Large delegate removals also need **Allow delegate removals** unless you raise `directory_sync_max_delegate_remove_pct` in the environment (default 10% cap, same pattern as deactivation guard).
+
 ## Exchange delegate sync stuck on missing permission or unavailable
 
 **What you see.** Directory sync succeeds but `exchange_status` is `missing_permission` or `unavailable`, or Connect shows Exchange delegates as not connected.

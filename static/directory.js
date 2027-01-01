@@ -96,10 +96,38 @@ function renderProviders(status) {
     const allowLabel = el("label", "Allow deactivations above the safety limit: ", "meta");
     allowLabel.append(allow);
     card.append(allowLabel);
+    const allowShared = el("input");
+    allowShared.type = "number";
+    allowShared.min = "0";
+    allowShared.value = "0";
+    allowShared.title = "Raise when a first sync would create many new shared mailboxes.";
+    const allowSharedLabel = el("label", "Allow shared mailbox creates above the limit: ", "meta");
+    allowSharedLabel.append(allowShared);
+    card.append(allowSharedLabel);
+    const allowDelegateRem = el("input");
+    allowDelegateRem.type = "number";
+    allowDelegateRem.min = "0";
+    allowDelegateRem.value = "0";
+    allowDelegateRem.title = "Raise when Exchange would remove many delegate mappings.";
+    const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit: ", "meta");
+    allowDelLabel.append(allowDelegateRem);
+    card.append(allowDelLabel);
+    const confirmEx = el("input", "", "", { type: "checkbox" });
+    const confirmExLabel = el("label", "", "check meta");
+    confirmExLabel.append(
+      confirmEx,
+      document.createTextNode(" Apply Exchange delegate changes (confirm first run preview)"),
+    );
+    card.append(confirmExLabel);
     const btn = el("button", "Sync now", "btn primary");
     btn.type = "button";
     btn.disabled = !p.configured;
-    btn.addEventListener("click", () => syncNow(p.provider, btn, Number(allow.value) || 0));
+    btn.addEventListener("click", () => syncNow(p.provider, btn, {
+      allowDeactivations: Number(allow.value) || 0,
+      allowSharedCreates: Number(allowShared.value) || 0,
+      allowDelegateRemovals: Number(allowDelegateRem.value) || 0,
+      confirmExchangeDelegates: confirmEx.checked,
+    }));
     card.append(btn);
     root.append(card);
   }
@@ -112,7 +140,8 @@ function renderRuns(runs) {
     const tr = el("tr");
     for (const v of [
       r.provider, r.status, r.created, r.updated, r.unchanged, r.deactivated,
-      r.skipped, r.conflicts, r.groups, fmt(r.finished_at), r.error,
+      r.skipped, r.conflicts, r.groups, r.shared_created ?? 0, r.exchange_status || "off",
+      r.skipped_unknown_delegates ?? 0, fmt(r.finished_at), r.error,
     ]) tr.append(el("td", v ?? ""));
     body.append(tr);
   }
@@ -314,15 +343,30 @@ $("#gmailPushForm").addEventListener("submit", async (event) => {
   }
 });
 
-async function syncNow(provider, btn, allowDeactivations = 0) {
+async function syncNow(provider, btn, opts = {}) {
+  const {
+    allowDeactivations = 0,
+    allowSharedCreates = 0,
+    allowDelegateRemovals = 0,
+    confirmExchangeDelegates = false,
+  } = opts;
   btn.disabled = true;
   setStatus(`Syncing ${provider}…`);
   try {
-    const qs = allowDeactivations > 0 ? `?allow_deactivations=${allowDeactivations}` : "";
+    const params = new URLSearchParams();
+    if (allowDeactivations > 0) params.set("allow_deactivations", String(allowDeactivations));
+    if (allowSharedCreates > 0) params.set("allow_shared_creates", String(allowSharedCreates));
+    if (allowDelegateRemovals > 0) params.set("allow_delegate_removals", String(allowDelegateRemovals));
+    if (confirmExchangeDelegates) params.set("confirm_exchange_delegates", "1");
+    const qs = params.toString() ? `?${params.toString()}` : "";
     const run = await api(`/api/directory/sync/${encodeURIComponent(provider)}${qs}`, { method: "POST" });
+    const exLine = run.exchange_status && run.exchange_status !== "off"
+      ? ` Exchange: ${run.exchange_status}.`
+      : "";
     setStatus(
       run.status === "success"
-        ? `Sync complete: ${run.created} created, ${run.updated} updated, ${run.deactivated} deactivated.`
+        ? `Sync complete: ${run.created} created, ${run.updated} updated, ${run.deactivated} deactivated, `
+          + `${run.shared_created ?? 0} shared created.${exLine}`
         : `Sync failed: ${run.error}`,
       run.status === "success" ? "ok" : "err",
     );

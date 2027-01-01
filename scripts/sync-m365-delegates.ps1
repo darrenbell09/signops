@@ -216,6 +216,7 @@ foreach ($mb in $mailboxes) {
 
 Write-SyncInfo 'Reading Send As permissions…'
 $sendAsByMailbox = @{}  # smtp -> set of delegate smtps
+$sendAsReadFailed = @{}
 try {
     $perms = @(Get-EXORecipientPermission -ResultSize Unlimited)
 } catch {
@@ -228,6 +229,7 @@ try {
         try {
             $perms += @(Get-EXORecipientPermission -Identity $smtp -ErrorAction Stop)
         } catch {
+            $sendAsReadFailed[$smtp] = $true
             Write-SyncWarn ("  skipped Send As for {0}: {1}" -f $smtp, $_.Exception.Message)
         }
     }
@@ -345,6 +347,7 @@ foreach ($smtp in ($desired.Keys | Sort-Object)) {
                 Write-SyncInfo ("  created in SignOps: {0}" -f $smtp)
             } else {
                 Write-SyncInfo ("  what-if create: {0}" -f $smtp)
+                continue
             }
         } else {
             $stats.missing_in_signops++
@@ -381,6 +384,11 @@ foreach ($smtp in ($desired.Keys | Sort-Object)) {
         $delegateIds.Add([int]$delegate.id)
     }
     $delegateIds = @($delegateIds | Select-Object -Unique | Sort-Object)
+
+    if ($sendAsReadFailed.ContainsKey($smtp)) {
+        Write-SyncWarn ("  skipping delegate update for {0}: Send As permissions could not be read" -f $smtp)
+        continue
+    }
 
     $current = Invoke-SignOpsJson -Method GET -Url "$baseUrl/api/employees/$targetId/shared-mailbox-delegates" -Headers $headers
     $currentIds = @(@($current.delegates) | ForEach-Object { [int]$_.employee_id } | Sort-Object)

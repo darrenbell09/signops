@@ -201,6 +201,10 @@ class Employee(Base):
     shared_mailbox_sync: Mapped[str] = mapped_column(
         String(10), default="auto", server_default="auto", nullable=False
     )
+    # Who last set is_shared_mailbox: sync (Graph), manual (IT PATCH), exchange (read step).
+    shared_mailbox_flag_source: Mapped[str] = mapped_column(
+        String(10), default="sync", server_default="sync", nullable=False
+    )
     # Highest-precedence brand kit assignment. Plain int, no FK (S10); same-org in API/render.
     brand_kit_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
@@ -409,6 +413,9 @@ class DirectorySyncRun(Base):
         String(32), default="off", server_default="off", nullable=False
     )
     shared_created: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    skipped_unknown_delegates: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
 
 class SignaturePushRun(Base):

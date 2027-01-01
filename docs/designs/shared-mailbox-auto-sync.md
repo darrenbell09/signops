@@ -93,8 +93,8 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 
 ### Apply vs type
 
-- `RecipientTypeDetails = SharedMailbox` → may set/keep `is_shared_mailbox` (unless `exclude`) and replace delegates.
-- `UserMailbox` → refresh delegates only; never set shared flag.
+- `RecipientTypeDetails = SharedMailbox` → may set/keep `is_shared_mailbox` (unless `exclude`) **only when the SignOps row is matched by `source=m365` and `external_id`** (O1). Then replace delegates (after preview/confirm and removal guard; see O2).
+- `UserMailbox` → refresh delegates only for a matched row; never set shared flag. Email-only matches on an existing row do not promote.
 - Room/Equipment → no flag, no delegates from Exchange step.
 - Completeness: script must return `ok: true` and `errors: []` or Python applies **nothing**.
 - Never call Get-EXO\* with empty Identity.
@@ -109,7 +109,8 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 ## Manual script + create API
 
 - Prefer (A) for auto-create.
-- Dedicated admin POST (CSRF-gated): create shared mailbox employee with `source=m365`, `external_id` = directory object id, `is_shared_mailbox=true`, validated email. Used by `sync-m365-delegates.ps1` when creating missing SharedMailbox rows.
+- Dedicated admin POST (CSRF-gated): create shared mailbox employee with `source=m365`, `external_id` = directory object id (stored lower case), `is_shared_mailbox=true`, validated email. Used by `sync-m365-delegates.ps1` when creating missing SharedMailbox rows.
+- **Link to Microsoft 365** (O3): admin `POST /api/employees/{id}/link-m365` attaches an Entra object id to an existing CSV shared row so directory sync stops reporting a conflict.
 - `-WhatIf` / `-SkipCreateMissing` on the script.
 
 ## Connect UI
@@ -119,7 +120,7 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 
 ## Fail-closed invariants
 
-See pre-build review §5 (all 18). Summary: two Graph roles; heuristic unknown≠empty; no promote under auto; guards on effective sets; no Exchange writes; Exchange failure never clears delegates; env-only enable; secrets never logged; argv-only subprocess; add-in stays 403 without mapping.
+See pre-build review §5 (all 18). Summary: two Graph roles; heuristic unknown≠empty; Graph never promotes existing rows under `auto` (Exchange may flag SharedMailbox only on `m365`+`external_id` match); guards on effective sets; no Exchange writes; Exchange failure never clears delegates; env-only enable; secrets never logged; argv-only subprocess; add-in stays 403 without mapping.
 
 ## Out of scope
 

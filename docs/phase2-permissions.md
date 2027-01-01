@@ -55,7 +55,7 @@ Off by default (`M365_EXCHANGE_DELEGATE_SYNC=0`). Graph directory sync stays on 
 | Enumerate Send As | Custom management role **parented on Mail Recipients**, stripped to **`Get-RecipientPermission` only** | `Get-RecipientPermission` is not on View-Only Recipients; you cannot add a role entry that is missing from the parent ([Add-ManagementRoleEntry](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/add-managementroleentry)) |
 | Avoid | Exchange Administrator, Exchange Recipient Administrator, Global Reader, full Mail Recipients / Recipient Management | Cannot trim Entra built-ins; unstripped Mail Recipients includes write cmdlets |
 
-Grant with `scripts/grant-m365-exchange-read.ps1` (interactive Windows browser sign-in). Worker uses `scripts/exchange-readonly-delegates.ps1` (Get-EXO\* only). Certificate auth required; client secret alone is refused. Manual fallback remains `scripts/sync-m365-delegates.ps1`.
+Grant with `scripts/grant-m365-exchange-read.ps1` (interactive Windows browser sign-in). Worker uses `scripts/exchange-readonly-delegates.ps1` (Get-EXO\* only). Certificate auth required; client secret alone is refused. The first successful Exchange read returns `exchange_status=preview` until an admin re-runs sync with `confirm_exchange_delegates=1`; delegate removals above `directory_sync_max_delegate_remove_pct` (default 10%) need `allow_delegate_removals=1` on manual sync. Manual fallback remains `scripts/sync-m365-delegates.ps1`.
 
 ---
 

@@ -614,12 +614,13 @@ def patch_employee(
             if key == "is_shared_mailbox":
                 # Flag/badge only; explicit delegates are managed via
                 # PUT /api/employees/{id}/shared-mailbox-delegates and are not cleared here.
+                emp.shared_mailbox_flag_source = "manual"
                 services.audit(
                     db,
                     org.id,
                     "shared_mailbox_flag_changed",
                     f"email={emp.email} is_shared_mailbox={emp.is_shared_mailbox}->{value} "
-                    f"delegates_preserved=true",
+                    f"delegates_preserved=true flag_source=manual",
                 )
             if key == "shared_mailbox_sync":
                 services.audit(
@@ -697,9 +698,11 @@ def create_shared_mailbox_employee(
     db: Session = Depends(get_db),
 ) -> models.Employee:
     """Create a shared mailbox employee row tied to a Microsoft 365 object id."""
+    from app import directory_sync, rules
+
     org = _org(db)
     email = str(payload.email).strip().lower()
-    external_id = payload.external_id
+    external_id = payload.external_id.strip().lower()
     clash = (
         db.query(models.Employee)
         .filter(models.Employee.organization_id == org.id, models.Employee.email == email)
@@ -727,29 +730,90 @@ def create_shared_mailbox_employee(
         .order_by(models.SignatureTemplate.id)
         .first()
     )
-    emp = models.Employee(
-        organization_id=org.id,
-        email=email,
-        source="m365",
-        external_id=external_id,
-        display_name=payload.display_name.strip(),
-        active=True,
-        is_shared_mailbox=True,
-        shared_mailbox_sync="auto",
-        template_id=default_tpl.id if default_tpl else None,
-        template_source="default",
-        template_assigned_at=models.utcnow(),
+    try:
+        with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
+            emp = models.Employee(
+                organization_id=org.id,
+                email=email,
+                source="m365",
+                external_id=external_id,
+                display_name=payload.display_name.strip(),
+                active=True,
+                is_shared_mailbox=True,
+                shared_mailbox_sync="auto",
+                shared_mailbox_flag_source="manual",
+                template_id=default_tpl.id if default_tpl else None,
+                template_source="default",
+                template_assigned_at=models.utcnow(),
+            )
+            db.add(emp)
+            db.flush()
+            rules.assign_joiners(db, org.id, [emp])
+            services.audit(
+                db,
+                org.id,
+                "shared_mailbox_created",
+                f"email={email} external_id={external_id} source=m365",
+            )
+            db.commit()
+            db.refresh(emp)
+            return emp
+    except directory_sync.SyncInProgress as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post(
+    "/api/employees/{employee_id}/link-m365",
+    response_model=schemas.EmployeeOut,
+    dependencies=[Depends(require_admin)],
+)
+def link_employee_to_m365(
+    employee_id: int,
+    payload: schemas.LinkM365Body,
+    db: Session = Depends(get_db),
+) -> models.Employee:
+    """Attach a CSV/email-only row to Microsoft 365 by object id (shared mailboxes imported before auto-sync)."""
+    from app import rules
+
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    src = (emp.source or "csv").strip().lower()
+    if src == "m365" and emp.external_id:
+        raise HTTPException(400, "This person is already linked to Microsoft 365")
+    if src not in ("csv", "", "m365"):
+        raise HTTPException(400, "Only CSV-imported rows can be linked")
+    external_id = payload.external_id
+    clash = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.source == "m365",
+            models.Employee.external_id == external_id,
+            models.Employee.id != emp.id,
+        )
+        .first()
     )
-    db.add(emp)
-    services.audit(
-        db,
-        org.id,
-        "shared_mailbox_created",
-        f"email={email} external_id={external_id} source=m365",
-    )
-    db.commit()
-    db.refresh(emp)
-    return emp
+    if clash is not None:
+        raise HTTPException(409, "This Microsoft 365 object id is already linked to another person")
+    try:
+        with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
+            emp.source = "m365"
+            emp.external_id = external_id
+            services.audit(
+                db,
+                org.id,
+                "employee_linked_m365",
+                f"email={emp.email} external_id={external_id} is_shared_mailbox={emp.is_shared_mailbox}",
+            )
+            db.flush()
+            rules.assign_joiners(db, org.id, [emp])
+            db.commit()
+            db.refresh(emp)
+            return emp
+    except directory_sync.SyncInProgress as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.put(
@@ -1245,6 +1309,8 @@ def directory_sync_now(
     provider_name: str,
     allow_deactivations: int = Query(0, ge=0, le=100000),
     allow_shared_creates: int = Query(0, ge=0, le=100000),
+    allow_delegate_removals: int = Query(0, ge=0, le=100000),
+    confirm_exchange_delegates: int = Query(0, ge=0, le=1),
     db: Session = Depends(get_db),
 ) -> models.DirectorySyncRun:
     org = _org(db)
@@ -1259,6 +1325,8 @@ def directory_sync_now(
             provider,
             allow_deactivations=allow_deactivations,
             allow_shared_creates=allow_shared_creates,
+            allow_delegate_removals=allow_delegate_removals,
+            confirm_exchange_delegates=bool(confirm_exchange_delegates),
         )
     except directory_sync.SyncInProgress as exc:
         raise HTTPException(409, str(exc)) from exc

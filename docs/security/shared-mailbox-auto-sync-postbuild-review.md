@@ -18,7 +18,28 @@ High findings H1–H5 and coupled M1/M2 were fixed on this same PR branch in `a9
 | M1 | `$outMailboxes.ToArray()` |
 | M2 | Shared flags applied before delegate ID resolution |
 
-Re-review remaining Medium items (M3–M13) and owner decisions O1–O3 before calling merge-ready. This tip is **not** a clean Pass until a follow-up review confirms Highs stay closed.
+## Remediation (O1–O3, M3–M13)
+
+Owner decisions **O1–O3** and Medium items **M3–M13** (plus **O4** on `sync-m365-delegates.ps1`) are implemented on this PR branch:
+
+| ID | Resolution |
+|---|---|
+| O1 | Exchange may set `is_shared_mailbox` only for a row matched by `source=m365` + `external_id`; email-only `UserMailbox` rows refresh delegates without promotion. Design invariant 3 amended. |
+| O2 | First Exchange apply requires `confirm_exchange_delegates=1` after a preview run (`exchange_status=preview`). Delegate removals are capped (`directory_sync_max_delegate_remove_pct`, default 10%) unless `allow_delegate_removals=1`. |
+| O3 | Admin `POST /api/employees/{id}/link-m365` sets `source=m365`, lower-case `external_id`, and `shared_mailbox_flag_source=manual` for CSV shared rows. People UI: **Link to Microsoft 365**. |
+| M3 | Graph commit audited before Exchange; Exchange errors stored on `run.error` with `exchange:` prefix; unfinished runs finalized on the next sync. |
+| M4 | Shared heuristic requires present `assignedLicenses` as an empty list; disabled users without the key stay in the effective set as non-shared; missing `accountEnabled` is unknown (no badge clear). |
+| M5 | `shared_mailbox_flag_source` (`sync` / `manual` / `exchange`); Graph clears the badge only for `sync`; audits name the source. |
+| M6 | Exchange matching uses `m365` + `external_id` first; type-based flag correction per O1. |
+| M7 | Create endpoint lowercases object ids, takes the directory lease, runs joiner rules, sets `shared_mailbox_flag_source=manual`. |
+| M8 | `-WhatIf` continues after a missing shared mailbox (counted). |
+| M9 | Grant script: `-ContextScope Process`, browser checks, `finally` disconnects, refuses extra roles on an existing custom role. |
+| M10 | Minimal subprocess env; PFX password only in child env; process-group kill on timeout; JWT-shaped stderr redaction. |
+| M11 | Directory sync UI: `allow_shared_creates`, `allow_delegate_removals`, `confirm_exchange_delegates`, `exchange_status`, `shared_created`, `skipped_unknown_delegates`. |
+| M12 | Skip unchanged delegate lists; scheduler actor on automated applies. |
+| M13 | Dockerfile copies `scripts/`; `configuration_issues` includes missing script; unknown-delegate count on runs. |
+
+Re-review this tip after CI is green before calling merge-ready.
 
 ## 1. Result (initial review at e872b00): **Fail**
 

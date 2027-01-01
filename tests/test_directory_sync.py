@@ -92,8 +92,8 @@ def test_directory_sync_exchange_step_mocked(client, admin_env, fake, monkeypatc
 
     get_settings.cache_clear()
 
-    def fake_exchange(db, org, lease, lease_ttl=120):
-        return "connected"
+    def fake_exchange(db, org, lease, lease_ttl=120, **kwargs):
+        return "connected", 0, None
 
     monkeypatch.setattr(
         "app.providers.exchange_m365_readonly.run_exchange_delegate_step",

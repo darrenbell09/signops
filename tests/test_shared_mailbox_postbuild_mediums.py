@@ -1,0 +1,293 @@
+"""O1–O3 and related medium fixes (shared mailbox auto-sync post-build review)."""
+
+import re
+
+import pytest
+
+from app import models, services
+from app.config import get_settings
+from app.providers import exchange_m365_readonly as exo
+
+
+@pytest.fixture()
+def admin_env(monkeypatch):
+    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def test_o1_exchange_promote_only_by_external_id(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        csv_shared = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="csv",
+            external_id="",
+        )
+        m365 = models.Employee(
+            organization_id=org.id,
+            email="m365board@example.com",
+            active=True,
+            is_shared_mailbox=False,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        ea = models.Employee(
+            organization_id=org.id,
+            email="ea@example.com",
+            active=True,
+            source="m365",
+            external_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        )
+        db.add_all([csv_shared, m365, ea])
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "board@example.com",
+                    "external_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    "recipient_type": "SharedMailbox",
+                    "delegates": ["ea@example.com"],
+                },
+                {
+                    "smtp": "m365board@example.com",
+                    "external_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "recipient_type": "SharedMailbox",
+                    "delegates": ["ea@example.com"],
+                },
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(csv_shared)
+        db.refresh(m365)
+        assert csv_shared.is_shared_mailbox is True
+        assert m365.is_shared_mailbox is True
+        assert m365.shared_mailbox_flag_source == "exchange"
+        assert services.list_shared_mailbox_delegates(db, org, csv_shared) == []
+        assert len(services.list_shared_mailbox_delegates(db, org, m365)) == 1
+    finally:
+        db.close()
+
+
+def test_o1_email_only_user_mailbox_refreshes_delegates_without_promote(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        user = models.Employee(
+            organization_id=org.id,
+            email="ceo@example.com",
+            active=True,
+            source="csv",
+        )
+        ea = models.Employee(
+            organization_id=org.id,
+            email="ea@example.com",
+            active=True,
+            source="m365",
+            external_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        )
+        db.add_all([user, ea])
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "ceo@example.com",
+                    "external_id": "",
+                    "recipient_type": "UserMailbox",
+                    "delegates": ["ea@example.com"],
+                },
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(user)
+        assert user.is_shared_mailbox is False
+        assert [d.email for d in services.list_shared_mailbox_delegates(db, org, user)] == [ea.email]
+    finally:
+        db.close()
+
+
+def test_o2_preview_then_confirm(monkeypatch, client, admin_env):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    get_settings.cache_clear()
+
+    monkeypatch.setattr(
+        exo,
+        "fetch_delegates",
+        lambda: {"ok": True, "errors": [], "skipped_unknown_delegates": 0, "mailboxes": []},
+    )
+    monkeypatch.setattr(exo.leases, "assert_held_in", lambda *a, **k: None)
+    monkeypatch.setattr(
+        exo,
+        "status",
+        lambda **k: exo.ExchangeStatus(
+            state="unavailable",
+            enabled=True,
+            configured=True,
+            missing=(),
+            reason="",
+            organization="example.onmicrosoft.com",
+        ),
+    )
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        row = db.get(models.AppMeta, exo.EXCHANGE_DELEGATES_CONFIRMED_KEY)
+        if row:
+            db.delete(row)
+            db.commit()
+        status, _s, err = exo.run_exchange_delegate_step(
+            db, org, lease=type("L", (), {})(), lease_ttl=300
+        )
+        assert status == "preview"
+        assert err and "preview" in err
+        status2, _s2, _e2 = exo.run_exchange_delegate_step(
+            db,
+            org,
+            lease=type("L", (), {})(),
+            lease_ttl=300,
+            confirm_exchange_delegates=True,
+        )
+        assert status2 == "connected"
+        assert db.get(models.AppMeta, exo.EXCHANGE_DELEGATES_CONFIRMED_KEY) is not None
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_o2_delegate_removal_limit_blocks(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board_ext = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id=board_ext,
+        )
+        delegates = []
+        for i in range(6):
+            e = models.Employee(
+                organization_id=org.id,
+                email=f"d{i}@example.com",
+                active=True,
+                source="m365",
+                external_id=f"{i:08d}-0000-0000-0000-00000000000{i}",
+            )
+            delegates.append(e)
+        db.add(board)
+        db.add_all(delegates)
+        db.commit()
+        services.replace_shared_mailbox_delegates(db, org, board, [d.id for d in delegates])
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "board@example.com",
+                    "external_id": board_ext,
+                    "recipient_type": "SharedMailbox",
+                    "delegates": [],
+                },
+            ],
+        }
+        planned, _preview, _skipped = exo.plan_exchange_delegate_apply(db, org, payload)
+        removals = exo._count_delegate_removals(db, org, planned)
+        assert removals == 6
+        assert removals > exo.delegate_remove_limit(6)
+    finally:
+        db.close()
+
+
+def test_o3_link_m365_endpoint(client, admin_env):
+    from tests.test_directory_sync import AUTH
+
+    res = client.post(
+        "/api/employees/import",
+        headers=AUTH,
+        files={"file": ("p.csv", b"email,first_name\nboard@example.com,Board\n", "text/csv")},
+    )
+    assert res.status_code == 200
+    people = client.get("/api/employees", headers=AUTH).json()
+    row = next(p for p in people if p["email"] == "board@example.com")
+    patch = client.patch(
+        f"/api/employees/{row['id']}",
+        headers=AUTH,
+        json={"is_shared_mailbox": True},
+    )
+    assert patch.status_code == 200
+    guid = "11111111-1111-1111-1111-111111111111"
+    linked = client.post(
+        f"/api/employees/{row['id']}/link-m365",
+        headers=AUTH,
+        json={"external_id": guid.upper()},
+    )
+    assert linked.status_code == 200
+    body = linked.json()
+    assert body["source"] == "m365"
+    assert body["external_id"] == guid.lower()
+
+
+def test_m12_replace_skips_unchanged_delegates(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        ea = models.Employee(
+            organization_id=org.id,
+            email="ea@example.com",
+            active=True,
+            source="m365",
+            external_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        )
+        db.add_all([board, ea])
+        db.commit()
+        services.replace_shared_mailbox_delegates(db, org, board, [ea.id], actor="scheduler")
+        before = db.query(models.AuditEvent).count()
+        services.replace_shared_mailbox_delegates(db, org, board, [ea.id], actor="scheduler")
+        after = db.query(models.AuditEvent).count()
+        assert after == before
+    finally:
+        db.close()
+
+
+def test_scrub_jwt_in_stderr():
+    token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.chSig"
+    out = exo.scrub_exchange_stderr(f"bearer {token}")
+    assert token not in out
+    assert "[redacted]" in out

@@ -101,7 +101,9 @@ def test_the_suite_runs_with_pwsh_required_and_without_docs():
 def test_a_missing_pwsh_fails_when_required(tmp_path):
     """SIGNOPS_REQUIRE_PWSH=1 with no pwsh on PATH fails the run, not a skip. Run end to end in a
     subprocess because conftest's isolation deletes SIGNOPS_* variables before tests import."""
-    env = {"PATH": str(tmp_path), "SIGNOPS_REQUIRE_PWSH": "1", "HOME": str(tmp_path)}
+    env = os.environ.copy()
+    env["PATH"] = str(tmp_path)
+    env["SIGNOPS_REQUIRE_PWSH"] = "1"
     r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--co",
                         "tests/test_server_rule.py"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and "SIGNOPS_REQUIRE_PWSH=1 but pwsh is not on PATH" in r.stdout + r.stderr

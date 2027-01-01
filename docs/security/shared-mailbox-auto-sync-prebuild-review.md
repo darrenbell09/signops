@@ -136,7 +136,7 @@ These are additive to the design note's list. If a PR violates any, it fails rev
 
 1. Graph application roles remain exactly `User.Read.All` and `GroupMember.Read.All` unless (B) is opted in by **environment**, in which case the Entra app may add **only** `Exchange.ManageAsApp`. Easy-connect `m365_script()` foreach stays the two Graph roles (`app/connect_guide.py`).
 2. `assignedLicenses` and `accountEnabled` participate in the heuristic only when present on the Graph object. Absent → not a candidate. Guests never enter the candidate path (`userType == Guest` still skipped).
-3. Existing employee with `is_shared_mailbox=false` and `shared_mailbox_sync=auto` is **never** promoted. `exclude` always wins over heuristic and over Exchange type.
+3. Existing employee with `is_shared_mailbox=false` and `shared_mailbox_sync=auto` is **never** promoted by Graph heuristic. `exclude` always wins over heuristic. Exchange may set `is_shared_mailbox` only when `source=m365` and `external_id` match (see design **Apply vs type**).
 4. Mass-deactivation guard uses the **effective** seen set (post-heuristic). Empty/unusable snapshot still fails the run and writes nothing (`app/directory_sync.py` today: `not returned_ids`). Scheduled sync never passes `allow_deactivations>0`.
 5. New shared-candidate creates over the create limit fail the run (nothing created) unless an explicit allow override, analogous to deactivations.
 6. Sync never **deletes** employees. Shared rows that remain effectively seen stay `active=True` even when Entra `accountEnabled` is false.

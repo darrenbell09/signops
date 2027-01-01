@@ -106,7 +106,7 @@ def _shared_sync_mode(emp: models.Employee) -> str:
 
 def _person_effectively_seen(person, emp: models.Employee | None) -> bool:
     """Whether this Graph person keeps their synced row active after heuristic / IT policy."""
-    if person.account_enabled:
+    if person.account_enabled is True:
         return True
     if emp is None:
         return bool(person.is_shared_mailbox)
@@ -120,15 +120,34 @@ def _person_effectively_seen(person, emp: models.Employee | None) -> bool:
     return False
 
 
-def _apply_shared_mailbox_flags(emp: models.Employee, person) -> bool:
+def _flag_source(emp: models.Employee) -> str:
+    src = (emp.shared_mailbox_flag_source or "sync").strip().lower()
+    return src if src in ("sync", "manual", "exchange") else "sync"
+
+
+def _apply_shared_mailbox_flags(
+    db: Session, org_id: int, emp: models.Employee, person
+) -> bool:
     """Adjust is_shared_mailbox per sync policy; returns True if the flag changed."""
+    from app import services
+
     before = bool(emp.is_shared_mailbox)
     mode = _shared_sync_mode(emp)
-    if person.account_enabled:
-        if mode == "auto" and emp.is_shared_mailbox:
+    if person.account_enabled is True:
+        if mode == "auto" and emp.is_shared_mailbox and _flag_source(emp) == "sync":
             emp.is_shared_mailbox = False
+            emp.shared_mailbox_flag_source = "sync"
+            services.audit(
+                db,
+                org_id,
+                "shared_mailbox_flag_changed",
+                f"email={emp.email} is_shared_mailbox=True->False source=graph_sync "
+                f"flag_source=sync clears_only",
+            )
     elif mode == "force":
-        emp.is_shared_mailbox = True
+        if not emp.is_shared_mailbox:
+            emp.is_shared_mailbox = True
+            emp.shared_mailbox_flag_source = "sync"
     elif mode == "exclude":
         pass  # never set shared from sync
     elif not emp.is_shared_mailbox and person.is_shared_mailbox and mode == "auto":
@@ -175,6 +194,8 @@ def run_sync(
     *,
     allow_deactivations: int = 0,
     allow_shared_creates: int = 0,
+    allow_delegate_removals: int = 0,
+    confirm_exchange_delegates: bool = False,
     trigger: str = "manual",
     due: Callable[[Session], bool] | None = None,
 ) -> models.DirectorySyncRun | None:
@@ -214,26 +235,55 @@ def run_sync(
                 leases.assert_held_in(db, lease, ttl=lease_ttl())
                 db.commit()
                 graph_committed = True
+                graph_detail = (
+                    f"provider={provider.name} phase=graph status=success created={run.created} "
+                    f"updated={run.updated} deactivated={run.deactivated} groups={run.groups} "
+                    f"shared_created={run.shared_created} sync_run={run.id}"
+                )
+                db.add(
+                    models.AuditEvent(
+                        organization_id=org.id,
+                        actor=actor,
+                        action="directory_sync",
+                        detail=graph_detail,
+                    )
+                )
+                db.commit()
                 if provider.name == "m365":
                     from app.providers import exchange_m365_readonly as exo
 
                     if get_settings().m365_exchange_delegate_sync:
+                        exchange_error: str | None = None
                         try:
-                            run.exchange_status = exo.run_exchange_delegate_step(
-                                db, org, lease, lease_ttl=lease_ttl()
+                            run.exchange_status, skipped_unknown, exchange_error = (
+                                exo.run_exchange_delegate_step(
+                                    db,
+                                    org,
+                                    lease,
+                                    lease_ttl=lease_ttl(),
+                                    run=run,
+                                    actor=actor,
+                                    allow_delegate_removals=allow_delegate_removals,
+                                    confirm_exchange_delegates=confirm_exchange_delegates,
+                                )
                             )
+                            run.skipped_unknown_delegates = skipped_unknown
                         except leases.LeaseLost:
                             run.exchange_status = "unavailable"
+                            exchange_error = "exchange: directory lease lost during delegate step"
                             log.error(
                                 "directory sync for %s: Graph saved but Exchange step lost the lease",
                                 provider.name,
                             )
-                        except Exception:
+                        except Exception as exc:
                             run.exchange_status = "error"
+                            exchange_error = f"exchange: unexpected error ({type(exc).__name__})"
                             log.exception(
                                 "directory sync for %s: Graph saved but Exchange step failed unexpectedly",
                                 provider.name,
                             )
+                        if exchange_error:
+                            run.error = exchange_error[:500]
                     else:
                         run.exchange_status = "off"
                     db.flush()
@@ -265,11 +315,26 @@ def run_sync(
             detail = (
                 f"provider={provider.name} status={run.status} created={run.created} "
                 f"updated={run.updated} deactivated={run.deactivated} groups={run.groups} "
-                f"shared_created={run.shared_created} exchange_status={run.exchange_status}"
+                f"shared_created={run.shared_created} exchange_status={run.exchange_status} "
+                f"skipped_unknown_delegates={run.skipped_unknown_delegates}"
             )
             if trigger != "manual":
                 detail += f" trigger={trigger} sync_run={run.id}"
-            db.add(models.AuditEvent(organization_id=org.id, actor=actor, action="directory_sync", detail=detail))
+            if not graph_committed or provider.name != "m365" or not get_settings().m365_exchange_delegate_sync:
+                db.add(
+                    models.AuditEvent(
+                        organization_id=org.id, actor=actor, action="directory_sync", detail=detail
+                    )
+                )
+            elif graph_committed:
+                db.add(
+                    models.AuditEvent(
+                        organization_id=org.id,
+                        actor=actor,
+                        action="directory_sync",
+                        detail=detail + " phase=finalize",
+                    )
+                )
             db.commit()
             db.refresh(run)
             if run.status == "success":
@@ -327,7 +392,7 @@ def apply_snapshot(
         for p in people
         if p.is_shared_mailbox
         and by_external.get((source, p.external_id)) is None
-        and (not p.account_enabled)
+        and p.account_enabled is False
     )
     create_limit = shared_create_limit(len(active_synced))
     if (
@@ -380,7 +445,7 @@ def apply_snapshot(
                 continue
 
         if emp is None:
-            if not person.account_enabled and not person.is_shared_mailbox:
+            if person.account_enabled is False and not person.is_shared_mailbox:
                 run.skipped += 1
                 continue
             is_shared = bool(person.is_shared_mailbox)
@@ -394,6 +459,7 @@ def apply_snapshot(
                 template_assigned_at=utcnow(),
                 active=True,
                 is_shared_mailbox=is_shared,
+                shared_mailbox_flag_source="sync" if is_shared else "sync",
                 **{f: getattr(person, f) or "" for f in SYNC_FIELDS},
             )
             db.add(emp)
@@ -426,7 +492,7 @@ def apply_snapshot(
             if not emp.active:
                 emp.active = True
                 changed = True
-            if _apply_shared_mailbox_flags(emp, person):
+            if _apply_shared_mailbox_flags(db, org.id, emp, person):
                 changed = True
             if changed:
                 run.updated += 1

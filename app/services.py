@@ -764,6 +764,8 @@ def replace_shared_mailbox_delegates(
     org: models.Organization,
     shared: models.Employee,
     delegate_ids: list[int],
+    *,
+    actor: str = "it-admin",
 ) -> list[models.Employee]:
     """Replace the delegate set for a mailbox. Raises ValueError on bad input.
 
@@ -777,6 +779,17 @@ def replace_shared_mailbox_delegates(
     unique_ids = sorted({int(i) for i in delegate_ids})
     if any(i == shared.id for i in unique_ids):
         raise ValueError("a mailbox cannot be its own delegate")
+    current_ids = sorted(
+        row.delegate_employee_id
+        for row in db.query(models.SharedMailboxDelegate)
+        .filter(
+            models.SharedMailboxDelegate.organization_id == org.id,
+            models.SharedMailboxDelegate.shared_employee_id == shared.id,
+        )
+        .all()
+    )
+    if unique_ids == current_ids:
+        return list_shared_mailbox_delegates(db, org, shared)
     delegates: list[models.Employee] = []
     if unique_ids:
         found = (
@@ -816,7 +829,7 @@ def replace_shared_mailbox_delegates(
         org.id,
         "shared_mailbox_delegates_set",
         f"mailbox={shared.email} is_shared_mailbox={bool(shared.is_shared_mailbox)} "
-        f"delegates={len(delegates)}",
+        f"delegates={len(delegates)} actor={actor}",
     )
     return delegates
 

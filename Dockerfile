@@ -42,6 +42,7 @@ COPY --from=builder /opt/venv /opt/venv
 COPY app ./app
 COPY static ./static
 COPY addin ./addin
+COPY scripts ./scripts
 
 # Writable data dir for SQLite + local asset uploads (compose mounts ./data here).
 RUN mkdir -p /app/data/assets \

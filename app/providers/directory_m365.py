@@ -277,7 +277,24 @@ class Microsoft365DirectoryProvider:
                 # Disabled Members with mail are included for shared / force paths; unlicensed
                 # heuristic requires assignedLicenses present as a real empty list (null ≠ empty).
                 if not has_license_key:
-                    skipped += 1
+                    phones = u.get("businessPhones") or []
+                    people.append(
+                        DirectoryPerson(
+                            email=mail.lower(),
+                            external_id=u.get("id") or "",
+                            first_name=u.get("givenName") or "",
+                            last_name=u.get("surname") or "",
+                            display_name=u.get("displayName") or "",
+                            job_title=u.get("jobTitle") or "",
+                            department=u.get("department") or "",
+                            office=u.get("officeLocation") or "",
+                            phone=(phones[0] if phones else "") or "",
+                            mobile=u.get("mobilePhone") or "",
+                            company=u.get("companyName") or "",
+                            is_shared_mailbox=False,
+                            account_enabled=False,
+                        )
+                    )
                     continue
                 licenses = u.get("assignedLicenses")
                 if not isinstance(licenses, list):
@@ -303,8 +320,12 @@ class Microsoft365DirectoryProvider:
                     )
                 )
                 continue
-            # Missing or null accountEnabled: include as a normal person for roster continuity,
-            # but never as a shared candidate (heuristic requires accountEnabled is False).
+            # Missing accountEnabled: roster continuity only; never treat as enabled for badge clear.
+            ae_value: bool | None
+            if not has_ae_key:
+                ae_value = None
+            else:
+                ae_value = bool(account_enabled)
             phones = u.get("businessPhones") or []
             people.append(
                 DirectoryPerson(
@@ -320,7 +341,7 @@ class Microsoft365DirectoryProvider:
                     mobile=u.get("mobilePhone") or "",
                     company=u.get("companyName") or "",
                     is_shared_mailbox=False,
-                    account_enabled=True,
+                    account_enabled=ae_value,
                 )
             )
 

@@ -33,8 +33,15 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Test-IsWindowsHost {
+    if ($PSVersionTable.PSEdition -eq 'Core' -or $PSVersionTable.PSVersion.Major -ge 6) {
+        return [bool]$IsWindows
+    }
+    return ($env:OS -match '(?i)^Windows')
+}
+
 function Assert-InteractiveWindowsAdminHost {
-    if (-not $IsWindows -and $env:OS -notmatch 'Windows') {
+    if (-not (Test-IsWindowsHost)) {
         throw 'Run this script on Windows with an interactive desktop session (not Linux, WSL, or Cloud Shell).'
     }
     if ([Environment]::UserInteractive -eq $false) {
@@ -63,9 +70,15 @@ if (-not (Get-Module -ListAvailable -Name ExchangeOnlineManagement)) {
     throw 'Install ExchangeOnlineManagement first.'
 }
 
+try {
 Write-Host 'Signing in to Microsoft Graph (interactive browser)…'
 Import-Module Microsoft.Graph.Applications -ErrorAction Stop
-Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'Directory.Read.All' -NoWelcome
+Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All' -NoWelcome -ContextScope Process
+$context = Get-MgContext
+if (-not $context -or -not $context.TokenCredentialType -or ([string]$context.TokenCredentialType -ne 'InteractiveBrowser')) {
+    if ($context) { Disconnect-MgGraph | Out-Null }
+    throw 'Microsoft sign-in did not use a browser. Device code sign-in is not allowed.'
+}
 
 # Office 365 Exchange Online resource app + Exchange.ManageAsApp role.
 $exoResourceAppId = '00000002-0000-0ff1-ce00-000000000000'
@@ -101,16 +114,24 @@ Connect-ExchangeOnline -ShowBanner:$false | Out-Null
 
 # Custom role: parent Mail Recipients, strip to Get-RecipientPermission only.
 $custom = Get-ManagementRole -Identity $CustomRoleName -ErrorAction SilentlyContinue
-if (-not $custom) {
+$entries = @(Get-ManagementRoleEntry "$CustomRoleName\*" -ErrorAction SilentlyContinue)
+if ($custom) {
+    if ($entries.Count -ne 1 -or $entries[0].Name -ne 'Get-RecipientPermission') {
+        throw (
+            "Custom role '$CustomRoleName' already exists with unexpected entries: "
+            + "$($entries.Name -join ', '). Remove extra entries before re-running."
+        )
+    }
+} else {
     Write-Host "Creating custom role '$CustomRoleName' (parent: Mail Recipients)…"
     New-ManagementRole -Name $CustomRoleName -Parent 'Mail Recipients' | Out-Null
-}
-Get-ManagementRoleEntry "$CustomRoleName\*" | Where-Object { $_.Name -ne 'Get-RecipientPermission' } | ForEach-Object {
-    Remove-ManagementRoleEntry -Identity "$($_.Identity)" -Confirm:$false
-}
-$entries = @(Get-ManagementRoleEntry "$CustomRoleName\*")
-if ($entries.Count -ne 1 -or $entries[0].Name -ne 'Get-RecipientPermission') {
-    throw "Custom role '$CustomRoleName' must contain exactly Get-RecipientPermission. Found: $($entries.Name -join ', ')"
+    Get-ManagementRoleEntry "$CustomRoleName\*" | Where-Object { $_.Name -ne 'Get-RecipientPermission' } | ForEach-Object {
+        Remove-ManagementRoleEntry -Identity "$($_.Identity)" -Confirm:$false
+    }
+    $entries = @(Get-ManagementRoleEntry "$CustomRoleName\*")
+    if ($entries.Count -ne 1 -or $entries[0].Name -ne 'Get-RecipientPermission') {
+        throw "Custom role '$CustomRoleName' must contain exactly Get-RecipientPermission. Found: $($entries.Name -join ', ')"
+    }
 }
 Write-Host "Verified custom role entries: Get-RecipientPermission only."
 
@@ -180,3 +201,7 @@ Write-Host '  3. Ensure pwsh + ExchangeOnlineManagement are available (optional 
 Write-Host '  4. Run Directory sync (Graph still uses only User.Read.All + GroupMember.Read.All)'
 Write-Host ''
 Write-Host 'This app can view recipient Send As / Send on Behalf settings. It cannot change them.'
+} finally {
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    try { Disconnect-MgGraph | Out-Null } catch { }
+}

@@ -1051,6 +1051,12 @@ function renderEmployees() {
         "aria-label": `Manage delegates for ${emp.email}`,
       }));
     }
+    const csvLike = !emp.source || emp.source === "csv";
+    if (csvLike && emp.is_shared_mailbox) {
+      actions.append(button("Link to M365", "btn ghost small", () => linkEmployeeM365(emp), {
+        "aria-label": `Link ${emp.email} to Microsoft 365`,
+      }));
+    }
     actions.append(button("Preview", "btn ghost small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
     tr.append(actions);
     tbody.append(tr);
@@ -1078,6 +1084,25 @@ $("#peopleFilters").addEventListener("input", () => {
 function personLabel(emp) {
   const name = fullName(emp).trim();
   return name ? `${name} · ${emp.email}` : emp.email;
+}
+
+async function linkEmployeeM365(emp) {
+  const raw = window.prompt(
+    "Microsoft 365 object id (GUID) for this shared mailbox:",
+    "",
+  );
+  if (raw === null) return;
+  const externalId = String(raw).trim();
+  if (!externalId) return;
+  try {
+    const updated = await api(`/api/employees/${emp.id}/link-m365`, jsonBody("POST", { external_id: externalId }));
+    Object.assign(emp, updated);
+    state.employees = await api("/api/employees");
+    renderEmployees();
+    setStatus(`Linked ${emp.email} to Microsoft 365.`, "ok");
+  } catch (err) {
+    setStatus(err.message || "Could not link to Microsoft 365.", "err");
+  }
 }
 
 async function openSharedMailbox(emp, opener) {
