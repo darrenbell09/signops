@@ -260,7 +260,11 @@ async function openExchangePreview(_run) {
       if (run.status !== "success") {
         msg = `Sync failed: ${run.error || "unknown error"}`;
         level = "err";
-      } else if (run.exchange_status === "error" || run.exchange_status === "unavailable") {
+      } else if (
+        run.exchange_status === "error"
+        || run.exchange_status === "blocked"
+        || run.exchange_status === "unavailable"
+      ) {
         msg = run.error
           ? `Exchange ${run.exchange_status}: ${run.error}`
           : `Exchange ${run.exchange_status}.`;

@@ -156,6 +156,7 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "run.error" in js
     assert "Sync complete: Exchange connected." in js
     assert 'run.exchange_status === "error"' in js or "run.exchange_status === 'error'" in js
+    assert 'run.exchange_status === "blocked"' in js or "run.exchange_status === 'blocked'" in js
 
 
 def test_people_actions_use_secondary_buttons_not_ghost():
