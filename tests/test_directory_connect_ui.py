@@ -90,6 +90,8 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     # Replace certificate only after connected.
     assert "Replace the Microsoft certificate" in connect
     assert "m365Connected()" in connect
+    assert "confirmAction" in connect
+    assert "window.confirm" not in connect
 
 
 def test_directory_page_redirects_legacy_connect_hash():

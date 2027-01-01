@@ -2,6 +2,7 @@
 // Never renders secrets; script and public certificate PEM are shown as textContent.
 
 import { button, el } from "./common.js";
+import { confirmAction } from "./confirm.js";
 import {
   advancedDisclosure,
   clear,
@@ -150,7 +151,13 @@ export function renderConnectPanel(root, {
 
     if (m365Connected()) {
       const rotateBtn = button("Replace the Microsoft certificate", "btn", async () => {
-        if (!window.confirm("Replace the Microsoft 365 private key now? The current key stops working immediately. Upload the new certificate before directory sync can run again.")) return;
+        const confirmed = await confirmAction({
+          title: "Replace the Microsoft certificate?",
+          message: "Replace the Microsoft 365 private key now? The current key stops working immediately. Upload the new certificate before directory sync can run again.",
+          action: "Replace certificate",
+          danger: true,
+        });
+        if (!confirmed) return;
         setStatus("Replacing the Microsoft certificate…");
         try {
           const data = await api("/api/connect/m365/rotate", {
