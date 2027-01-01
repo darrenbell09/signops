@@ -6,6 +6,8 @@
 
 Customer-facing copy in later docs must say **licensed users**.
 
+> **Phase 6 (v0.6.0) pointer:** console access becomes Microsoft/Google sign-in only. Generated setup codes, loopback unlock, and `python -m app.recover_signin` replace operator-supplied `SIGNOPS_SETUP_TOKEN`, first-admin passwords, and `SIGNOPS_ADMIN_TOKEN`. Treat token/password steps in this historical plan as superseded; see [`docs/PROJECT_PLAN.md`](../PROJECT_PLAN.md) Phase 6 and [`docs/security/phase6-signin-only-prebuild-review.md`](../security/phase6-signin-only-prebuild-review.md).
+
 ## 1. Problem
 
 The current setup path assumes Linux, Git, Docker, shell commands, file permissions, and `.env` editing. The target admin often does not have those skills, so they stop before SignOps is running.
