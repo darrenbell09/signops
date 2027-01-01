@@ -91,6 +91,11 @@ Users of the leases:
 
 **Off by default.** It runs only when all three of these are set:
 
+Scheduled M365 runs use the same `apply_snapshot` path as manual sync, including optional
+**Exchange delegate sync** when `M365_EXCHANGE_DELEGATE_SYNC=1` (after Graph commits; never
+rolls back Graph on Exchange failure). Scheduled runs still use `allow_deactivations=0` and
+`allow_shared_creates=0` unless you trigger a manual sync with overrides.
+
 ```
 DIRECTORY_SYNC_SCHEDULE_MINUTES=360          # cadence; clamped to 15..10080 (1 week)
 DIRECTORY_SYNC_SCHEDULE_PROVIDERS=google     # comma-separated: google, m365

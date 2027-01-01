@@ -28,6 +28,8 @@ Consent: only an admin can consent to application permissions. Delegated permiss
 
 **Directory sync recommendation:** use 2 permissions, `User.Read.All` + `GroupMember.Read.All`. For a locally run IT tool, **delegated** access with an IT admin signing in keeps the app from storing a tenant-wide secret. Use **application** access with a certificate only if sync has to run unattended. Either way an admin grants consent once.
 
+**Optional shared-mailbox delegate refresh (Exchange read-only, off by default).** Graph alone cannot list Send As / Send on Behalf. When `M365_EXCHANGE_DELEGATE_SYNC=1`, SignOps runs read-only Exchange Online PowerShell after each successful M365 directory sync. This adds **one** Entra application permission on the **same** app registration: `Office 365 Exchange Online` → `Exchange.ManageAsApp` (not added by the Graph connect script). Exchange RBAC must be a custom role group (for example `SignOps Exchange Recipient Read`) with built-in **View-Only Recipients** plus a custom management role **parented on Mail Recipients** stripped to **only** `Get-RecipientPermission`. Do **not** assign Exchange Administrator, Exchange Recipient Administrator, Global Reader, or full Mail Recipients. Grant with `scripts/grant-m365-exchange-read.ps1` on Windows. Set `M365_EXCHANGE_ORGANIZATION` to the primary `*.onmicrosoft.com` domain (for example `example.onmicrosoft.com`). Certificate auth is required; client-secret-only installs refuse this step. Design: [shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md) and [prebuild review](security/shared-mailbox-auto-sync-prebuild-review.md).
+
 ### 1.2 Signature push: which M365 paths are real today
 
 | Path | Real & documented? | What it needs | Limits (documented) |

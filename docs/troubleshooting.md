@@ -212,6 +212,29 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What to do.** Read the warnings. Fix what matters for your mail filters. Save again.
 
+## Shared mailboxes never appear after Microsoft 365 sync
+
+**What you see.** Directory sync imports licensed users but no shared addresses (for example `board@example.com`).
+
+**What it means.** Graph heuristic auto-create only treats **disabled** Entra members with **empty `assignedLicenses`** and mail as shared-mailbox candidates. Rooms, equipment, and enabled users are skipped. Existing licensed rows are never auto-promoted to shared.
+
+**What to do.** Confirm the object in Entra matches the heuristic (design
+[shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides.
+
+## Exchange delegate sync stuck on missing permission or unavailable
+
+**What you see.** Directory sync succeeds but `exchange_status` is `missing_permission` or `unavailable`, or Connect shows Exchange delegates as not connected.
+
+**What it means.** `M365_EXCHANGE_DELEGATE_SYNC=1` is set but Exchange app-only auth or host tools are not ready. This step never clears existing delegates when it fails.
+
+**What to do.**
+
+1. Use **certificate** auth for M365 (`M365_CLIENT_CERT_PATH`); client secret alone cannot run Exchange sync.
+2. Set `M365_EXCHANGE_ORGANIZATION` to the primary `example.onmicrosoft.com` domain (not a vanity domain or tenant GUID).
+3. Run `scripts/grant-m365-exchange-read.ps1` on Windows and confirm `Exchange.ManageAsApp` plus the custom read-only role group (see [phase2-permissions.md](phase2-permissions.md)).
+4. Install `pwsh` and `ExchangeOnlineManagement` on the sync host. Restart SignOps after env changes.
+5. Re-run M365 directory sync and check the latest run’s `exchange_status` on **Directory → Sync**.
+
 ## After you change a setting
 
 SignOps reads settings at startup. Restart it after any change: `docker compose up -d`.

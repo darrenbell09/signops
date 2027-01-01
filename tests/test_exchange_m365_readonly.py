@@ -1,0 +1,256 @@
+"""Exchange read-only delegate sync (part B): fail-closed worker and script guards."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from app.config import get_settings
+from app.providers import exchange_m365_readonly as exo
+
+ROOT = Path(__file__).resolve().parents[1]
+EXCHANGE_SCRIPT = ROOT / "scripts" / "exchange-readonly-delegates.ps1"
+GRANT_SCRIPT = ROOT / "scripts" / "grant-m365-exchange-read.ps1"
+PWSH = shutil.which("pwsh")
+PWSH_SKIP = "pwsh not installed"
+needs_pwsh = pytest.mark.skipif(PWSH is None, reason=PWSH_SKIP)
+
+BANNED_EXCHANGE_CMDLET_RE = re.compile(
+    r"\b(?:Set|Add|Remove|New)-(?!(?:Object|StringBuilder|StrictMode)\b)",
+    re.IGNORECASE,
+)
+BANNED_EXCHANGE_SCRIPT_FRAGMENTS = (
+    "Invoke-Expression",
+    "-Command",
+    "UseDeviceCode",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clear_settings_cache():
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def test_organization_validation():
+    assert exo._organization_valid("example.onmicrosoft.com")
+    assert exo._organization_valid("contoso123.onmicrosoft.com")
+    assert not exo._organization_valid("https://example.onmicrosoft.com")
+    assert not exo._organization_valid("example.com")
+    assert not exo._organization_valid("")
+
+
+def test_status_off_by_default(monkeypatch):
+    monkeypatch.delenv("M365_EXCHANGE_DELEGATE_SYNC", raising=False)
+    st = exo.status()
+    assert st.state == "off" and not st.enabled
+
+
+def test_status_refuses_client_secret_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    monkeypatch.setenv("M365_CLIENT_SECRET", "x" * 32)
+    monkeypatch.delenv("M365_CLIENT_CERT_PATH", raising=False)
+    st = exo.status()
+    assert st.state == "unavailable"
+    assert "certificate" in st.reason.lower()
+
+
+def test_scrub_stderr_redacts_secrets():
+    raw = "failed: Bearer eyJhbG token=abc BEGIN PRIVATE KEY garbage"
+    out = exo.scrub_exchange_stderr(raw)
+    assert "eyJ" not in out
+    assert "PRIVATE KEY" not in out
+    assert "[redacted]" in out
+
+
+@needs_pwsh
+def test_exchange_readonly_script_parses():
+    code = (
+        "$e = $null; "
+        "[void][System.Management.Automation.Language.Parser]::ParseFile("
+        f"'{EXCHANGE_SCRIPT.as_posix()}', [ref]$null, [ref]$e); "
+        "if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }"
+    )
+    r = subprocess.run([PWSH, "-NoProfile", "-Command", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_exchange_readonly_script_bans_mutating_cmdlets():
+    text = EXCHANGE_SCRIPT.read_text(encoding="utf-8")
+    assert not BANNED_EXCHANGE_CMDLET_RE.search(text), BANNED_EXCHANGE_CMDLET_RE.search(text)
+    for frag in BANNED_EXCHANGE_SCRIPT_FRAGMENTS:
+        assert frag not in text, f"forbidden fragment {frag!r} in exchange-readonly-delegates.ps1"
+    assert "Connect-ExchangeOnline" in text
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            continue
+        assert "-ConnectionUri" not in stripped
+        assert "UseDeviceCode" not in stripped
+
+
+def test_grant_script_refuses_linux_host_patterns():
+    text = GRANT_SCRIPT.read_text(encoding="utf-8")
+    assert "WSL" in text
+    assert "Cloud Shell" in text
+    assert "UserInteractive" in text
+    assert "UseDeviceCode" not in text
+
+
+def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    pem = tmp_path / "m365.pem"
+    pem.write_text(
+        textwrap.dedent(
+            """\
+            -----BEGIN RSA PRIVATE KEY-----
+            MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MbhygQKBgQCdc
+            invalid-for-test
+            -----END RSA PRIVATE KEY-----
+            -----BEGIN CERTIFICATE-----
+            invalid
+            -----END CERTIFICATE-----
+            """
+        )
+    )
+    monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
+    monkeypatch.setenv("PWSH", "/bin/pwsh")
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["shell"] = kwargs.get("shell")
+        raise exo.ExchangeSyncError("unavailable", "stopped")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/pwsh" if name == "pwsh" else None)
+    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: (str(tmp_path / "x.pfx"), None))
+    monkeypatch.setattr(exo.subprocess, "run", fake_run)
+    with pytest.raises(exo.ExchangeSyncError):
+        exo.fetch_delegates()
+    assert captured["shell"] is False
+    assert captured["argv"][0] == "/bin/pwsh"
+    assert "-File" in captured["argv"]
+    assert "-Command" not in captured["argv"]
+    assert "example.onmicrosoft.com" in captured["argv"]
+    assert not any("password" in str(a).lower() for a in captured["argv"])
+
+
+def test_fetch_rejects_bad_organization(monkeypatch, tmp_path):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "https://evil.example")
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    pem = tmp_path / "cert.pem"
+    pem.write_bytes(b"x")
+    monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
+    monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
+    with pytest.raises(exo.ExchangeSyncError) as exc:
+        exo.fetch_delegates()
+    assert exc.value.status == "unavailable"
+
+
+def test_apply_delegate_snapshot_fail_closed(client, admin_env):
+    from app import models, services
+    from app.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="b1",
+        )
+        db.add(board)
+        db.commit()
+        bad = {"ok": False, "errors": ["nope"], "mailboxes": []}
+        with pytest.raises(exo.ExchangeSyncError):
+            exo.apply_delegate_snapshot(db, org, bad)
+    finally:
+        db.close()
+
+
+def test_apply_shared_mailbox_and_user_mailbox_delegates(client, admin_env):
+    from app import models, services
+    from app.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        shared = models.Employee(
+            organization_id=org.id, email="board@example.com", active=True, is_shared_mailbox=True,
+            source="m365", external_id="b1",
+        )
+        user = models.Employee(
+            organization_id=org.id, email="ceo@example.com", active=True, is_shared_mailbox=False,
+            source="m365", external_id="c1",
+        )
+        delegate = models.Employee(
+            organization_id=org.id, email="ea@example.com", active=True, source="m365", external_id="e1",
+        )
+        db.add_all([shared, user, delegate])
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {"smtp": "board@example.com", "recipient_type": "SharedMailbox", "delegates": ["ea@example.com"]},
+                {"smtp": "ceo@example.com", "recipient_type": "UserMailbox", "delegates": ["ea@example.com"]},
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(user)
+        assert user.is_shared_mailbox is False
+        board_d = services.list_shared_mailbox_delegates(db, org, shared)
+        ceo_d = services.list_shared_mailbox_delegates(db, org, user)
+        assert [d.email for d in board_d] == [delegate.email]
+        assert [d.email for d in ceo_d] == [delegate.email]
+    finally:
+        db.close()
+
+
+def test_fetch_ok_false_raises_missing_permission(monkeypatch, tmp_path):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    pem = tmp_path / "m365.pem"
+    pem.write_bytes(b"placeholder")
+    monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
+
+    def fake_run(argv, **kwargs):
+        out = json.dumps({"ok": False, "errors": ["Access is denied"], "mailboxes": []})
+        return subprocess.CompletedProcess(argv, 1, out, "Access is denied")
+
+    monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
+    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", None))
+    monkeypatch.setattr(exo.subprocess, "run", fake_run)
+    with pytest.raises(exo.ExchangeSyncError) as exc:
+        exo.fetch_delegates()
+    assert exc.value.status == "missing_permission"
+
+
+@pytest.fixture()
+def admin_env(monkeypatch):
+    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()

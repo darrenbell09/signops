@@ -24,7 +24,10 @@ param(
     [switch]$SharedMailboxesOnly,
 
     # Leave is_shared_mailbox untouched; only update delegate mappings.
-    [switch]$SkipSharedFlag
+    [switch]$SkipSharedFlag,
+
+    # Do not create missing SharedMailbox rows in SignOps (legacy skip behaviour).
+    [switch]$SkipCreateMissing
 )
 
 Set-StrictMode -Version Latest
@@ -170,7 +173,7 @@ if (-not $SkipConnect) {
 }
 
 Write-SyncInfo ("Reading Exchange mailboxes ({0})…" -f ($types -join ', '))
-$mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo)
+$mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo, ExternalDirectoryObjectId)
 Write-SyncInfo ("  {0} mailbox(es)" -f $mailboxes.Count)
 
 # Index for SMTP resolution (email, UPN, alias, display name, distinguished name → primary SMTP).
@@ -283,15 +286,50 @@ $stats = [ordered]@{
 }
 
 foreach ($smtp in ($desired.Keys | Sort-Object)) {
+    $mb = $mbBySmtp[$smtp]
     if (-not $byEmail.ContainsKey($smtp)) {
-        $stats.missing_in_signops++
-        Write-SyncWarn ("  mailbox not in SignOps (skipped): {0}" -f $smtp)
-        continue
+        $isSharedType = $false
+        if ($mb -and $mb.PSObject.Properties.Name -contains 'RecipientTypeDetails') {
+            $isSharedType = ([string]$mb.RecipientTypeDetails -eq 'SharedMailbox')
+        }
+        if ($isSharedType -and -not $SkipCreateMissing) {
+            $extId = ''
+            if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
+                $extId = [string]$mb.ExternalDirectoryObjectId
+            }
+            if ([string]::IsNullOrWhiteSpace($extId)) {
+                $stats.missing_in_signops++
+                Write-SyncWarn ("  shared mailbox not in SignOps (no external id, skipped): {0}" -f $smtp)
+                continue
+            }
+            $display = ''
+            if ($mb.PSObject.Properties.Name -contains 'DisplayName' -and $mb.DisplayName) {
+                $display = [string]$mb.DisplayName
+            }
+            $createBody = @{
+                email        = $smtp
+                external_id  = $extId
+                display_name = $display
+            }
+            $createMsg = "Create shared mailbox employee email=$smtp external_id=$extId"
+            if ($PSCmdlet.ShouldProcess($smtp, $createMsg)) {
+                $created = Invoke-SignOpsJson -Method POST -Url "$baseUrl/api/employees/shared-mailbox" -Headers $headers -Body $createBody
+                $byEmail[$smtp] = $created
+                $employees += @($created)
+                Write-SyncInfo ("  created in SignOps: {0}" -f $smtp)
+            } else {
+                Write-SyncInfo ("  what-if create: {0}" -f $smtp)
+            }
+        } else {
+            $stats.missing_in_signops++
+            Write-SyncWarn ("  mailbox not in SignOps (skipped): {0}" -f $smtp)
+            continue
+        }
     }
     $target = $byEmail[$smtp]
     $targetId = [int]$target.id
     $isSharedType = $false
-    $mb = $mbBySmtp[$smtp]
+    if (-not $mb) { $mb = $mbBySmtp[$smtp] }
     if ($mb -and $mb.PSObject.Properties.Name -contains 'RecipientTypeDetails') {
         $isSharedType = ([string]$mb.RecipientTypeDetails -eq 'SharedMailbox')
     }

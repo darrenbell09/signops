@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app import setup_wizard
 from app import sso
 from app.config import get_settings
-from app.models import AppMeta
+from app.models import AppMeta, DirectorySyncRun, Organization
 from app.providers.directory_google import CUSTOMER_ID_RE, GoogleWorkspaceDirectoryProvider
 from app.providers.directory_m365 import Microsoft365DirectoryProvider
 from app.providers.google_keyless import SERVICE_ACCOUNT_EMAIL_RE
@@ -157,6 +157,8 @@ def persistence_issues() -> list[dict]:
 
 def connect_status_payload() -> dict:
     """What the Connect UI needs: blockers, saved IDs (never secrets), provider readiness."""
+    from app.providers.exchange_m365_readonly import status as exchange_worker_status
+
     issues = persistence_issues()
     db = dbmod.SessionLocal()
     try:
@@ -167,10 +169,25 @@ def connect_status_payload() -> dict:
             "google_service_account_email": _meta(db, META_GOOGLE_EMAIL),
             "google_customer_id": _meta(db, META_GOOGLE_CUSTOMER),
         }
+        org = db.query(Organization).order_by(Organization.id).first()
+        last_exchange: str | None = None
+        if org is not None:
+            last_run = (
+                db.query(DirectorySyncRun)
+                .filter(
+                    DirectorySyncRun.organization_id == org.id,
+                    DirectorySyncRun.provider == "m365",
+                )
+                .order_by(DirectorySyncRun.id.desc())
+                .first()
+            )
+            if last_run is not None:
+                last_exchange = last_run.exchange_status
     finally:
         db.close()
     m365 = Microsoft365DirectoryProvider().status()
     google = GoogleWorkspaceDirectoryProvider().status()
+    exo = exchange_worker_status(last_exchange_status=last_exchange)
     project_id, runtime_principal = derived_google_ids()
     blocked = bool(issues)
     return {
@@ -192,6 +209,18 @@ def connect_status_payload() -> dict:
         },
         "providers": [m365, google],
         "permissions": {"m365": list(M365_PERMISSIONS)},
+        "exchange": {
+            "enabled": exo.enabled,
+            "state": exo.state,
+            "configured": exo.configured,
+            "organization": exo.organization,
+            "reason": exo.reason,
+            "missing": list(exo.missing),
+            "grant_script_path": "scripts/grant-m365-exchange-read.ps1",
+            "last_sync_status": last_exchange or "off",
+            "env_enable": "M365_EXCHANGE_DELEGATE_SYNC=1",
+            "env_organization": "M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com",
+        },
         "next_step": (
             "This host can't store connection settings, so directory connect is off."
             if blocked

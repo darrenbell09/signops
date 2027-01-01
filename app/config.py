@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     m365_client_cert_path: str | None = None  # PEM with private key + certificate
     m365_client_cert_password: SecretStr | None = None
     m365_client_secret: SecretStr | None = None
+    # Opt-in Exchange Online read of Send As / Send on Behalf during M365 directory sync (part B).
+    # Off by default. Requires certificate auth, M365_EXCHANGE_ORGANIZATION (primary *.onmicrosoft.com),
+    # pwsh + ExchangeOnlineManagement on the host, and Entra Exchange.ManageAsApp with narrow EXO RBAC.
+    m365_exchange_delegate_sync: bool = False
+    m365_exchange_organization: str = ""
 
     # Google credentials (slice 2g), chosen explicitly:
     #   GOOGLE_AUTH_MODE=keyless  (recommended) no key file. The SignOps runtime identity

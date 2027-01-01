@@ -695,6 +695,29 @@ class SharedMailboxDelegatesBody(BaseModel):
     delegate_ids: list[StrictInt]
 
 
+GUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+class SharedMailboxCreateBody(BaseModel):
+    """Dedicated admin create for M365 shared mailboxes (manual delegate script)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    external_id: str = Field(min_length=36, max_length=36)
+    display_name: str = Field(default="", max_length=200)
+
+    @field_validator("external_id")
+    @classmethod
+    def _external_id_guid(cls, value: str) -> str:
+        v = value.strip()
+        if not GUID_RE.fullmatch(v):
+            raise ValueError("external_id must be a GUID (Microsoft 365 object id)")
+        return v
+
+
 class AssetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

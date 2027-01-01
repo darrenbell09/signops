@@ -990,3 +990,30 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
 Admin token: `-AdminToken` (SecureString or string) or `$env:SIGNOPS_ADMIN_TOKEN`. The script
 never prints or logs the token. `SignOpsUrl` must be `https` unless the host is `localhost` /
 `127.0.0.1`.
+
+When a shared mailbox exists in Exchange but not yet in SignOps, the script can create it with
+`POST /api/employees/shared-mailbox` (`source=m365`, `external_id` = Entra object id). Use
+`-SkipCreateMissing` to keep the older skip behaviour. Prefer **Graph auto-create** during
+directory sync for shared mailboxes (see [designs/shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)).
+
+### 8.1 Optional: Exchange delegate sync on the SignOps server (read-only)
+
+Off by default. After each **successful** Microsoft 365 directory sync, SignOps may refresh Send As
+and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-ExchangeOnline` on the
+**SignOps host** (`pwsh` + `ExchangeOnlineManagement`). It **never writes** to Exchange.
+
+1. Complete Graph directory connect (certificate on the server).
+2. On Windows, run `scripts/grant-m365-exchange-read.ps1 -AppId <your client id>` (interactive Entra
+   + Exchange admin; refuses Cloud Shell / WSL / Linux / device code).
+3. On the SignOps host set `M365_EXCHANGE_DELEGATE_SYNC=1` and `M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com`
+   (primary `*.onmicrosoft.com` domain only).
+4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync (not in
+   the default Docker image).
+
+**Blast radius:** the same certificate used for Graph is reused for Exchange. Host compromise
+exposes Graph read plus recipient-permission read. RBAC is stripped to Get-style cmdlets only;
+see [security/shared-mailbox-auto-sync-prebuild-review.md](security/shared-mailbox-auto-sync-prebuild-review.md).
+
+Directory sync runs record `exchange_status` (`off`, `connected`, `missing_permission`,
+`unavailable`). Graph success with Exchange failure leaves Graph data saved and does not clear
+delegates. Connect → Microsoft 365 shows the optional Exchange step and status.

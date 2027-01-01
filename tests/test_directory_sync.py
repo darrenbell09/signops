@@ -69,6 +69,41 @@ def _shared_person(i: int):
     )
 
 
+def test_create_shared_mailbox_admin_api(client, admin_env):
+    body = {
+        "email": "board@acme.example",
+        "external_id": "aaaaaaaa-1111-2222-3333-444444444444",
+        "display_name": "Board",
+    }
+    res = client.post("/api/employees/shared-mailbox", headers=AUTH, json=body)
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["email"] == "board@acme.example"
+    assert data["is_shared_mailbox"] is True
+    assert data["source"] == "m365"
+    dup = client.post("/api/employees/shared-mailbox", headers=AUTH, json=body)
+    assert dup.status_code == 409
+
+
+def test_directory_sync_exchange_step_mocked(client, admin_env, fake, monkeypatch):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+    def fake_exchange(db, org, lease, lease_ttl=120):
+        return "connected"
+
+    monkeypatch.setattr(
+        "app.providers.exchange_m365_readonly.run_exchange_delegate_step",
+        fake_exchange,
+    )
+    run = _sync(client)
+    assert run["status"] == "success"
+    assert run["exchange_status"] == "connected"
+
+
 def test_directory_endpoints_disabled_without_admin_token(client):
     res = client.get("/api/directory/status")
     assert res.status_code == 503

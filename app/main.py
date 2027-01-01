@@ -687,6 +687,71 @@ def get_shared_mailbox_delegates(employee_id: int, db: Session = Depends(get_db)
     )
 
 
+@app.post(
+    "/api/employees/shared-mailbox",
+    response_model=schemas.EmployeeOut,
+    dependencies=[Depends(require_admin)],
+)
+def create_shared_mailbox_employee(
+    payload: schemas.SharedMailboxCreateBody,
+    db: Session = Depends(get_db),
+) -> models.Employee:
+    """Create a shared mailbox employee row tied to a Microsoft 365 object id."""
+    org = _org(db)
+    email = str(payload.email).strip().lower()
+    external_id = payload.external_id
+    clash = (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id, models.Employee.email == email)
+        .first()
+    )
+    if clash is not None:
+        raise HTTPException(409, "An employee with this email already exists")
+    ext_clash = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.source == "m365",
+            models.Employee.external_id == external_id,
+        )
+        .first()
+    )
+    if ext_clash is not None:
+        raise HTTPException(409, "This Microsoft 365 object id is already linked")
+    default_tpl = (
+        db.query(models.SignatureTemplate)
+        .filter(
+            models.SignatureTemplate.organization_id == org.id,
+            models.SignatureTemplate.is_default.is_(True),
+        )
+        .order_by(models.SignatureTemplate.id)
+        .first()
+    )
+    emp = models.Employee(
+        organization_id=org.id,
+        email=email,
+        source="m365",
+        external_id=external_id,
+        display_name=payload.display_name.strip(),
+        active=True,
+        is_shared_mailbox=True,
+        shared_mailbox_sync="auto",
+        template_id=default_tpl.id if default_tpl else None,
+        template_source="default",
+        template_assigned_at=models.utcnow(),
+    )
+    db.add(emp)
+    services.audit(
+        db,
+        org.id,
+        "shared_mailbox_created",
+        f"email={email} external_id={external_id} source=m365",
+    )
+    db.commit()
+    db.refresh(emp)
+    return emp
+
+
 @app.put(
     "/api/employees/{employee_id}/shared-mailbox-delegates",
     response_model=schemas.SharedMailboxDelegatesOut,

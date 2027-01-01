@@ -66,6 +66,7 @@ function global:Get-EXOMailbox {{
             Identity = 'board@contoso.example'
             DistinguishedName = 'CN=Board,OU=x'
             Guid = '11111111-1111-1111-1111-111111111111'
+            ExternalDirectoryObjectId = 'aaaaaaaa-1111-2222-3333-444444444444'
             RecipientTypeDetails = 'SharedMailbox'
             GrantSendOnBehalfTo = @('Casey Executive')
         }},
@@ -127,9 +128,14 @@ function global:Invoke-RestMethod {{
     [void]$global:RestCalls.Add([pscustomobject]@{{
         Method = $Method; Uri = [string]$Uri; Body = $parsed
     }})
+    if ($Uri -match '/api/employees/shared-mailbox$' -and $Method -eq 'POST') {{
+        return [pscustomobject]@{{
+            id = 9; email = $parsed.email; is_shared_mailbox = $true; external_id = $parsed.external_id
+        }}
+    }}
     if ($Uri -match '/api/employees$' -and $Method -eq 'GET') {{
         return @(
-            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $false }},
+            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $true }},
             [pscustomobject]@{{ id = 2; email = 'ceo@contoso.example'; is_shared_mailbox = $false }},
             [pscustomobject]@{{ id = 3; email = 'ea@contoso.example'; is_shared_mailbox = $false }}
         )
@@ -209,6 +215,31 @@ def test_sync_m365_delegates_apply_patches_and_puts(tmp_path):
     ceo_put = next(c for c in puts if c["Uri"].endswith("/api/employees/2/shared-mailbox-delegates"))
     assert sorted(board_put["Body"]["delegate_ids"]) == [2]  # ceo only
     assert sorted(ceo_put["Body"]["delegate_ids"]) == [3]  # ea
+
+
+@needs_pwsh
+def test_sync_m365_delegates_creates_missing_shared_mailbox(tmp_path):
+    no_board = MOCK_AND_RUN.replace(
+        "@(\n            [pscustomobject]@{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $true },",
+        "@(",
+    )
+    runner = no_board.format(script=SCRIPT.as_posix(), extra_args="")
+    out = _pwsh(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is None, data
+    posts = [c for c in data["calls"] if c["Method"].upper() == "POST"]
+    assert any("/api/employees/shared-mailbox" in c["Uri"] for c in posts)
+
+
+@needs_pwsh
+def test_sync_m365_delegates_skip_create_missing(tmp_path):
+    data = _run_script(tmp_path, "-SkipCreateMissing")
+    assert data["error"] is None, data
+    assert not any(
+        c["Method"].upper() == "POST" and "/api/employees/shared-mailbox" in c["Uri"]
+        for c in data["calls"]
+    )
 
 
 @needs_pwsh

@@ -125,6 +125,15 @@ directory writes, no mailbox access. Serverless hosts with temporary SQLite need
 `DATABASE_URL` and certificate storage first —
 [troubleshooting](docs/troubleshooting.md#directory-connect-goes-in-circles).
 
+**Shared mailboxes (Microsoft 365).** Directory sync can auto-create disabled, unlicensed Entra members
+with mail as shared mailbox employees (Graph-only heuristic; see
+[docs/designs/shared-mailbox-auto-sync.md](docs/designs/shared-mailbox-auto-sync.md)). Optional
+**Exchange delegate sync** (`M365_EXCHANGE_DELEGATE_SYNC=1`) refreshes Send As / Send on Behalf after
+each successful M365 sync using read-only Exchange Online PowerShell — it never writes to Exchange.
+Grant access with `scripts/grant-m365-exchange-read.ps1` on Windows; set
+`M365_EXCHANGE_ORGANIZATION` to your primary `example.onmicrosoft.com` domain. Manual IT path:
+`scripts/sync-m365-delegates.ps1` (can create missing shared rows via `POST /api/employees/shared-mailbox`).
+
 ## Gmail signature push
 
 On the same page, IT can push rendered signatures to the primary Gmail address of active licensed
@@ -143,7 +152,7 @@ Use [`static/sample-employees.csv`](static/sample-employees.csv). Required colum
 - Admin UI is for IT only (no end-user designer)
 - Legal text is published as immutable versions (prior versions deactivated)
 - Asset providers must expose recipient-reachable URLs (auth-only SharePoint deep links are not enough for Outlook)
-- Least privilege throughout: directory sync is read-only, the Gmail push uses one settings scope, the Outlook add-in holds no Microsoft Graph permission, and SignOps never connects to Exchange
+- Least privilege throughout: directory sync is read-only Graph, the Gmail push uses one settings scope, the Outlook add-in holds no Microsoft Graph permission, and SignOps never **writes** to Exchange (optional delegate sync is read-only `Exchange.ManageAsApp` + narrow Exchange RBAC)
 
 ## Pro & MSP Waitlist
 

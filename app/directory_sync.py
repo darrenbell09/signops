@@ -197,6 +197,7 @@ def run_sync(
         )
         db.add(run)
         db.commit()
+        graph_committed = False
         try:
             try:
                 snapshot = provider.fetch()
@@ -209,13 +210,41 @@ def run_sync(
                     allow_shared_creates=allow_shared_creates,
                 )
                 run.status = "success"
-                db.flush()  # holds the SQLite write lock from here to COMMIT ...
-                leases.assert_held_in(db, lease, ttl=lease_ttl())  # ... so this check (and renewal) is fenced
+                db.flush()
+                leases.assert_held_in(db, lease, ttl=lease_ttl())
+                db.commit()
+                graph_committed = True
+                if provider.name == "m365":
+                    from app.providers import exchange_m365_readonly as exo
+
+                    if get_settings().m365_exchange_delegate_sync:
+                        try:
+                            run.exchange_status = exo.run_exchange_delegate_step(
+                                db, org, lease, lease_ttl=lease_ttl()
+                            )
+                        except leases.LeaseLost:
+                            run.exchange_status = "unavailable"
+                            log.error(
+                                "directory sync for %s: Graph saved but Exchange step lost the lease",
+                                provider.name,
+                            )
+                    else:
+                        run.exchange_status = "off"
+                    db.flush()
+                else:
+                    run.exchange_status = "off"
             except leases.LeaseLost:
-                db.rollback()
-                run.status = "failed"
-                run.error = LOST_LOCK_ERROR
-                log.error("directory sync for %s not saved: lost the directory lease", provider.name)
+                if graph_committed:
+                    run.exchange_status = "unavailable"
+                    log.error(
+                        "directory sync for %s: Graph saved but post-commit step lost the lease",
+                        provider.name,
+                    )
+                else:
+                    db.rollback()
+                    run.status = "failed"
+                    run.error = LOST_LOCK_ERROR
+                    log.error("directory sync for %s not saved: lost the directory lease", provider.name)
             except DirectoryError as exc:
                 db.rollback()
                 run.status = "failed"

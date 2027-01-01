@@ -1,0 +1,241 @@
+# SignOps: read-only Exchange Online dump of SharedMailbox / UserMailbox delegates.
+#
+# Invoked by SignOps (pwsh -File) with app-only certificate auth. Never mutates Exchange.
+# Never prints certificate passwords or access tokens. stdout is one JSON object.
+#
+# Required parameters (argv only):
+#   -AppId              Entra application (client) id (GUID)
+#   -Organization       Primary *.onmicrosoft.com domain
+#   -CertificateFilePath Path to PFX or PEM used for Connect-ExchangeOnline
+#
+# Optional:
+#   -CertificatePasswordEnv  Name of env var holding the cert password (never log it)
+#
+# Output JSON shape:
+#   { "ok": true|false, "errors": [string], "mailboxes": [
+#       { "smtp": "...", "external_id": "...", "recipient_type": "SharedMailbox"|"UserMailbox",
+#         "delegates": ["a@example.com", ...] }
+#     ], "skipped_unknown_delegates": N }
+#
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')]
+    [string]$AppId,
+
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.onmicrosoft\.com$')]
+    [string]$Organization,
+
+    [Parameter(Mandatory = $true)]
+    [string]$CertificateFilePath,
+
+    [Parameter()]
+    [string]$CertificatePasswordEnv = ''
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Write-JsonResult {
+    param([hashtable]$Payload)
+    $Payload | ConvertTo-Json -Compress -Depth 8
+}
+
+function Fail([string]$Message) {
+    Write-JsonResult @{
+        ok                         = $false
+        errors                     = @($Message)
+        mailboxes                  = @()
+        skipped_unknown_delegates  = 0
+    }
+    exit 1
+}
+
+# Refuse interactive / device-code / custom URI surfaces if someone pastes this wrongly.
+if ($PSBoundParameters.ContainsKey('ConnectionUri') -or $PSBoundParameters.ContainsKey('AzureADAuthorizationEndpointUri')) {
+    Fail 'ConnectionUri and AzureADAuthorizationEndpointUri are not allowed.'
+}
+
+if (-not (Test-Path -LiteralPath $CertificateFilePath -PathType Leaf)) {
+    Fail 'Certificate file not found.'
+}
+
+if (-not (Get-Module -ListAvailable -Name ExchangeOnlineManagement)) {
+    Fail 'ExchangeOnlineManagement module is not installed.'
+}
+
+Import-Module ExchangeOnlineManagement -ErrorAction Stop
+
+$certPassword = $null
+if (-not [string]::IsNullOrWhiteSpace($CertificatePasswordEnv)) {
+    $raw = [Environment]::GetEnvironmentVariable($CertificatePasswordEnv)
+    if (-not [string]::IsNullOrEmpty($raw)) {
+        $certPassword = ConvertTo-SecureString -String $raw -AsPlainText -Force
+    }
+}
+
+try {
+    $connect = @{
+        AppId                 = $AppId
+        Organization          = $Organization
+        CertificateFilePath   = $CertificateFilePath
+        ShowBanner            = $false
+    }
+    if ($null -ne $certPassword) {
+        $connect['CertificatePassword'] = $certPassword
+    }
+    Connect-ExchangeOnline @connect | Out-Null
+} catch {
+    Fail ("Connect-ExchangeOnline failed: " + $_.Exception.Message)
+} finally {
+    $certPassword = $null
+}
+
+function Normalize-Email([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
+    return $Value.Trim().ToLowerInvariant()
+}
+
+function Get-PrimarySmtp {
+    param($Mailbox)
+    if ($null -eq $Mailbox) { return '' }
+    if ($Mailbox.PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $Mailbox.PrimarySmtpAddress) {
+        return Normalize-Email ([string]$Mailbox.PrimarySmtpAddress)
+    }
+    if ($Mailbox.PSObject.Properties.Name -contains 'UserPrincipalName' -and $Mailbox.UserPrincipalName) {
+        return Normalize-Email ([string]$Mailbox.UserPrincipalName)
+    }
+    return ''
+}
+
+function Resolve-TrusteeSmtp {
+    param(
+        [string]$Identity,
+        [hashtable]$SmtpByKey
+    )
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return '' }
+    $raw = $Identity.Trim()
+    $key = Normalize-Email $raw
+    if ($key -and $SmtpByKey.ContainsKey($key)) { return $SmtpByKey[$key] }
+    if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
+    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
+    try {
+        $rec = Get-EXORecipient -Identity $raw -ErrorAction Stop
+        $smtp = Get-PrimarySmtp $rec
+        if ($smtp) { return $smtp }
+    } catch {
+        return ''
+    }
+    return ''
+}
+
+$errors = New-Object 'System.Collections.Generic.List[string]'
+$skippedUnknown = 0
+
+try {
+    $types = @('SharedMailbox', 'UserMailbox')
+    $mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo, ExternalDirectoryObjectId)
+} catch {
+    Fail ("Get-EXOMailbox failed: " + $_.Exception.Message)
+}
+
+$smtpByKey = @{}
+$mbBySmtp = @{}
+foreach ($mb in $mailboxes) {
+    $smtp = Get-PrimarySmtp $mb
+    if (-not $smtp) { continue }
+    $mbBySmtp[$smtp] = $mb
+    $smtpByKey[$smtp] = $smtp
+    foreach ($prop in @('UserPrincipalName', 'Alias', 'Name', 'DisplayName', 'Identity', 'DistinguishedName', 'Guid', 'ExternalDirectoryObjectId')) {
+        if ($mb.PSObject.Properties.Name -contains $prop -and $mb.$prop) {
+            $smtpByKey[(Normalize-Email ([string]$mb.$prop))] = $smtp
+            $smtpByKey[([string]$mb.$prop)] = $smtp
+        }
+    }
+}
+
+$sendAsByMailbox = @{}
+try {
+    $perms = @(Get-EXORecipientPermission -ResultSize Unlimited -ErrorAction Stop)
+} catch {
+    $errors.Add('Get-EXORecipientPermission -ResultSize Unlimited failed; refusing partial dump.')
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = 0
+    }
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    exit 1
+}
+
+foreach ($p in $perms) {
+    $rights = @($p.AccessRights)
+    $hasSendAs = $false
+    foreach ($r in $rights) {
+        if ([string]$r -match '(?i)SendAs') { $hasSendAs = $true; break }
+    }
+    if (-not $hasSendAs) { continue }
+    $trustee = [string]$p.Trustee
+    if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
+    $mbSmtp = ''
+    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
+        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey
+        if (-not $mbSmtp) { $mbSmtp = Normalize-Email ([string]$p.Identity) }
+    }
+    if (-not $mbSmtp -or -not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey
+    if (-not $delegateSmtp) {
+        $skippedUnknown++
+        continue
+    }
+    if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
+        $sendAsByMailbox[$mbSmtp] = New-Object 'System.Collections.Generic.HashSet[string]'
+    }
+    [void]$sendAsByMailbox[$mbSmtp].Add($delegateSmtp)
+}
+
+$outMailboxes = New-Object 'System.Collections.Generic.List[object]'
+foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
+    $mb = $mbBySmtp[$smtp]
+    $rtype = [string]$mb.RecipientTypeDetails
+    if ($rtype -ne 'SharedMailbox' -and $rtype -ne 'UserMailbox') { continue }
+    $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    if ($sendAsByMailbox.ContainsKey($smtp)) {
+        foreach ($d in $sendAsByMailbox[$smtp]) { [void]$set.Add($d) }
+    }
+    if ($mb.PSObject.Properties.Name -contains 'GrantSendOnBehalfTo' -and $null -ne $mb.GrantSendOnBehalfTo) {
+        foreach ($entry in @($mb.GrantSendOnBehalfTo)) {
+            $id = [string]$entry
+            if ([string]::IsNullOrWhiteSpace($id)) { continue }
+            $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey
+            if (-not $delegateSmtp) {
+                $skippedUnknown++
+                continue
+            }
+            [void]$set.Add($delegateSmtp)
+        }
+    }
+    $ext = ''
+    if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
+        $ext = [string]$mb.ExternalDirectoryObjectId
+    }
+    $outMailboxes.Add([ordered]@{
+        smtp            = $smtp
+        external_id     = $ext
+        recipient_type  = $rtype
+        delegates       = @($set | Sort-Object)
+    })
+}
+
+try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+
+Write-JsonResult @{
+    ok                        = ($errors.Count -eq 0)
+    errors                    = @($errors)
+    mailboxes                 = @($outMailboxes)
+    skipped_unknown_delegates = $skippedUnknown
+}
+if ($errors.Count -gt 0) { exit 1 }
+exit 0

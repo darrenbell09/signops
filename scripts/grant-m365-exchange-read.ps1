@@ -1,0 +1,168 @@
+# SignOps: grant read-only Exchange Online access for optional delegate sync (B).
+#
+# Run interactively on Windows with a browser (Entra + Exchange admin).
+# Does NOT use device code. Refuses Cloud Shell, WSL, Linux, and non-interactive hosts.
+# Never prints secrets. Does not talk to SignOps.
+#
+# What this grants (least privilege for app-only Connect-ExchangeOnline):
+#   1. Entra application permission: Office 365 Exchange Online → Exchange.ManageAsApp
+#   2. Exchange role group "SignOps Exchange Recipient Read" containing:
+#        - built-in View-Only Recipients
+#        - custom role parented on Mail Recipients, stripped to ONLY Get-RecipientPermission
+#   3. Exchange service principal for the existing SignOps app, added to that role group
+#
+# Prerequisites: the SignOps Entra app already exists (Graph User.Read.All + GroupMember.Read.All
+# and a certificate). Pass that Application (client) ID below.
+#
+# Usage:
+#   .\scripts\grant-m365-exchange-read.ps1 -AppId <guid>
+#
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')]
+    [string]$AppId,
+
+    [Parameter()]
+    [string]$RoleGroupName = 'SignOps Exchange Recipient Read',
+
+    [Parameter()]
+    [string]$CustomRoleName = 'SignOps Get Recipient Permission'
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Assert-InteractiveWindowsAdminHost {
+    if (-not $IsWindows -and $env:OS -notmatch 'Windows') {
+        throw 'Run this script on Windows with an interactive desktop session (not Linux, WSL, or Cloud Shell).'
+    }
+    if ([Environment]::UserInteractive -eq $false) {
+        throw 'This script requires an interactive Windows session (browser sign-in).'
+    }
+    if ($env:ACC_CLOUD -or $env:AZUREPS_HOST_ENVIRONMENT -or $env:CLOUD_SHELL) {
+        throw 'Cloud Shell is not supported. Run locally on Windows with a browser.'
+    }
+    if ($env:WSL_DISTRO_NAME -or $env:WSL_INTEROP) {
+        throw 'WSL is not supported. Run in Windows PowerShell or pwsh on Windows.'
+    }
+}
+
+Assert-InteractiveWindowsAdminHost
+
+Write-Host 'SignOps Exchange read grant'
+Write-Host 'This grants the SignOps app permission to VIEW mailbox recipient settings'
+Write-Host '(who may Send As / Send on Behalf). It cannot change mailboxes, permissions, or mail flow.'
+Write-Host ''
+
+# Microsoft Graph PowerShell for consenting Exchange.ManageAsApp on the existing app.
+if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Applications)) {
+    throw 'Install Microsoft.Graph.Applications (and Microsoft.Graph.Identity.DirectoryManagement) first.'
+}
+if (-not (Get-Module -ListAvailable -Name ExchangeOnlineManagement)) {
+    throw 'Install ExchangeOnlineManagement first.'
+}
+
+Write-Host 'Signing in to Microsoft Graph (interactive browser)…'
+Import-Module Microsoft.Graph.Applications -ErrorAction Stop
+Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'Directory.Read.All' -NoWelcome
+
+# Office 365 Exchange Online resource app + Exchange.ManageAsApp role.
+$exoResourceAppId = '00000002-0000-0ff1-ce00-000000000000'
+$exoManageAsAppRoleId = 'dc50a0fb-09a3-484d-be87-e023b12c6440'
+
+$app = Get-MgApplication -Filter "appId eq '$AppId'"
+if (-not $app) {
+    throw "Entra application not found for AppId $AppId"
+}
+$sp = Get-MgServicePrincipal -Filter "appId eq '$AppId'"
+if (-not $sp) {
+    throw "Enterprise application (service principal) not found for AppId $AppId. Open the app in Entra once, then retry."
+}
+$exoSp = Get-MgServicePrincipal -Filter "appId eq '$exoResourceAppId'"
+if (-not $exoSp) {
+    throw 'Office 365 Exchange Online service principal not found in this tenant.'
+}
+
+$existing = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -All |
+    Where-Object { $_.AppRoleId -eq $exoManageAsAppRoleId -and $_.ResourceId -eq $exoSp.Id }
+if (-not $existing) {
+    Write-Host 'Assigning Exchange.ManageAsApp (application)…'
+    New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -PrincipalId $sp.Id `
+        -ResourceId $exoSp.Id -AppRoleId $exoManageAsAppRoleId | Out-Null
+    Write-Host 'Granted Exchange.ManageAsApp. An Entra admin must ensure admin consent is complete for this app.'
+} else {
+    Write-Host 'Exchange.ManageAsApp already assigned on the service principal.'
+}
+
+Write-Host 'Signing in to Exchange Online (interactive browser)…'
+Import-Module ExchangeOnlineManagement -ErrorAction Stop
+Connect-ExchangeOnline -ShowBanner:$false | Out-Null
+
+# Custom role: parent Mail Recipients, strip to Get-RecipientPermission only.
+$custom = Get-ManagementRole -Identity $CustomRoleName -ErrorAction SilentlyContinue
+if (-not $custom) {
+    Write-Host "Creating custom role '$CustomRoleName' (parent: Mail Recipients)…"
+    New-ManagementRole -Name $CustomRoleName -Parent 'Mail Recipients' | Out-Null
+}
+Get-ManagementRoleEntry "$CustomRoleName\*" | Where-Object { $_.Name -ne 'Get-RecipientPermission' } | ForEach-Object {
+    Remove-ManagementRoleEntry -Identity "$($_.Identity)" -Confirm:$false
+}
+$entries = @(Get-ManagementRoleEntry "$CustomRoleName\*")
+if ($entries.Count -ne 1 -or $entries[0].Name -ne 'Get-RecipientPermission') {
+    throw "Custom role '$CustomRoleName' must contain exactly Get-RecipientPermission. Found: $($entries.Name -join ', ')"
+}
+Write-Host "Verified custom role entries: Get-RecipientPermission only."
+
+$rg = Get-RoleGroup -Identity $RoleGroupName -ErrorAction SilentlyContinue
+if (-not $rg) {
+    Write-Host "Creating role group '$RoleGroupName'…"
+    New-RoleGroup -Name $RoleGroupName -Roles 'View-Only Recipients', $CustomRoleName | Out-Null
+} else {
+    $roles = @($rg.Roles)
+    if ($roles -notcontains 'View-Only Recipients') {
+        throw "Role group '$RoleGroupName' exists but is missing View-Only Recipients. Fix it manually."
+    }
+    if ($roles -notcontains $CustomRoleName) {
+        throw "Role group '$RoleGroupName' exists but is missing '$CustomRoleName'. Fix it manually."
+    }
+}
+
+# Exchange service principal object (Enterprise application object id).
+$exoAppSp = Get-ServicePrincipal -ErrorAction SilentlyContinue | Where-Object { $_.AppId -eq $AppId }
+if (-not $exoAppSp) {
+    Write-Host 'Registering Exchange service principal for the SignOps app…'
+    # -ObjectId must be the enterprise application object id (tenant-local SP), not the app registration object id.
+    New-ServicePrincipal -AppId $AppId -ObjectId $sp.Id -DisplayName "SignOps Exchange ($AppId)" | Out-Null
+    $exoAppSp = Get-ServicePrincipal | Where-Object { $_.AppId -eq $AppId }
+}
+if (-not $exoAppSp) {
+    throw 'Failed to create or find the Exchange service principal.'
+}
+
+$member = Get-RoleGroupMember -Identity $RoleGroupName -ErrorAction SilentlyContinue |
+    Where-Object { $_.Guid -eq $exoAppSp.Identity -or $_.Name -eq $exoAppSp.DisplayName -or $_.Guid -eq $exoAppSp.ObjectId }
+# Identity for Add-RoleGroupMember is the service principal's Identity / ObjectId from Get-ServicePrincipal.
+$already = $false
+foreach ($m in @(Get-RoleGroupMember -Identity $RoleGroupName -ResultSize Unlimited -ErrorAction SilentlyContinue)) {
+    if ([string]$m.Guid -eq [string]$exoAppSp.ObjectId -or [string]$m.Name -eq [string]$exoAppSp.DisplayName) {
+        $already = $true
+        break
+    }
+}
+if (-not $already) {
+    Write-Host "Adding service principal to '$RoleGroupName'…"
+    Add-RoleGroupMember -Identity $RoleGroupName -Member $exoAppSp.Identity
+} else {
+    Write-Host 'Service principal already in the role group.'
+}
+
+Write-Host ''
+Write-Host 'Done.'
+Write-Host 'Next on the SignOps host:'
+Write-Host '  1. Set M365_EXCHANGE_ORGANIZATION to your primary example.onmicrosoft.com domain'
+Write-Host '  2. Set M365_EXCHANGE_DELEGATE_SYNC=1'
+Write-Host '  3. Ensure pwsh + ExchangeOnlineManagement are available (optional image/host)'
+Write-Host '  4. Run Directory sync (Graph still uses only User.Read.All + GroupMember.Read.All)'
+Write-Host ''
+Write-Host 'This app can view recipient Send As / Send on Behalf settings. It cannot change them.'
