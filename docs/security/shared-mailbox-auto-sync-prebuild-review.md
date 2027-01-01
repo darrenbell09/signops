@@ -1,5 +1,7 @@
 # Shared mailbox auto-sync pre-build security & architecture review
 
+> **Phase 6 (v0.6.0) pointer:** references to `SIGNOPS_ADMIN_TOKEN` and bearer upload in this review are historical for pre–v0.6.0. Console and API access are IT sign-in only; see [`docs/PROJECT_PLAN.md`](../PROJECT_PLAN.md) Phase 6 and [`phase6-signin-only-prebuild-review.md`](phase6-signin-only-prebuild-review.md).
+
 Scope: `docs/designs/shared-mailbox-auto-sync.md` (authoritative). Applies to Graph-only auto-add of shared mailbox employees **(A)** and opt-in Exchange Online read of Send As / Send on Behalf **(B)** before any implementation. Auth, CSRF, session, directory lease, and the mass-deactivation guard in `app/directory_sync.py` stay fail-closed; this phase must not weaken them.
 
 Existing code cited: `app/providers/directory_m365.py`, `app/directory_sync.py` (`apply_snapshot` + deactivation guard), `app/services.py` (shared mailbox delegates), `app/outlook_addin.py`, `app/connect_guide.py`, `scripts/sync-m365-delegates.ps1`, `app/config.py`, `app/models.py` (`Employee`, `SharedMailboxDelegate`).

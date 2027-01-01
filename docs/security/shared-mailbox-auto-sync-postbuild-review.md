@@ -1,5 +1,7 @@
 # Shared mailbox auto-sync post-build security & architecture review
 
+> **Phase 6 (v0.6.0) pointer:** admin-token paths described in this review are historical for pre–v0.6.0. See [`docs/PROJECT_PLAN.md`](../PROJECT_PLAN.md) Phase 6 and [`phase6-signin-only-prebuild-review.md`](phase6-signin-only-prebuild-review.md).
+
 Scope: branch `cursor/shared-mailbox-auto-sync-7e0a` against main **dd2b576**. The initial review was at **e872b00**. Later remediations and the incomplete final verdict are recorded below. Covers Graph auto-add of shared mailboxes **(A)** and opt-in Exchange delegate read **(B)**, checked against the §5 invariants in [shared-mailbox-auto-sync-prebuild-review.md](shared-mailbox-auto-sync-prebuild-review.md).
 
 Placeholders are `example.com` / `example.onmicrosoft.com` only.
