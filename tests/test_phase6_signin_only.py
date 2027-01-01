@@ -275,6 +275,19 @@ def test_setup_unlock_accepts_same_host_origin(client, monkeypatch):
     )
     assert ok.status_code == 200
     client.cookies.clear()
+    # Chromium form POST with Referrer-Policy: no-referrer.
+    null_origin = client.post(
+        "/api/setup/unlock",
+        data={"token": ""},
+        headers={
+            "Host": "127.0.0.1:8765",
+            "Origin": "null",
+            "Sec-Fetch-Site": "same-origin",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+    )
+    assert null_origin.status_code in {200, 303}
+    client.cookies.clear()
     blocked = client.post(
         "/api/setup/unlock",
         json={"token": ""},
@@ -282,6 +295,28 @@ def test_setup_unlock_accepts_same_host_origin(client, monkeypatch):
     )
     assert blocked.status_code == 403
     assert blocked.json()["detail"]["code"] == "csrf"
+
+
+def test_setup_csrf_keeps_http_origin_after_https_public_url(client, monkeypatch):
+    monkeypatch.setattr(setup_wizard, "_raw_peer", lambda request: "127.0.0.1")
+    unlocked = client.post(
+        "/api/setup/unlock",
+        json={"token": ""},
+        headers={"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"},
+    )
+    assert unlocked.status_code == 200
+    saved = client.post(
+        "/api/setup/url",
+        json={"public_base_url": "https://signops.example.org", "allowed_hosts": ""},
+        headers={"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"},
+    )
+    assert saved.status_code == 200
+    again = client.post(
+        "/api/setup/url",
+        json={"public_base_url": "https://signops.example.org", "allowed_hosts": ""},
+        headers={"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"},
+    )
+    assert again.status_code == 200
 
 
 def test_manifest_download_requires_admin_role(client, monkeypatch):

@@ -553,22 +553,36 @@ def _require_setup_session(request: Request) -> None:
 
 
 def _request_origin(request: Request) -> str:
-    """Origin of this request as the browser sees it (scheme + Host, including port)."""
+    """Origin of this request as the browser sees it (scheme + Host, including port).
+
+    Uses the connection scheme the browser used — never force https from cookie Secure,
+    or HTTP loopback setup posts fail after an https public URL is saved.
+    """
     host = (request.headers.get("host") or "").strip().lower()
     if not host:
         return ""
-    scheme = request.url.scheme.lower() if request.url.scheme else "http"
-    if _cookie_secure(request):
-        scheme = "https"
+    scheme = (request.url.scheme or "http").lower()
     return f"{scheme}://{host}"
+
+
+def _host_is_loopback(host: str) -> bool:
+    name = host.split(":", 1)[0].strip().lower()
+    if name in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
 
 
 def _require_setup_csrf(request: Request) -> None:
     if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
         return
     origin = request.headers.get("origin")
+    site = request.headers.get("sec-fetch-site", "").lower()
     if origin is not None:
         from app.sso import public_origin
+        from urllib.parse import urlsplit
 
         presented = origin.strip().lower().rstrip("/")
         allowed = {
@@ -576,9 +590,18 @@ def _require_setup_csrf(request: Request) -> None:
             _request_origin(request).rstrip("/"),
         }
         allowed.discard("")
-        if presented not in allowed:
+        if presented == "null":
+            # Chromium sends Origin: null on same-origin form POSTs when the page uses
+            # Referrer-Policy: no-referrer. Accept only with same-origin Sec-Fetch-Site
+            # (or missing on older agents) and a Host that is loopback or the public host.
+            if site not in {"", "same-origin"}:
+                raise HTTPException(403, {"code": "csrf", "message": "Request refused (CSRF check)."})
+            host = (request.headers.get("host") or "").strip().lower()
+            public_host = (urlsplit(public_origin()).netloc or "").lower()
+            if not host or (not _host_is_loopback(host) and host != public_host):
+                raise HTTPException(403, {"code": "csrf", "message": "Request refused (CSRF check)."})
+        elif presented not in allowed:
             raise HTTPException(403, {"code": "csrf", "message": "Request refused (CSRF check)."})
-    site = request.headers.get("sec-fetch-site", "").lower()
     if site in {"cross-site", "same-site"}:
         raise HTTPException(403, {"code": "cross_site", "message": "Request refused: it came from another site."})
 
