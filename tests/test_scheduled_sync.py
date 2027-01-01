@@ -117,7 +117,7 @@ def test_schedule_is_off_by_default(env, fake):
 @pytest.mark.parametrize("minutes,providers,token,reason", [
     ("60", "", True, "DIRECTORY_SYNC_SCHEDULE_PROVIDERS names no known provider"),
     ("60", "nope", True, "DIRECTORY_SYNC_SCHEDULE_PROVIDERS names no known provider"),
-    ("60", "google", False, "set SSO_PROVIDERS (IT sign-in) or SIGNOPS_ADMIN_TOKEN (directory data must be guarded)"),
+    ("60", "google", False, "set SSO_PROVIDERS (IT sign-in must guard directory data)"),
     ("0", "google", True, "DIRECTORY_SYNC_SCHEDULE_MINUTES is not set"),
     ("-5", "google", True, "DIRECTORY_SYNC_SCHEDULE_MINUTES is not set"),
 ])
@@ -212,7 +212,7 @@ def test_scheduled_run_is_audited_as_the_scheduler(scheduled, env):
 def test_manual_audit_detail_is_unchanged(scheduled, env):
     sync(env)
     ev = [e for e in audit(env) if e["action"] == "directory_sync"]
-    assert ev[0]["actor"] == "it-admin" and "trigger=" not in ev[0]["detail"]
+    assert ev[0]["actor"] == "admin@example.org" and "trigger=" not in ev[0]["detail"]
 
 
 def test_scheduled_runs_never_override_the_mass_deactivation_guard(scheduled):

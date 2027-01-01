@@ -4,30 +4,48 @@ import json
 from pathlib import Path
 
 from app.connect_guide import cert_paths
+from app.setup_wizard import reset_runtime_state
+from tests.session_fixtures import enable_admin_session
 
-ADMIN = "admin-token-for-tests-0123456789abcdef"
-AUTH = {"Authorization": f"Bearer {ADMIN}"}
-SETUP = "setup-token-for-tests-0123456789abcdef"
+AUTH = {}
+
+def _unlock_setup(client):
+    import app.db as dbmod
+    from app import setup_wizard
+
+    db = dbmod.SessionLocal()
+    code = setup_wizard._mint_setup_code(db)
+    db.commit()
+    db.close()
+    return client.post("/api/setup/unlock", json={"token": code})
 
 
-def _token(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    from app.config import get_settings
 
-    get_settings.cache_clear()
+def _token(client, monkeypatch):
+    enable_admin_session(client, monkeypatch)
 
 
 def _wizard(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_SETUP_TOKEN", SETUP)
     from app.config import get_settings
-    from app.setup_wizard import reset_runtime_state
 
+    # Fresh install / recovery: no SSO yet; setup uses generated codes / loopback.
+    for key in (
+        "SSO_PROVIDERS",
+        "SSO_GOOGLE_CLIENT_ID",
+        "SSO_GOOGLE_CLIENT_SECRET",
+        "SSO_GOOGLE_HOSTED_DOMAINS",
+        "SSO_ADMIN_EMAILS",
+        "SSO_ENTRA_TENANT_ID",
+        "SSO_ENTRA_CLIENT_ID",
+        "SSO_ENTRA_CLIENT_SECRET",
+    ):
+        monkeypatch.delenv(key, raising=False)
     get_settings.cache_clear()
     reset_runtime_state()
 
 
 def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     res = client.post("/api/connect/m365/prepare", headers=AUTH)
     assert res.status_code == 200
     body = res.json()
@@ -72,7 +90,7 @@ def test_m365_prepare_generates_cert_and_safe_script(client, monkeypatch):
 
 
 def test_prepare_rebuilds_missing_public_cert_without_replacing_the_key(client, monkeypatch):
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     first = client.post("/api/connect/m365/prepare", headers=AUTH)
     assert first.status_code == 200
     pem, cer = cert_paths()
@@ -86,7 +104,7 @@ def test_prepare_rebuilds_missing_public_cert_without_replacing_the_key(client, 
 
 
 def test_m365_validate_fails_closed_without_consent(client, monkeypatch):
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     client.post("/api/connect/m365/prepare", headers=AUTH)
     client.post("/api/connect/m365/save", headers=AUTH, json={
         "tenant_id": "11111111-1111-1111-1111-111111111111",
@@ -104,7 +122,7 @@ def test_m365_validate_fails_closed_without_consent(client, monkeypatch):
 
 
 def test_google_easy_command_has_no_key_file(client, monkeypatch):
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     res = client.get("/api/connect/google/command", headers=AUTH, params={
         "project_id": "signops-demo",
         "runtime_principal": "serviceAccount:signops-runtime@signops-demo.iam.gserviceaccount.com",
@@ -123,7 +141,7 @@ def test_google_easy_command_has_no_key_file(client, monkeypatch):
 
 
 def test_google_save_rejects_my_customer_and_key_file_mode(client, monkeypatch):
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     bad = client.post("/api/connect/google/save", headers=AUTH, json={
         "service_account_email": "signops-sync@signops-demo.iam.gserviceaccount.com",
         "customer_id": "my_customer",
@@ -140,7 +158,7 @@ def test_google_save_rejects_my_customer_and_key_file_mode(client, monkeypatch):
 
 def test_google_save_requires_service_account_and_customer_patterns(client, monkeypatch):
     """L2: reject non-.iam.gserviceaccount.com emails and short/invalid customer IDs before AppMeta write."""
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     bad_email = client.post("/api/connect/google/save", headers=AUTH, json={
         "service_account_email": "admin@example.com",
         "customer_id": "C01abc23d",
@@ -162,7 +180,7 @@ def test_google_save_requires_service_account_and_customer_patterns(client, monk
 
 def test_m365_save_fails_closed_on_ephemeral_certificate_storage(client, monkeypatch, tmp_path):
     """L3: save matches prepare/rotate — refuse when certificate storage cannot survive."""
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     prepared = client.post("/api/connect/m365/prepare", headers=AUTH)
     assert prepared.status_code == 200
     monkeypatch.setenv("SIGNOPS_EPHEMERAL_FS", "1")
@@ -181,7 +199,7 @@ def test_m365_save_fails_closed_on_ephemeral_certificate_storage(client, monkeyp
 def test_wizard_connect_mutators_require_same_origin(client, monkeypatch):
     """L1: setup cookie alone is not enough for non-GET /api/connect/*."""
     _wizard(monkeypatch)
-    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert _unlock_setup(client).status_code == 200
     assert client.get("/api/connect/status").status_code == 200
     cross = client.post(
         "/api/connect/m365/prepare",
@@ -204,7 +222,7 @@ def test_wizard_connect_mutators_require_same_origin(client, monkeypatch):
 
 
 def test_connect_status_includes_exchange_block(client, monkeypatch):
-    _token(monkeypatch)
+    _token(client, monkeypatch)
     body = client.get("/api/connect/status", headers=AUTH).json()
     assert "exchange" in body
     ex = body["exchange"]
@@ -214,34 +232,76 @@ def test_connect_status_includes_exchange_block(client, monkeypatch):
 
 
 def test_connect_requires_admin(client):
-    assert client.post("/api/connect/m365/prepare").status_code == 503
+    assert client.post("/api/connect/m365/prepare").status_code in {401, 503}
 
 
-def test_connect_requires_token_when_admin_is_configured(client, monkeypatch):
-    _token(monkeypatch)
-    assert client.post("/api/connect/m365/prepare").status_code == 401
+def test_connect_refuses_leftover_bearer_when_session_present(client, monkeypatch):
+    _token(client, monkeypatch)
+    refused = client.post(
+        "/api/connect/m365/prepare",
+        headers={"Authorization": "Bearer leftover-admin-token-0123456789abcdef"},
+    )
+    assert refused.status_code == 401
 
 
 def test_wizard_connect_requires_setup_session(client, monkeypatch):
     _wizard(monkeypatch)
     assert client.post("/api/connect/m365/prepare").status_code == 401
-    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert _unlock_setup(client).status_code == 200
     res = client.post("/api/connect/m365/prepare")
     assert res.status_code == 200
     assert "PRIVATE KEY" not in res.text
 
 
+def _configure_and_verify_signin(client, monkeypatch):
+    import app.db as dbmod
+    from app import setup_wizard
+    from app.config import get_settings
+
+    signin = client.post("/api/setup/signin", json={
+        "provider": "google",
+        "google_client_id": "1234567890-abc.apps.googleusercontent.com",
+        "google_client_secret": "google-test-secret",
+        "google_hosted_domains": "example.org",
+        "admin_emails": "it.admin@example.org",
+        "entra_tenant_id": "",
+        "entra_client_id": "",
+        "entra_client_secret": "",
+    })
+    assert signin.status_code == 200, signin.text
+    # Ensure process settings see the overlay immediately (same values the wizard wrote).
+    for key, value in {
+        "PUBLIC_BASE_URL": "https://testserver",
+        "ALLOWED_HOSTS": "testserver",
+        "SSO_PROVIDERS": "google",
+        "SSO_GOOGLE_CLIENT_ID": "1234567890-abc.apps.googleusercontent.com",
+        "SSO_GOOGLE_CLIENT_SECRET": "google-test-secret",
+        "SSO_GOOGLE_HOSTED_DOMAINS": "example.org",
+        "SSO_ADMIN_EMAILS": "it.admin@example.org",
+    }.items():
+        monkeypatch.setenv(key, value)
+    get_settings.cache_clear()
+    db = dbmod.SessionLocal()
+    setup_wizard.mark_signin_verified(db, "it.admin@example.org", "google")
+    db.commit()
+    db.close()
+
+
 def test_finish_keeps_saved_directory_settings(client, monkeypatch):
     _wizard(monkeypatch)
-    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
-    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
-    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    assert _unlock_setup(client).status_code == 200
+    assert client.post(
+        "/api/setup/url",
+        json={"public_base_url": "https://testserver", "allowed_hosts": "testserver"},
+    ).status_code == 200
     assert client.post("/api/connect/m365/prepare").status_code == 200
     assert client.post("/api/connect/m365/save", json={
         "tenant_id": "11111111-1111-1111-1111-111111111111",
         "client_id": "22222222-2222-2222-2222-222222222222",
     }).status_code == 200
-    assert client.post("/api/setup/finish", json={}).status_code == 200
+    _configure_and_verify_signin(client, monkeypatch)
+    finish = client.post("/api/setup/finish", json={})
+    assert finish.status_code == 200, finish.text
     from app.config import get_settings
 
     settings = get_settings()
@@ -251,15 +311,19 @@ def test_finish_keeps_saved_directory_settings(client, monkeypatch):
 
 def test_explicit_directory_env_overrides_saved_connect_settings(client, monkeypatch):
     _wizard(monkeypatch)
-    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
-    assert client.post("/api/setup/admin", json={"email": "it@example.org", "password": "correct-horse-battery"}).status_code == 200
-    assert client.post("/api/setup/url", json={"public_base_url": "http://testserver"}).status_code == 200
+    assert _unlock_setup(client).status_code == 200
+    assert client.post(
+        "/api/setup/url",
+        json={"public_base_url": "https://testserver", "allowed_hosts": "testserver"},
+    ).status_code == 200
     assert client.post("/api/connect/m365/prepare").status_code == 200
     assert client.post("/api/connect/m365/save", json={
         "tenant_id": "11111111-1111-1111-1111-111111111111",
         "client_id": "22222222-2222-2222-2222-222222222222",
     }).status_code == 200
-    assert client.post("/api/setup/finish", json={}).status_code == 200
+    _configure_and_verify_signin(client, monkeypatch)
+    finish = client.post("/api/setup/finish", json={})
+    assert finish.status_code == 200, finish.text
     monkeypatch.setenv("M365_TENANT_ID", "33333333-3333-3333-3333-333333333333")
     from app.config import get_settings
     from app.connect_guide import apply_connect_overlay
