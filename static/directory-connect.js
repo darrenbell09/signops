@@ -4,6 +4,7 @@
 import { button, el } from "./common.js";
 import { confirmAction } from "./confirm.js";
 import {
+  GOOGLE_DWD_WARNING,
   advancedDisclosure,
   clear,
   commandBlock,
@@ -12,6 +13,7 @@ import {
   progress,
   readonlyMono,
   scriptBlock,
+  warnCallout,
 } from "./directory-connect-ui.js";
 
 export function connectHref() {
@@ -86,14 +88,26 @@ export function renderConnectPanel(root, {
     clear(body);
     const grid = el("div", "", "connect-choices");
     for (const item of CHOICES) {
-      const card = el("button", "", "connect-choice card", { type: "button", "data-choice": item.id });
-      if (blocked() && item.id !== "csv") card.disabled = true;
+      const off = blocked() && item.id !== "csv";
+      const card = el("button", "", `connect-choice card${off ? " is-disabled" : ""}`, {
+        type: "button",
+        "data-choice": item.id,
+        disabled: off ? true : undefined,
+        "aria-disabled": off ? "true" : undefined,
+      });
       card.append(el("strong", item.title), para(item.body));
-      card.addEventListener("click", () => {
+      card.addEventListener("click", (event) => {
+        if (off || card.disabled || card.getAttribute("aria-disabled") === "true") {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (item.id === "csv") {
           go("people");
           return;
         }
+        // Fail-closed: never enter a directory flow on this host.
+        if (blocked()) return;
         choice = item.id;
         if (item.id === "m365") m365Step = m365Script ? Math.max(m365Step, 2) : 1;
         if (item.id === "google") googleStep = googleCommand ? Math.max(googleStep, 2) : 1;
@@ -105,14 +119,32 @@ export function renderConnectPanel(root, {
   }
 
   function changeLink() {
-    return button("Change", "link-btn", () => {
+    const link = button("Change", "link-btn", () => {
+      if (blocked()) return;
       choice = null;
       paint();
     });
+    if (blocked()) link.disabled = true;
+    return link;
+  }
+
+  function lockControls(rootNode) {
+    if (!blocked()) return;
+    for (const node of rootNode.querySelectorAll("button, input, select, textarea, a.link-btn")) {
+      node.disabled = true;
+      node.setAttribute("aria-disabled", "true");
+      if (node.tagName === "A") node.setAttribute("tabindex", "-1");
+    }
   }
 
   function renderM365() {
     clear(body);
+    // Fail-closed: bounce back to chooser instead of a live flow.
+    if (blocked()) {
+      choice = null;
+      renderChooser();
+      return;
+    }
     if (m365Script && m365Step < 3) m365Step = 3;
     if (m365Connected()) m365Step = 4;
     const head = el("div", "", "connect-flow-head");
@@ -125,8 +157,9 @@ export function renderConnectPanel(root, {
     ], m365Step));
 
     const card = el("div", "", "card connect-card");
-    const prepareBtn = button("Prepare Microsoft 365 script", "btn primary", async () => {
-      setStatus("Preparing Microsoft 365 script…");
+    const prepareLabel = m365Script ? "Regenerate script" : "Prepare Microsoft 365 script";
+    const prepareClass = m365Script ? "btn" : "btn primary";
+    const prepareBtn = button(prepareLabel, prepareClass, async () => {
       try {
         const data = await api("/api/connect/m365/prepare", {
           method: "POST",
@@ -135,13 +168,12 @@ export function renderConnectPanel(root, {
         });
         m365Script = data.script || "";
         m365Step = 2;
-        setStatus("Script ready. Run it on your computer, grant admin consent, then enter the Tenant ID and Client ID below.", "ok");
         paint();
       } catch (err) {
         setStatus(err.message, "err");
       }
     }, { id: "connectM365PrepareBtn" });
-    prepareBtn.disabled = blocked() || !status?.can_prepare_m365;
+    prepareBtn.disabled = !status?.can_prepare_m365;
 
     card.append(
       para("Read-only User.Read.All and GroupMember.Read.All. The private certificate stays on this server. Run the script on Windows or macOS with a browser — never Cloud Shell or Linux."),
@@ -158,7 +190,6 @@ export function renderConnectPanel(root, {
           danger: true,
         });
         if (!confirmed) return;
-        setStatus("Replacing the Microsoft certificate…");
         try {
           const data = await api("/api/connect/m365/rotate", {
             method: "POST",
@@ -167,13 +198,12 @@ export function renderConnectPanel(root, {
           });
           m365Script = data.script || "";
           m365Step = 2;
-          setStatus("New certificate ready. Re-run the script, then save the IDs again.", "ok");
           paint();
         } catch (err) {
           setStatus(err.message, "err");
         }
       }, { id: "connectM365RotateBtn" });
-      rotateBtn.disabled = blocked() || !status?.can_prepare_m365;
+      rotateBtn.disabled = !status?.can_prepare_m365;
       card.append(rotateBtn);
     }
 
@@ -193,7 +223,7 @@ export function renderConnectPanel(root, {
       const clientLabel = el("label", "Client ID");
       clientLabel.append(clientField);
       const submit = el("button", "Save and validate", "btn primary", { type: "submit", id: "connectM365ValidateBtn" });
-      const locked = blocked() || !status?.can_save_directory;
+      const locked = !status?.can_save_directory;
       submit.disabled = locked;
       tenant.disabled = locked;
       clientField.disabled = locked;
@@ -202,7 +232,6 @@ export function renderConnectPanel(root, {
         event.preventDefault();
         m365Step = 4;
         paint();
-        setStatus("Saving Microsoft 365 IDs and validating…");
         try {
           await api("/api/connect/m365/save", {
             method: "POST",
@@ -227,10 +256,16 @@ export function renderConnectPanel(root, {
     }
 
     body.append(card);
+    lockControls(body);
   }
 
   function renderGoogle() {
     clear(body);
+    if (blocked()) {
+      choice = null;
+      renderChooser();
+      return;
+    }
     if (googleCommand && googleStep < 3) googleStep = 3;
     if (googleConnected()) googleStep = 4;
     const head = el("div", "", "connect-flow-head");
@@ -247,7 +282,6 @@ export function renderConnectPanel(root, {
     const project = el("input", "", "", {
       id: "connectGoogleProject", spellcheck: "false", value: googleProjectId,
     });
-    project.disabled = blocked();
     project.addEventListener("input", () => { googleProjectId = project.value; });
     const projectLabel = el("label", "Google Cloud project ID");
     projectLabel.append(project);
@@ -255,7 +289,6 @@ export function renderConnectPanel(root, {
     runtimeLabel.append(readonlyMono(status?.google?.runtime_principal || "", setStatus));
 
     const cmdBtn = button("Show Google Cloud Shell command", "btn primary", async () => {
-      setStatus("Loading Google Cloud Shell command…");
       try {
         googleProjectId = project.value.trim();
         const params = new URLSearchParams({
@@ -263,20 +296,19 @@ export function renderConnectPanel(root, {
           runtime_principal: (status?.google?.runtime_principal || "").trim(),
         });
         const data = await api(`/api/connect/google/command?${params}`);
-        googleCommand = `${data.command || ""}${data.warning ? `\n\n${data.warning}` : ""}`.trim();
+        googleCommand = data.command || "";
         googleStep = 3;
-        setStatus("Command ready. Run it in Google Cloud Shell, then save the email and Customer ID.", "ok");
         paint();
       } catch (err) {
         setStatus(err.message, "err");
       }
     }, { id: "connectGoogleCommandBtn" });
-    cmdBtn.disabled = blocked();
 
     card.append(
       para("Keyless connection. Run the Cloud Shell command, then paste the service account email and Customer ID (starts with C)."),
       projectLabel,
       runtimeLabel,
+      warnCallout(GOOGLE_DWD_WARNING),
       cmdBtn,
     );
 
@@ -291,7 +323,7 @@ export function renderConnectPanel(root, {
         id: "connectGoogleCustomer", name: "customer_id", required: true, spellcheck: "false",
         placeholder: "C…", value: status?.saved?.google_customer_id || "",
       });
-      const locked = blocked() || !status?.can_save_directory;
+      const locked = !status?.can_save_directory;
       email.disabled = locked;
       customer.disabled = locked;
       const emailLabel = el("label", "Service account email");
@@ -305,7 +337,6 @@ export function renderConnectPanel(root, {
         event.preventDefault();
         googleStep = 4;
         paint();
-        setStatus("Saving Google connection and validating…");
         try {
           await api("/api/connect/google/save", {
             method: "POST",
@@ -330,11 +361,13 @@ export function renderConnectPanel(root, {
     }
 
     body.append(card);
+    lockControls(body);
   }
 
   function paint() {
     renderBanner();
     renderFooter();
+    if (blocked()) choice = null;
     if (!choice) renderChooser();
     else if (choice === "m365") renderM365();
     else if (choice === "google") renderGoogle();

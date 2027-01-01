@@ -47,6 +47,7 @@ def test_console_hosts_connect_panel_under_setup():
 
 def test_connect_module_has_chooser_and_fail_closed_google_disable():
     connect = code("directory-connect.js") + "\n" + code("directory-connect-ui.js")
+    css = read("console.css")
     assert 'return "/#connect"' in connect
     assert "directory-connect-ui.js" in code("directory-connect.js")
     assert "Microsoft 365" in connect
@@ -61,22 +62,31 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "Validate" in connect
     assert "connect-script-body" in connect
     assert "Download .ps1" in connect
+    assert "Regenerate script" in connect
     assert "SignOps runtime identity" in connect
     assert "connect-mono" in connect
     assert "connectGoogleProject" in connect
     assert "connectGoogleCommandBtn" in connect
+    assert "GOOGLE_DWD_WARNING" in connect
+    assert "Token Creator plus domain-wide delegation" in connect
+    assert "warnCallout" in connect
+    assert "connect-callout" in connect
     assert "This host can't store connection settings, so directory connect is off." in connect
     assert "Open setup guide" in connect
     assert "Use CSV instead" in connect
     assert "connect-warn" in connect
-    # Fail-closed disables Google controls, not only M365.
-    assert "cmdBtn.disabled = blocked()" in connect
-    assert "project.disabled = blocked()" in connect
-    assert "email.disabled = locked" in connect
+    # Fail-closed: blocked hosts stay on chooser; disabled cards are not clickable.
+    assert 'is-disabled' in connect
+    assert "pointer-events: none" in css
+    assert "if (blocked()) return" in connect or "if (blocked()) choice = null" in connect
+    assert "lockControls" in connect
     assert "Already configured on the server?" in connect
     assert "connect-advanced" in connect
+    assert "connect-advanced-chevron" in connect
     assert "M365_CLIENT_CERT_PATH" in connect  # advanced only
     assert "This page talks to SignOps connect APIs" not in connect
+    assert "Script ready. Run it on your computer" not in connect
+    assert "Command ready. Run it in Google Cloud Shell" not in connect
     assert "/api/connect/status" in connect
     assert "/api/connect/m365/prepare" in connect
     assert "/api/connect/m365/save" in connect
@@ -92,6 +102,12 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "m365Connected()" in connect
     assert "confirmAction" in connect
     assert "window.confirm" not in connect
+    # Stepper states: no opacity; done/current/upcoming contrast.
+    assert "opacity" not in css[css.index("/* Directory connect"):]
+    assert "is-done" in css and "is-current" in css and "is-upcoming" in css
+    assert "#5F6965" in css
+    assert "var(--so-ink-2)" in css or "var(--ink-2)" in css
+    assert "border-radius: 10px" in css
 
 
 def test_directory_page_redirects_legacy_connect_hash():
