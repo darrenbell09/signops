@@ -82,7 +82,7 @@ def test_directory_provider_card_is_compact_and_single_tenant():
     assert "provider-limits-row" in css
     assert "provider-sync-reason" in js
     assert "fmtAudit" in js
-    assert 'statusPill(p.configured ? "Configured"' in js
+    assert "statusPill(attention.pillLabel, attention.pillKind)" in js
     assert "Previous run while credentials were present" in js
     assert "Change directory on Connect" in html
     assert "Connect Microsoft 365 or Google Workspace" not in html.split('id="panel-sync"', 1)[1].split("</section>", 1)[0]
@@ -140,3 +140,63 @@ def test_prior_provider_note_labels_other_idp_runs():
     assert run_js("overview.js", 'm.priorProviderNote("m365", "m365")') == ""
     assert run_js("overview.js", 'm.priorProviderNote("google", "")') == ""
     assert run_js("audit.js", 'm.auditLabel("bootstrap")') == "Workspace created"
+
+
+@needs_node
+def test_provider_attention_warns_when_certificate_unreadable():
+    bad = {
+        "configured": True,
+        "warnings": ["M365_CLIENT_CERT_PATH does not point to a readable file."],
+    }
+    assert run_js("overview.js", f"m.providerAttention({json.dumps(bad)})") == {
+        "pillLabel": "Needs attention",
+        "pillKind": "warn",
+        "certUnreadable": True,
+    }
+    ok = {"configured": True, "warnings": []}
+    assert run_js("overview.js", f"m.providerAttention({json.dumps(ok)})") == {
+        "pillLabel": "Configured",
+        "pillKind": "ok",
+        "certUnreadable": False,
+    }
+    missing = {"configured": False, "warnings": []}
+    assert run_js("overview.js", f"m.providerAttention({json.dumps(missing)})") == {
+        "pillLabel": "Not configured",
+        "pillKind": "",
+        "certUnreadable": False,
+    }
+
+
+def test_directory_sync_cert_callout_and_safety_limits_layout():
+    js = code("directory.js")
+    css = read("console.css")
+    assert "providerAttention" in js
+    assert "The Microsoft certificate file can't be read, so the next sync will fail." in js
+    assert "Replace the Microsoft certificate" in js
+    assert 'href: "/#connect"' in js
+    assert "Allow delegate removals above the limit" in js
+    assert "Allow Exchange delegate removals above the limit" not in js
+    assert "align-items: end" in css[css.index(".provider-limits-row") :][:220]
+    assert ".provider-warn" in css
+
+
+def test_dark_mode_button_tokens_and_signature_actions_row():
+    css = read("styles.css")
+    assert "--so-primary-btn-text: #FFFFFF" in css
+    assert "--so-primary-btn: #F2F4F3" in css
+    assert "--so-primary-btn-text: #121715" in css
+    assert "--so-btn-secondary-bg: var(--so-surface-2)" in css
+    assert "var(--so-primary-btn-text)" in css_rule(".btn.primary")
+    assert "--color-primary: var(--so-primary-btn)" in css[css.index("html.dark") :]
+    console = read("console.css")
+    assert ".btn:not([data-variant])" in console
+    assert "appearance: none" in console[console.index(".btn") :][:220]
+    assert "var(--so-btn-secondary-bg) !important" in console
+    assert "var(--so-primary-btn) !important" in console
+    assert "var(--so-primary-btn-text) !important" in console
+    designer = read("designer/designer.css")
+    assert designer.strip().startswith("/* SignOps design tokens")
+    assert ".sod-root {" in designer
+    assert "\n:root {" not in designer
+    assert "flex-wrap: nowrap" in console[console.index(".sig-top") :][:280]
+    assert ".sig-top > .head-actions" in console

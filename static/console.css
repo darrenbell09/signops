@@ -21,27 +21,56 @@ kbd { font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 4px; background
   font-weight: 600; letter-spacing: 0.02em;
 }
 
-/* Reassert SignOps button chrome after basecoat (loaded between styles.css and this file). */
-.btn {
-  background: var(--surface);
-  background-color: var(--surface);
-  color: var(--ink);
+/* Reassert SignOps button chrome after basecoat (loaded between styles.css and this file).
+   Basecoat styles `.btn:not([data-variant])` as primary via --color-primary; beat that with
+   matching specificity + !important so shared dark tokens always paint. */
+.btn,
+.btn:not([data-variant]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--so-btn-secondary-bg) !important;
+  background-color: var(--so-btn-secondary-bg) !important;
+  color: var(--ink) !important;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(17, 24, 28, 0.05);
   opacity: 1;
 }
-.btn.primary {
-  background: var(--so-primary-btn);
-  background-color: var(--so-primary-btn);
-  color: #fff;
+.btn:hover:not(:disabled),
+.btn:not([data-variant]):hover:not(:disabled) {
+  background: var(--so-btn-secondary-bg-hover) !important;
+  background-color: var(--so-btn-secondary-bg-hover) !important;
 }
-.btn.primary:hover:not(:disabled) {
-  background: var(--so-primary-btn-hover);
-  background-color: var(--so-primary-btn-hover);
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.btn.primary,
+.btn.primary:not([data-variant]),
+.btn[data-variant="primary"] {
+  background: var(--so-primary-btn) !important;
+  background-color: var(--so-primary-btn) !important;
+  color: var(--so-primary-btn-text) !important;
+}
+.btn.primary:hover:not(:disabled),
+.btn.primary:not([data-variant]):hover:not(:disabled),
+.btn[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--so-primary-btn-hover) !important;
+  background-color: var(--so-primary-btn-hover) !important;
+  color: var(--so-primary-btn-text) !important;
+}
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  background: var(--so-surface-3) !important;
+  background-color: var(--so-surface-3) !important;
+  color: var(--so-muted) !important;
+  box-shadow: inset 0 0 0 1px var(--so-line-strong);
+  cursor: not-allowed;
+  opacity: 1;
 }
 .btn.primary:disabled,
 .btn.primary[aria-disabled="true"] {
-  background: var(--so-primary-btn);
-  background-color: var(--so-primary-btn);
-  color: #fff;
+  background: var(--so-primary-btn) !important;
+  background-color: var(--so-primary-btn) !important;
+  color: var(--so-primary-btn-text) !important;
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -198,12 +227,18 @@ th { color: var(--so-muted); background: var(--so-surface-2); }
 }
 .sig-preview-empty-label { margin: 0; font-size: var(--text-sm); color: var(--so-faint); opacity: 1; }
 .sig-body { display: grid; gap: 20px; align-content: start; padding: var(--space-3) var(--space-3) var(--space-3) 0; }
-.sig-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.sig-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.sig-top {
+  display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: flex-start;
+  gap: var(--space-3);
+}
+.sig-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
 .sig-title h2 { margin: 0; }
+.sig-top > .head-actions { flex: 0 0 auto; margin-left: auto; justify-content: flex-end; }
 @media (max-width: 1000px) {
   .sig-card { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .sig-body { padding: var(--space-3); }
+  .sig-top { flex-wrap: wrap; }
+  .sig-top > .head-actions { width: 100%; }
   .menu-list { right: auto; left: 0; }
 }
 
@@ -285,10 +320,18 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 .provider-limits > .meta { margin: 0; font-weight: 500; color: var(--ink); }
 .provider-limits-row {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3);
+  align-items: end;
 }
 .provider-limits-row label {
   display: grid; gap: 6px; margin: 0; max-width: none; font-size: var(--text-sm); font-weight: 500;
+  align-content: end;
 }
+.provider-warn {
+  display: grid; gap: var(--space-2); margin: 0; padding: var(--space-3);
+  border-radius: var(--so-radius-md); background: var(--so-warn-soft); color: var(--so-warn);
+}
+.provider-warn-text { margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--so-warn); }
+.provider-warn .link { color: var(--so-warn); font-weight: 600; }
 .provider-limits-row input[type="number"] { width: 100%; max-width: none; }
 .provider-sync {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
@@ -388,7 +431,8 @@ button.connect-choice[aria-disabled="true"]:hover {
 .connect-card > .meta { margin: 0; }
 .connect-card > .btn,
 .connect-card > .connect-connected-actions,
-.connect-card > .connect-exchange-head { margin-left: 0; padding-left: 0; justify-self: start; }
+.connect-card > .connect-readonly,
+.connect-card > .connect-exchange-head { margin-left: 0; padding-left: 0; justify-self: start; width: auto; max-width: 100%; }
 .connect-exchange-locked { margin: 0; color: var(--so-faint); }
 .connect-exchange-card { width: 100%; max-width: none; }
 .connect-exchange-head {

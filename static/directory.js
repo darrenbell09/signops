@@ -5,7 +5,7 @@ import { confirmAction } from "./confirm.js";
 import { statusPill } from "./directory-connect-ui.js";
 import { emptyRow } from "./directory-nav.js";
 import { moveIndicator } from "./shell.js";
-import { chosenDirectoryProvider, priorProviderNote } from "./overview.js";
+import { chosenDirectoryProvider, priorProviderNote, providerAttention } from "./overview.js";
 
 export async function syncServerRuleNav() {
   await refreshServerRule();
@@ -55,11 +55,12 @@ function renderProviders(status) {
     return;
   }
 
+  const attention = providerAttention(p);
   const card = el("div", "", "provider-card");
   const head = el("div", "", "provider-card-head");
   head.append(
     el("h2", p.label || runProviderLabel(p.provider)),
-    statusPill(p.configured ? "Configured" : "Not configured", p.configured ? "ok" : ""),
+    statusPill(attention.pillLabel, attention.pillKind),
   );
   card.append(head);
 
@@ -73,6 +74,19 @@ function renderProviders(status) {
     el("dt", "Last run"), el("dd", last),
   );
   card.append(facts);
+
+  if (attention.certUnreadable) {
+    const callout = el("div", "", "provider-warn", { role: "status" });
+    callout.append(
+      el(
+        "p",
+        "The Microsoft certificate file can't be read, so the next sync will fail.",
+        "provider-warn-text",
+      ),
+      el("a", "Replace the Microsoft certificate", "link", { href: "/#connect" }),
+    );
+    card.append(callout);
+  }
 
   const urls = scopeUrls(p.permissions);
   const hasTech = p.missing.length || urls.length || p.warnings.length
@@ -125,7 +139,7 @@ function renderProviders(status) {
     allowSharedLabel.append(allowShared);
     row.append(allowSharedLabel);
     allowDelegateRem = limitInput("Raise when Exchange would remove many delegate mappings.");
-    const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit");
+    const allowDelLabel = el("label", "Allow delegate removals above the limit");
     allowDelLabel.append(allowDelegateRem);
     row.append(allowDelLabel);
   }
