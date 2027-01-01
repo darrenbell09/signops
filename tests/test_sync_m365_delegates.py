@@ -135,7 +135,7 @@ function global:Invoke-RestMethod {{
     }}
     if ($Uri -match '/api/employees$' -and $Method -eq 'GET') {{
         return @(
-            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $true }},
+            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $false }},
             [pscustomobject]@{{ id = 2; email = 'ceo@contoso.example'; is_shared_mailbox = $false }},
             [pscustomobject]@{{ id = 3; email = 'ea@contoso.example'; is_shared_mailbox = $false }}
         )
@@ -220,8 +220,8 @@ def test_sync_m365_delegates_apply_patches_and_puts(tmp_path):
 @needs_pwsh
 def test_sync_m365_delegates_creates_missing_shared_mailbox(tmp_path):
     no_board = MOCK_AND_RUN.replace(
-        "@(\n            [pscustomobject]@{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $true },",
-        "@(",
+        "            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $false }},\n",
+        "",
     )
     runner = no_board.format(script=SCRIPT.as_posix(), extra_args="")
     out = _pwsh(runner, tmp_path)
