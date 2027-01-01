@@ -522,14 +522,21 @@ function showServerRulePlatform(platform) {
   $("#serverRuleTabGoogle").setAttribute("aria-selected", m365 ? "false" : "true");
 }
 
-$("#serverRuleTabM365").addEventListener("click", () => showServerRulePlatform("m365"));
+$("#serverRuleTabM365").addEventListener("click", () => {
+  showServerRulePlatform("m365");
+  if (location.hash !== "#serverRule") history.replaceState(null, "", "#serverRule");
+});
 $("#serverRuleTabGoogle").addEventListener("click", () => {
   showServerRulePlatform("google");
+  if (location.hash !== "#serverRuleGoogle") history.replaceState(null, "", "#serverRuleGoogle");
   refreshServerRuleGoogle().catch((err) => setStatus(err.message, "err"));
 });
 
 async function refreshServerRule() {
   const panel = $("#panel-serverRule");
+  // Select the tab from the hash even when the status call fails, so a deep link still lands.
+  const google = location.hash === "#serverRuleGoogle";
+  showServerRulePlatform(google ? "google" : "m365");
   let status;
   try {
     status = await api("/api/server-rule/status");
@@ -559,10 +566,7 @@ async function refreshServerRule() {
   if (status.preview_html) {
     preview.append(sandboxFrame(status.preview_html, "Legal notice preview"));
   }
-  if (location.hash === "#serverRuleGoogle") {
-    showServerRulePlatform("google");
-    await refreshServerRuleGoogle();
-  }
+  if (google) await refreshServerRuleGoogle();
 }
 
 async function rotateOrGenerateMarker(rotate, afterOk) {

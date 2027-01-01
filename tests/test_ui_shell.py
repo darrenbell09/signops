@@ -122,6 +122,11 @@ def test_hash_routes_only_accept_known_panels():
     got = run_js("shell.js", '["#rules", "#/rules", "#nope", "", "#<img>", "#__proto__"]'
                              '.map((h) => m.routeFromHash(h, ["rules", "org"]))')
     assert got == ["rules", "rules", "", "", "", ""]
+    known = '["sync", "serverRule"]'
+    assert run_js("shell.js", f'm.routeFromHash("#serverRuleGoogle", {known})') == "serverRule"
+    assert run_js("shell.js", f'm.hashForRoute("serverRule", "#serverRuleGoogle")') == "serverRuleGoogle"
+    assert run_js("shell.js", f'm.hashForRoute("serverRule", "#serverRule")') == "serverRule"
+    assert run_js("shell.js", f'm.hashForRoute("sync", "#directory")') == "sync"
 
 
 def test_standalone_setup_pages_skip_the_sidebar_grid():

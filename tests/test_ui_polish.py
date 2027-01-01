@@ -30,3 +30,14 @@ def test_directory_redirect_script_maps_legacy_hashes():
     js = read("directory-redirect.js")
     assert 'location.replace("/#sync")' in js
     assert "#gmailPush" in js and "#serverRuleGoogle" in js
+
+
+def test_google_notice_hash_selects_the_google_tab():
+    shell = read("shell.js")
+    assert 'serverRuleGoogle: "serverRule"' in shell
+    assert "hashForRoute" in shell
+    directory = code("directory.js")
+    start = directory.index("async function refreshServerRule()")
+    body = directory[start:directory.index("async function rotateOrGenerateMarker", start)]
+    assert body.index('location.hash === "#serverRuleGoogle"') < body.index('api("/api/server-rule/status")')
+    assert 'showServerRulePlatform(google ? "google" : "m365")' in body
