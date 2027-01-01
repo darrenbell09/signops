@@ -137,6 +137,71 @@ def test_google_save_rejects_my_customer_and_key_file_mode(client, monkeypatch):
     assert ok.json()["auth_mode"] == "keyless"
 
 
+def test_google_save_requires_service_account_and_customer_patterns(client, monkeypatch):
+    """L2: reject non-.iam.gserviceaccount.com emails and short/invalid customer IDs before AppMeta write."""
+    _token(monkeypatch)
+    bad_email = client.post("/api/connect/google/save", headers=AUTH, json={
+        "service_account_email": "admin@example.com",
+        "customer_id": "C01abc23d",
+    })
+    assert bad_email.status_code == 400
+    assert bad_email.json()["detail"]["code"] == "bad_service_account"
+    bad_customer = client.post("/api/connect/google/save", headers=AUTH, json={
+        "service_account_email": "signops-sync@signops-demo.iam.gserviceaccount.com",
+        "customer_id": "C0123",
+    })
+    assert bad_customer.status_code == 400
+    assert bad_customer.json()["detail"]["code"] == "bad_customer"
+    ok = client.post("/api/connect/google/save", headers=AUTH, json={
+        "service_account_email": "signops-sync@signops-demo.iam.gserviceaccount.com",
+        "customer_id": "C01abc23d",
+    })
+    assert ok.status_code == 200
+
+
+def test_m365_save_fails_closed_on_ephemeral_certificate_storage(client, monkeypatch, tmp_path):
+    """L3: save matches prepare/rotate — refuse when certificate storage cannot survive."""
+    _token(monkeypatch)
+    prepared = client.post("/api/connect/m365/prepare", headers=AUTH)
+    assert prepared.status_code == 200
+    monkeypatch.setenv("SIGNOPS_EPHEMERAL_FS", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'ephemeral-save.db'}")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    refused = client.post("/api/connect/m365/save", headers=AUTH, json={
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "client_id": "22222222-2222-2222-2222-222222222222",
+    })
+    assert refused.status_code == 503
+    assert refused.json()["detail"]["code"] == "ephemeral_storage"
+
+
+def test_wizard_connect_mutators_require_same_origin(client, monkeypatch):
+    """L1: setup cookie alone is not enough for non-GET /api/connect/*."""
+    _wizard(monkeypatch)
+    assert client.post("/api/setup/unlock", json={"token": SETUP}).status_code == 200
+    assert client.get("/api/connect/status").status_code == 200
+    cross = client.post(
+        "/api/connect/m365/prepare",
+        headers={"Sec-Fetch-Site": "cross-site"},
+    )
+    assert cross.status_code == 403
+    assert cross.json()["detail"]["code"] == "cross_site"
+    bad_origin = client.post(
+        "/api/connect/m365/prepare",
+        headers={"Origin": "https://evil.example"},
+    )
+    assert bad_origin.status_code == 403
+    assert bad_origin.json()["detail"]["code"] == "csrf"
+    ok = client.post(
+        "/api/connect/m365/prepare",
+        headers={"Origin": "http://testserver"},
+    )
+    assert ok.status_code == 200
+    assert "PRIVATE KEY" not in ok.text
+
+
 def test_connect_requires_admin(client):
     assert client.post("/api/connect/m365/prepare").status_code == 503
 

@@ -14,9 +14,11 @@ Start here: [Getting started](getting-started.md). That page lets you choose whe
 1. Enter the setup code.
 2. Create the first admin.
 3. Confirm the public address.
-4. Add licensed users from a CSV, or connect the directory.
+4. Add licensed users from a CSV, or connect the directory from **Setup → Connect directory** (`/#connect`) — choose Microsoft 365, Google Workspace, or CSV, then Prepare / save / validate. Sync lives on `/directory#sync`.
 5. Preview a signature.
 6. Switch to Microsoft or Google IT sign-in.
+
+Directory connect needs a durable database and, for Microsoft 365, certificate files on a mounted volume. Serverless hosts with SQLite under `/tmp` cannot finish connect; see [troubleshooting](troubleshooting.md#directory-connect-goes-in-circles).
 
 - Microsoft 365 directory: [self-hosted-setup.md](self-hosted-setup.md)
 - Google Workspace: [google-setup.md](google-setup.md)

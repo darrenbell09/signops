@@ -23,10 +23,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import setup_wizard
+from app import sso
 from app.config import get_settings
 from app.models import AppMeta
-from app.providers.directory_google import GoogleWorkspaceDirectoryProvider
+from app.providers.directory_google import CUSTOMER_ID_RE, GoogleWorkspaceDirectoryProvider
 from app.providers.directory_m365 import Microsoft365DirectoryProvider
+from app.providers.google_keyless import SERVICE_ACCOUNT_EMAIL_RE
 
 router = APIRouter()
 
@@ -82,6 +84,120 @@ def cert_paths() -> tuple[Path, Path]:
 def certificate_exists() -> bool:
     pem_path, _cer_path = cert_paths()
     return pem_path.is_file()
+
+
+def _under_system_temp(path: Path) -> bool:
+    """True when path lives under a system temp root (lost on cold start / multi-instance)."""
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path
+    text = str(resolved)
+    temps = []
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        value = (os.environ.get(key) or "").strip()
+        if value:
+            temps.append(value)
+    temps.extend(["/tmp", "/var/tmp"])
+    for root in temps:
+        try:
+            root_path = Path(root).resolve()
+        except OSError:
+            root_path = Path(root)
+        if text == str(root_path) or text.startswith(str(root_path) + os.sep):
+            return True
+    return False
+
+
+def _ephemeral_host() -> bool:
+    """True on known serverless / explicit ephemeral hosts (not ordinary /tmp pytest paths)."""
+    return bool(
+        os.environ.get("VERCEL")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+        or os.environ.get("SIGNOPS_EPHEMERAL_FS") == "1"
+    )
+
+
+def persistence_issues() -> list[dict]:
+    """Plain-English blockers when directory connect cannot survive the next request.
+
+    Ordinary single-process installs (including pytest under /tmp) are not blocked. Hosts that
+    set VERCEL, AWS_LAMBDA_FUNCTION_NAME, or SIGNOPS_EPHEMERAL_FS=1 fail closed before Prepare.
+    """
+    issues: list[dict] = []
+    if not _ephemeral_host():
+        return issues
+    url = (os.environ.get("DATABASE_URL") or "").strip()
+    sqlite_tmp = url.startswith("sqlite:///") and _under_system_temp(Path(url.removeprefix("sqlite:///")))
+    postgres = url.startswith("postgres://") or url.startswith("postgresql://")
+    if sqlite_tmp or not postgres:
+        issues.append({
+            "code": "ephemeral_database",
+            "message": (
+                "This SignOps host is serverless (or marked ephemeral) and does not keep a durable "
+                "database. Directory connection settings are lost between requests or cold starts, "
+                "so connect cannot finish here. Set DATABASE_URL to PostgreSQL (or SQLite on a "
+                "mounted volume), then open Connect again."
+            ),
+            "docs": "docs/troubleshooting.md (Directory connect goes in circles)",
+        })
+    issues.append({
+        "code": "ephemeral_certificate_storage",
+        "message": (
+            "Microsoft 365 connect needs a certificate file that survives the next request. "
+            "This host is serverless (or marked ephemeral), so Prepare cannot finish safely. "
+            "Mount a persistent volume and set M365_CLIENT_CERT_PATH there, or set "
+            "M365_TENANT_ID, M365_CLIENT_ID and M365_CLIENT_CERT_PATH in the environment on a "
+            "durable host."
+        ),
+        "docs": "docs/self-hosted-setup.md",
+    })
+    return issues
+
+
+def connect_status_payload() -> dict:
+    """What the Connect UI needs: blockers, saved IDs (never secrets), provider readiness."""
+    issues = persistence_issues()
+    db = dbmod.SessionLocal()
+    try:
+        saved = {
+            "m365_tenant_id": _meta(db, META_M365_TENANT),
+            "m365_client_id": _meta(db, META_M365_CLIENT),
+            "m365_certificate_present": certificate_exists(),
+            "google_service_account_email": _meta(db, META_GOOGLE_EMAIL),
+            "google_customer_id": _meta(db, META_GOOGLE_CUSTOMER),
+        }
+    finally:
+        db.close()
+    m365 = Microsoft365DirectoryProvider().status()
+    google = GoogleWorkspaceDirectoryProvider().status()
+    project_id, runtime_principal = derived_google_ids()
+    blocked = bool(issues)
+    return {
+        "ok": True,
+        "can_prepare_m365": not any(i["code"] == "ephemeral_certificate_storage" for i in issues),
+        "can_save_directory": not any(i["code"] == "ephemeral_database" for i in issues),
+        "issues": issues,
+        "banner": {
+            "blocked": blocked,
+            "message": (
+                "This host can't store connection settings, so directory connect is off."
+                if blocked else ""
+            ),
+        },
+        "saved": saved,
+        "google": {
+            "project_id": project_id,
+            "runtime_principal": runtime_principal,
+        },
+        "providers": [m365, google],
+        "permissions": {"m365": list(M365_PERMISSIONS)},
+        "next_step": (
+            "This host can't store connection settings, so directory connect is off."
+            if blocked
+            else "Prepare the Microsoft 365 script or the Google Cloud Shell command, save the IDs, then validate."
+        ),
+    }
 
 
 def _public_certificate_pem_from_private(pem_bytes: bytes) -> bytes:
@@ -281,6 +397,20 @@ def _require_admin_or_setup(request: Request) -> None:
     if setup_wizard.wizard_active():
         if not setup_wizard._setup_session_ok(request):
             raise _plain("setup_locked", "Enter the setup code first.", 401)
+        # Setup cookie alone is not enough for mutating connect calls: refuse
+        # cross-site browser requests and mismatched Origin the same way sessions do.
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            if not sso._fetch_site_ok(request):
+                raise HTTPException(
+                    403,
+                    {"code": "cross_site", "message": "Request refused: it came from another site."},
+                )
+            origin = request.headers.get("origin")
+            if origin is not None and origin.lower() != sso.public_origin():
+                raise HTTPException(
+                    403,
+                    {"code": "csrf", "message": "Request refused (CSRF check). Reload the page."},
+                )
         return
     auth = getattr(request.state, "console_auth", None)
     if auth is None:
@@ -312,9 +442,19 @@ def _assert_safe_script(script: str) -> None:
                 raise _plain("unsafe_script", "The connect script failed a safety check.", 500)
 
 
+@router.get("/api/connect/status")
+def connect_status(request: Request):
+    _require_admin_or_setup(request)
+    return connect_status_payload()
+
+
 @router.post("/api/connect/m365/prepare")
 def prepare_m365(request: Request):
     _require_admin_or_setup(request)
+    issues = persistence_issues()
+    cert_block = next((i for i in issues if i["code"] == "ephemeral_certificate_storage"), None)
+    if cert_block:
+        raise _plain("ephemeral_storage", cert_block["message"], 503)
     ensure_m365_certificate()
     public_pem = public_certificate_pem()
     script = m365_script(public_pem)
@@ -328,6 +468,7 @@ def prepare_m365(request: Request):
         "consent": "A Global Administrator or Privileged Role Administrator must grant admin consent.",
         "prerequisite": "Install-Module Microsoft.Graph -Scope CurrentUser",
         "run_on": "Run the script on your own computer. Do not run it in Azure Cloud Shell.",
+        "issues": issues,
     }
 
 
@@ -336,6 +477,9 @@ def rotate_m365(body: M365RotateBody, request: Request):
     _require_admin_or_setup(request)
     if not body.confirm:
         raise _plain("confirm_required", "Replacing the Microsoft 365 certificate needs an explicit confirm. The current private key stays in place until you confirm.")
+    cert_block = next((i for i in persistence_issues() if i["code"] == "ephemeral_certificate_storage"), None)
+    if cert_block:
+        raise _plain("ephemeral_storage", cert_block["message"], 503)
     generate_m365_certificate()
     public_pem = public_certificate_pem()
     script = m365_script(public_pem)
@@ -352,19 +496,39 @@ def rotate_m365(body: M365RotateBody, request: Request):
 @router.post("/api/connect/m365/save")
 def save_m365(body: M365SaveBody, request: Request):
     _require_admin_or_setup(request)
+    issues = persistence_issues()
+    cert_block = next((i for i in issues if i["code"] == "ephemeral_certificate_storage"), None)
+    if cert_block:
+        raise _plain("ephemeral_storage", cert_block["message"], 503)
+    db_block = next((i for i in issues if i["code"] == "ephemeral_database"), None)
+    if db_block:
+        raise _plain("ephemeral_storage", db_block["message"], 503)
     pem, _ = cert_paths()
     if not pem.is_file():
-        raise _plain("cert_missing", "SignOps cannot prove its identity to Microsoft 365. Run the connection script again.")
+        raise _plain(
+            "cert_missing",
+            "SignOps cannot prove its identity to Microsoft 365. The certificate file is missing on this host — "
+            "often because temporary disk was cleared or a different server instance handled Prepare. "
+            "On a host with persistent storage, click Prepare Microsoft 365 script again, re-run the script so the "
+            "new public certificate is uploaded, then save the Tenant ID and Client ID. "
+            "Or set M365_TENANT_ID, M365_CLIENT_ID and M365_CLIENT_CERT_PATH in the environment.",
+        )
+    tenant = body.tenant_id.strip()
+    client = body.client_id.strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", tenant):
+        raise _plain("bad_tenant", "Enter the Microsoft Entra tenant ID (a GUID from the Entra overview).")
+    if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", client):
+        raise _plain("bad_client", "Enter the app registration's Application (client) ID (a GUID).")
     db = dbmod.SessionLocal()
     try:
-        _set_meta(db, META_M365_TENANT, body.tenant_id.strip())
-        _set_meta(db, META_M365_CLIENT, body.client_id.strip())
+        _set_meta(db, META_M365_TENANT, tenant)
+        _set_meta(db, META_M365_CLIENT, client)
         _set_meta(db, META_M365_CERT, str(pem))
         db.commit()
     finally:
         db.close()
     _reload_settings()
-    return {"ok": True}
+    return {"ok": True, "next_step": "Validate the connection. A Global Administrator must grant admin consent for the two read-only permissions first."}
 
 
 @router.post("/api/connect/m365/validate")
@@ -373,16 +537,38 @@ def validate_m365(request: Request):
     provider = Microsoft365DirectoryProvider()
     status = provider.status()
     if not status["configured"]:
-        raise _plain("m365_incomplete", "Microsoft 365 is not connected yet. Run the connection script, then save the Tenant ID and Client ID.")
+        missing = ", ".join(status.get("missing") or [])
+        raise _plain(
+            "m365_incomplete",
+            "Microsoft 365 is not connected yet. "
+            + (f"Still missing: {missing}. " if missing else "")
+            + "Prepare the script, save the Tenant ID and Client ID, then validate. "
+            "Do not return to Overview until validate succeeds.",
+        )
+    if status.get("warnings"):
+        for warning in status["warnings"]:
+            if "does not point to a readable file" in warning:
+                raise _plain(
+                    "cert_missing",
+                    "The Microsoft certificate path is set but the file is not readable on this host. "
+                    "Restore the certificate on persistent storage, or Prepare again on a durable host.",
+                    503,
+                )
     try:
         provider.fetch()
     except Exception:
         raise _plain(
             "consent_missing",
-            "Microsoft 365 has not approved SignOps yet. Sign in as a Global Administrator and accept the two read-only permissions.",
+            "Microsoft 365 has not approved SignOps yet. Sign in as a Global Administrator or Privileged Role "
+            "Administrator and accept User.Read.All and GroupMember.Read.All (application). Then click Validate again. "
+            "Stay on this Connect page — Overview will show Connected only after validate succeeds.",
             403,
         )
-    return {"ok": True, "message": "Microsoft 365 directory read succeeded."}
+    return {
+        "ok": True,
+        "message": "Microsoft 365 directory read succeeded.",
+        "next_step": "Run Sync now on the Directory sync tab to import licensed users.",
+    }
 
 
 @router.get("/api/connect/google/command")
@@ -400,19 +586,28 @@ def google_connect_command(request: Request, project_id: str = "", runtime_princ
 @router.post("/api/connect/google/save")
 def save_google(body: GoogleSaveBody, request: Request):
     _require_admin_or_setup(request)
+    db_block = next((i for i in persistence_issues() if i["code"] == "ephemeral_database"), None)
+    if db_block:
+        raise _plain("ephemeral_storage", db_block["message"], 503)
+    email = body.service_account_email.strip()
     customer = body.customer_id.strip()
-    if customer == "my_customer" or not customer.startswith("C"):
+    if not SERVICE_ACCOUNT_EMAIL_RE.fullmatch(email):
+        raise _plain(
+            "bad_service_account",
+            "Enter the Google service account email (ends with .iam.gserviceaccount.com).",
+        )
+    if customer == "my_customer" or not CUSTOMER_ID_RE.fullmatch(customer):
         raise _plain("bad_customer", "Enter the Customer ID from Google Admin → Account → Account settings.")
     db = dbmod.SessionLocal()
     try:
         _set_meta(db, META_GOOGLE_MODE, "keyless")
-        _set_meta(db, META_GOOGLE_EMAIL, body.service_account_email.strip())
+        _set_meta(db, META_GOOGLE_EMAIL, email)
         _set_meta(db, META_GOOGLE_CUSTOMER, customer)
         db.commit()
     finally:
         db.close()
     _reload_settings()
-    return {"ok": True, "auth_mode": "keyless"}
+    return {"ok": True, "auth_mode": "keyless", "next_step": "Validate the Google Workspace connection."}
 
 
 @router.post("/api/connect/google/validate")
@@ -424,13 +619,22 @@ def validate_google(request: Request):
     provider = GoogleWorkspaceDirectoryProvider()
     status = provider.status()
     if not status.get("configured"):
-        raise _plain("google_incomplete", "Google Workspace is not connected yet. Run the Cloud Shell command, then save the service account email and Customer ID.")
+        raise _plain(
+            "google_incomplete",
+            "Google Workspace is not connected yet. Run the Cloud Shell command, then save the service account email "
+            "and Customer ID. Stay on this Connect page until validate succeeds.",
+        )
     try:
         provider.fetch()
     except Exception:
         raise _plain(
             "google_read_failed",
-            "SignOps cannot read Google Workspace yet. Check the SignOps Directory Read role and the Customer ID.",
+            "SignOps cannot read Google Workspace yet. Check the SignOps Directory Read role and the Customer ID, "
+            "then validate again without leaving this page.",
             403,
         )
-    return {"ok": True, "message": "Google Workspace directory read succeeded."}
+    return {
+        "ok": True,
+        "message": "Google Workspace directory read succeeded.",
+        "next_step": "Run Sync now on the Directory sync tab to import licensed users.",
+    }

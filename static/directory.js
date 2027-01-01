@@ -2,8 +2,13 @@
 // innerHTML) because names and group titles come from an external system.
 import { endSession, reloadWhenRestored, sandboxFrame, SIGN_OUT_FAILED } from "./common.js";
 import { confirmAction } from "./confirm.js";
-import { emptyRow, initSections } from "./directory-nav.js";
+import { emptyRow, initSections } from "./directory-nav.js?v=connect-3";
 import { moveIndicator } from "./shell.js";
+
+// Connect lives in the console shell at /#connect — keep legacy bookmarks working.
+if (location.hash === "#connect") {
+  location.replace("/#connect");
+}
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
