@@ -219,7 +219,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 **What it means.** Graph heuristic auto-create only treats **disabled** Entra members with **empty `assignedLicenses`** and mail as shared-mailbox candidates. Rooms, equipment, and enabled users are skipped. Existing licensed rows are never auto-promoted to shared.
 
 **What to do.** Confirm the object in Entra matches the heuristic (design
-[shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides.
+[shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. `force` keeps the shared badge even if Exchange later reports a user mailbox. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides. If the manual script reports an empty Send As dump, re-run after Exchange read access is healthy; it will not clear existing delegates from an empty dump.
 
 ## Directory sync reports a conflict for a CSV shared mailbox
 
@@ -227,7 +227,7 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What it means.** Graph and Exchange matching require `source=m365` and a lower-case Entra object id on the employee. CSV-only rows are not linked to directory objects until you attach one.
 
-**What to do.** On **People**, use **Link to Microsoft 365** on that shared row and paste the Entra object id (same id as in the Microsoft 365 admin portal). When Microsoft 365 is connected, SignOps checks that the object exists and that its mail matches the row. You can link the same shared row again if the first id was wrong. Or recreate the row with `POST /api/employees/shared-mailbox` so SignOps stores `source=m365` and `external_id` from the start.
+**What to do.** On **People**, use **Link to Microsoft 365** on that shared row and paste the Entra object id (same id as in the Microsoft 365 admin portal). When Microsoft 365 is connected, SignOps checks that the object exists, that Graph returned mail or a user principal name, and that it matches the row. You can link the same shared row again if the first id was wrong. Or recreate the row with `POST /api/employees/shared-mailbox` so SignOps stores `source=m365` and `external_id` from the start; when Microsoft 365 is connected, create uses the same Graph check.
 
 ## Exchange delegate sync waiting for confirmation (preview)
 

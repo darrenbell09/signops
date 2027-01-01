@@ -969,6 +969,8 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
   auth). **Zero Exchange permissions are ever granted to the SignOps server.**
 - Reads `Get-EXOMailbox` (`SharedMailbox` and, by default, `UserMailbox`) plus
   `Get-EXORecipientPermission` (Send As) and each mailbox’s `GrantSendOnBehalfTo`.
+  An empty successful Send As dump fails closed and does not clear SignOps delegates.
+  Trustees resolve by unique SMTP, object id, or distinguished name only.
 - Diffs against SignOps (`GET /api/employees`, `GET …/shared-mailbox-delegates`) and applies only
   changes (`PATCH` flag, `PUT` delegates). Idempotent.
 - Supports `-WhatIf` for a complete dry-run preview (`[CmdletBinding(SupportsShouldProcess)]`).
@@ -1004,7 +1006,8 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
 
 1. Complete Graph directory connect (certificate on the server).
 2. On Windows, run `scripts/grant-m365-exchange-read.ps1 -AppId <your client id>` (interactive Entra
-   + Exchange admin; refuses Cloud Shell / WSL / Linux / device code).
+   + Exchange admin; refuses Cloud Shell / WSL / Linux / device code). After Exchange sign-in the
+   script checks `Get-ConnectionInformation` and refuses a non-browser or device-code session.
 3. On the SignOps host set `M365_EXCHANGE_DELEGATE_SYNC=1` and `M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com`
    (primary `*.onmicrosoft.com` domain only).
 4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync.

@@ -158,6 +158,18 @@ function Register-SmtpIndexKey {
     }
 }
 
+function Test-UniqueTrusteeIdentity {
+    param([string]$Identity)
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
+    $raw = $Identity.Trim()
+    $key = Normalize-Email $raw
+    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
+    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
+    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
+    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
+    return $false
+}
+
 function Resolve-TrusteeSmtp {
     param(
         [string]$Identity,
@@ -170,9 +182,18 @@ function Resolve-TrusteeSmtp {
     if ($key -and $SmtpByKey.ContainsKey($key)) { return $SmtpByKey[$key] }
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
+    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
+    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
+        $ErrorList.Add("Trustee '$raw' is not a unique SMTP, object id, or distinguished name; refusing to guess.")
+        return ''
+    }
     try {
-        $rec = Get-EXORecipient -Identity $raw -ErrorAction Stop
-        $smtp = Get-PrimarySmtp $rec
+        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        if ($found.Count -ne 1) {
+            $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
+            return ''
+        }
+        $smtp = Get-PrimarySmtp $found[0]
         if ($smtp) { return $smtp }
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
@@ -248,10 +269,11 @@ if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
 }
 
 foreach ($p in $perms) {
-    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $p.AccessControlType) {
+    $act = ''
+    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
         $act = [string]$p.AccessControlType
-        if ($act -and $act -notmatch '(?i)^Allow$') { continue }
     }
+    if ($act -notmatch '(?i)^Allow$') { continue }
     $rights = @($p.AccessRights)
     $hasSendAs = $false
     foreach ($r in $rights) {

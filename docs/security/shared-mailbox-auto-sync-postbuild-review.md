@@ -83,7 +83,22 @@ A separate Claude Opus xhigh re-review of `ddcdba2` started and then errored bef
 
 ## Final re-review verdict: **Pending**
 
-N13 and the Employees/Connect UI items above are closed on this tip. The required fresh, separate, read-only Claude Opus xhigh re-review of the final tip has not been run yet; this document therefore does **not** record an Opus Pass.
+An independent Grok 4.7 xhigh read-only re-review of `9715466` recorded **Fail** (no Highs; H1–H5, N1, and N2 stayed closed). R1–R3 and the security-related Lows R4, R5, R6, R8, and R10 are closed on this branch (see the R-section below). This document does **not** record a Pass; a fresh independent re-review of the new tip has not been run.
+
+## Remediation of Grok 4.7 xhigh findings (R-section)
+
+Independent review of `971546684510736fc2618d70a18c4b260759727e` failed on three Mediums. Those Mediums and the security-related Lows requested for this tip are closed here. Lows R7, R9, R11, R12, and R13 were recorded by that review and are not claimed closed in this section.
+
+| ID | Resolution |
+|---|---|
+| R1 | Manual `scripts/sync-m365-delegates.ps1` fails closed when mailboxes were found and `Get-EXORecipientPermission` returns zero rows. It does not PUT an empty delegate list. Clearing lists still needs an explicit SignOps override, matching the worker. Regression: `test_sync_m365_delegates_refuses_empty_unlimited_send_as_dump`. |
+| R2 | Manual `Resolve-TrusteeSmtp` uses `Test-RecipientNotFound` (ObjectNotFound / ManagementObjectNotFound only). A throttling error whose message contains “not found” stops the script and writes nothing. Regression: `test_r2_manual_script_throttle_not_found_fails_closed`. |
+| R3 | Exchange `UserMailbox` clear skips `shared_mailbox_sync=force` and `exclude`, regardless of `flag_source`. `auto` + `sync`/`exchange` still clears (N4). Regressions: `test_r3_exchange_user_mailbox_skips_clear_when_sync_force`, `test_r3_exchange_user_mailbox_skips_clear_when_sync_exclude`. |
+| R4 | Worker and manual scripts resolve trustees by unique SMTP, object id, or distinguished name only. A display-name `Get-EXORecipient` lookup is refused. Ambiguous multi-recipient lookups fail closed. Regressions: `test_r4_worker_refuses_display_name_trustee`, `test_r4_manual_script_refuses_display_name_trustee`. |
+| R5 | `POST /api/employees/{id}/link-m365` rejects a Graph object with empty mail and empty UPN. Regression: `test_r5_link_m365_rejects_empty_graph_mail_and_upn`. |
+| R6 | Missing or empty `AccessControlType` is not treated as Allow; the row is skipped. Regressions: `test_r6_worker_skips_missing_access_control_type`, `test_r6_manual_script_skips_missing_access_control_type`. |
+| R8 | After `Connect-ExchangeOnline`, the grant script checks `Get-ConnectionInformation` and refuses device-code, certificate, or non-connected sessions. It does not pass `-Device`. Regression: `test_r8_grant_script_refuses_device_code_exchange_sign_in`. |
+| R10 | `POST /api/employees/shared-mailbox` Graph-verifies the object id when Microsoft 365 is configured (found, mail or UPN present, matches posted email). Regression: `test_r10_create_shared_mailbox_verifies_graph_object`. |
 
 ## Remediation of remaining open items (N13 + UI)
 
@@ -96,7 +111,7 @@ Open items that keep PR #65 from being merge-ready on review grounds:
 
 | ID | Status |
 |---|---|
-| Required Opus xhigh re-review of the final tip | Pending. H1–H5, O1–O3, M3–M13, P1–P7, N13, and the UI fixes still need that independent verdict. |
+| Independent re-review of the final tip | Pending. Grok 4.7 xhigh of `9715466` was Fail on R1–R3. Those Mediums and security Lows R4/R5/R6/R8/R10 are closed on this branch; a fresh independent verdict of the new tip is still required. |
 
 Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed.
 

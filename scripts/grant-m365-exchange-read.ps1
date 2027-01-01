@@ -55,6 +55,46 @@ function Assert-InteractiveWindowsAdminHost {
     }
 }
 
+function Assert-ExchangeInteractiveBrowserSignIn {
+    # Get-ConnectionInformation has no TokenCredentialType. Require a live user
+    # session (not certificate / app-only) and refuse Device / DeviceCode markers.
+    if (-not (Get-Command Get-ConnectionInformation -ErrorAction SilentlyContinue)) {
+        throw 'Get-ConnectionInformation is required to verify Exchange sign-in. Device code sign-in is not allowed.'
+    }
+    $info = @(Get-ConnectionInformation)
+    if ($info.Count -lt 1) {
+        throw 'Exchange Online did not report a connection. Device code and non-interactive sign-in are not allowed.'
+    }
+    foreach ($row in $info) {
+        $state = ''
+        if ($row.PSObject.Properties.Name -contains 'State' -and $row.State) {
+            $state = [string]$row.State
+        }
+        if ($state -and $state -notmatch '(?i)^Connected$') {
+            throw 'Exchange sign-in is not connected. Device code and non-interactive sign-in are not allowed.'
+        }
+        if ($row.PSObject.Properties.Name -contains 'TokenStatus' -and $row.TokenStatus) {
+            if ([string]$row.TokenStatus -notmatch '(?i)^Active$') {
+                throw 'Exchange sign-in token is not active. Device code sign-in is not allowed.'
+            }
+        }
+        if ($row.PSObject.Properties.Name -contains 'CertificateAuthentication' -and $row.CertificateAuthentication) {
+            throw 'Exchange sign-in used certificate authentication. This grant script requires interactive browser sign-in.'
+        }
+        if ($row.PSObject.Properties.Name -contains 'TokenCredentialType' -and $row.TokenCredentialType) {
+            $kind = [string]$row.TokenCredentialType
+            if ($kind -ne 'InteractiveBrowser') {
+                throw 'Exchange sign-in did not use a browser. Device code sign-in is not allowed.'
+            }
+        }
+        foreach ($flag in @('Device', 'UseDeviceAuthentication', 'DeviceCode')) {
+            if ($row.PSObject.Properties.Name -contains $flag -and $row.$flag) {
+                throw 'Exchange sign-in used device code. Device code sign-in is not allowed.'
+            }
+        }
+    }
+}
+
 Assert-InteractiveWindowsAdminHost
 
 Write-Host 'SignOps Exchange read grant'
@@ -100,6 +140,7 @@ if (-not $exoSp) {
 Write-Host 'Signing in to Exchange Online (interactive browser)…'
 Import-Module ExchangeOnlineManagement -ErrorAction Stop
 Connect-ExchangeOnline -ShowBanner:$false | Out-Null
+Assert-ExchangeInteractiveBrowserSignIn
 
 # Custom role: parent Mail Recipients, strip to Get-RecipientPermission only.
 $custom = Get-ManagementRole -Identity $CustomRoleName -ErrorAction SilentlyContinue

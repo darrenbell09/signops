@@ -466,6 +466,47 @@ def test_r3_exchange_user_mailbox_skips_clear_when_sync_force(client, admin_env)
         db.close()
 
 
+def test_r3_exchange_user_mailbox_skips_clear_when_sync_exclude(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        ext = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+        emp = models.Employee(
+            organization_id=org.id,
+            email="exclude@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            shared_mailbox_flag_source="exchange",
+            shared_mailbox_sync="exclude",
+            source="m365",
+            external_id=ext,
+        )
+        db.add(emp)
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "exclude@example.com",
+                    "external_id": ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": [],
+                },
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(emp)
+        assert emp.is_shared_mailbox is True
+        assert emp.shared_mailbox_sync == "exclude"
+    finally:
+        db.close()
+
+
 def test_n5_plan_counts_promotion_caused_delegate_removals(client, admin_env):
     import app.db as dbmod
 
@@ -668,3 +709,97 @@ def test_scrub_jwt_in_stderr():
     out = exo.scrub_exchange_stderr(f"bearer {token}")
     assert token not in out
     assert "[redacted]" in out
+
+
+def _configure_m365(monkeypatch):
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    monkeypatch.setenv("M365_CLIENT_SECRET", "test-secret-not-a-real-value")
+    get_settings.cache_clear()
+
+
+def test_r5_link_m365_rejects_empty_graph_mail_and_upn(client, admin_env, monkeypatch):
+    from app.providers.directory_m365 import Microsoft365DirectoryProvider
+    from tests.test_directory_sync import AUTH
+
+    _configure_m365(monkeypatch)
+    monkeypatch.setattr(
+        Microsoft365DirectoryProvider,
+        "lookup_user",
+        lambda self, external_id: {
+            "id": external_id,
+            "mail": "",
+            "user_principal_name": "",
+        },
+    )
+    res = client.post(
+        "/api/employees/import",
+        headers=AUTH,
+        files={"file": ("p.csv", b"email,first_name\nboard@example.com,Board\n", "text/csv")},
+    )
+    assert res.status_code == 200
+    row = next(p for p in client.get("/api/employees", headers=AUTH).json() if p["email"] == "board@example.com")
+    patch = client.patch(
+        f"/api/employees/{row['id']}",
+        headers=AUTH,
+        json={"is_shared_mailbox": True},
+    )
+    assert patch.status_code == 200
+    linked = client.post(
+        f"/api/employees/{row['id']}/link-m365",
+        headers=AUTH,
+        json={"external_id": "11111111-1111-1111-1111-111111111111"},
+    )
+    assert linked.status_code == 400
+    assert "no mail" in linked.json()["detail"].lower()
+    after = client.get("/api/employees", headers=AUTH).json()
+    still = next(p for p in after if p["id"] == row["id"])
+    assert still["source"] != "m365"
+
+
+def test_r10_create_shared_mailbox_verifies_graph_object(client, admin_env, monkeypatch):
+    from app.providers.directory_m365 import Microsoft365DirectoryProvider
+    from tests.test_directory_sync import AUTH
+
+    _configure_m365(monkeypatch)
+    guid = "aaaaaaaa-1111-2222-3333-444444444444"
+
+    def lookup(self, external_id):
+        if external_id == guid:
+            return {"id": guid, "mail": "other@example.com", "user_principal_name": "other@example.com"}
+        return None
+
+    monkeypatch.setattr(Microsoft365DirectoryProvider, "lookup_user", lookup)
+    mismatch = client.post(
+        "/api/employees/shared-mailbox",
+        headers=AUTH,
+        json={"email": "board@example.com", "external_id": guid, "display_name": "Board"},
+    )
+    assert mismatch.status_code == 400
+    missing = client.post(
+        "/api/employees/shared-mailbox",
+        headers=AUTH,
+        json={
+            "email": "board@example.com",
+            "external_id": "bbbbbbbb-1111-2222-3333-444444444444",
+            "display_name": "Board",
+        },
+    )
+    assert missing.status_code == 400
+
+    monkeypatch.setattr(
+        Microsoft365DirectoryProvider,
+        "lookup_user",
+        lambda self, external_id: {
+            "id": external_id,
+            "mail": "board@example.com",
+            "user_principal_name": "board@example.com",
+        },
+    )
+    ok = client.post(
+        "/api/employees/shared-mailbox",
+        headers=AUTH,
+        json={"email": "board@example.com", "external_id": guid, "display_name": "Board"},
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["email"] == "board@example.com"

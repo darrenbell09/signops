@@ -690,6 +690,30 @@ def get_shared_mailbox_delegates(employee_id: int, db: Session = Depends(get_db)
     )
 
 
+def _verify_m365_object_matches_email(external_id: str, email: str) -> None:
+    """When Microsoft 365 is configured, require Graph mail or UPN to match email.
+
+    Empty Graph mail and UPN is rejected (fail closed). Lookup is skipped only when
+    Microsoft 365 directory settings are not configured.
+    """
+    provider = Microsoft365DirectoryProvider()
+    try:
+        if provider.missing_settings():
+            return
+        found = provider.lookup_user(external_id)
+        if found is None:
+            raise HTTPException(400, "That Microsoft 365 object id was not found")
+        graph_mail = (found.get("mail") or found.get("user_principal_name") or "").strip().lower()
+        if not graph_mail:
+            raise HTTPException(400, "That Microsoft 365 object id has no mail or user principal name")
+        if graph_mail != email:
+            raise HTTPException(400, "That Microsoft 365 object id does not match this email")
+    except DirectoryError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    finally:
+        provider.close()
+
+
 @app.post(
     "/api/employees/shared-mailbox",
     response_model=schemas.EmployeeOut,
@@ -703,6 +727,7 @@ def create_shared_mailbox_employee(
     org = _org(db)
     email = str(payload.email).strip().lower()
     external_id = payload.external_id.strip().lower()
+    _verify_m365_object_matches_email(external_id, email)
     clash = (
         db.query(models.Employee)
         .filter(models.Employee.organization_id == org.id, models.Employee.email == email)
@@ -795,19 +820,7 @@ def link_employee_to_m365(
     )
     if clash is not None:
         raise HTTPException(409, "This Microsoft 365 object id is already linked to another person")
-    provider = Microsoft365DirectoryProvider()
-    try:
-        if not provider.missing_settings():
-            found = provider.lookup_user(external_id)
-            if found is None:
-                raise HTTPException(400, "That Microsoft 365 object id was not found")
-            graph_mail = found["mail"] or found["user_principal_name"]
-            if graph_mail and graph_mail != emp.email.lower():
-                raise HTTPException(400, "That Microsoft 365 object id does not match this email")
-    except DirectoryError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    finally:
-        provider.close()
+    _verify_m365_object_matches_email(external_id, emp.email.lower())
     try:
         with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
             emp.source = "m365"
