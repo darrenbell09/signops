@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.config import get_settings
+from app.providers import exchange_fetch
 from app.providers import exchange_m365_readonly as exo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,7 @@ def _clear_settings_cache():
 
 def test_organization_validation():
     assert exo._organization_valid("example.onmicrosoft.com")
-    assert exo._organization_valid("contoso123.onmicrosoft.com")
+    assert exo._organization_valid("example123.onmicrosoft.com")
     assert not exo._organization_valid("https://example.onmicrosoft.com")
     assert not exo._organization_valid("example.com")
     assert not exo._organization_valid("")
@@ -212,8 +213,8 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert ".ToArray()" in text
     assert "Register-SmtpIndexKey" in text
     assert "AccessControlType" in text
-    assert "'DisplayName'" not in text
-    assert "'Alias'" not in text
+    assert "$indexProps = @('PrimarySmtpAddress', 'UserPrincipalName', 'Guid', 'ExternalDirectoryObjectId', 'DistinguishedName')" in text
+    assert "'Alias'" not in text.split("$indexProps", 1)[1].splitlines()[0]
     assert "Get-EXORecipientPermission -Identity" in text
     assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
     assert "Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited" in text
@@ -237,6 +238,7 @@ def test_exchange_scripts_never_pass_upn_to_get_exorecipient_properties():
                 f"{path.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
             )
         assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
+        assert "UserPrincipalName" not in text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
@@ -264,7 +266,7 @@ def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
 
     monkeypatch.setattr(shutil, "which", lambda name: "/bin/pwsh" if name == "pwsh" else None)
     monkeypatch.setattr(
-        exo,
+        exchange_fetch,
         "_resolve_cert_path",
         lambda s: (str(tmp_path / "x.pfx"), exo.CERT_PASSWORD_ENV, "pw"),
     )
@@ -503,7 +505,7 @@ def test_fetch_rejects_string_ok_and_missing_delegates(monkeypatch, tmp_path):
         return lambda argv, **kwargs: _P()
 
     monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
-    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
+    monkeypatch.setattr(exchange_fetch, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
     out_bad = json.dumps(
         {
             "ok": "true",
@@ -680,6 +682,8 @@ def test_run_exchange_delegate_step_commits_before_fetch(monkeypatch):
         )[1],
     )
     monkeypatch.setattr(exo, "_delegates_confirmed", lambda db: True)
+    monkeypatch.setattr(exo, "_delegates_previewed", lambda db: False)
+    monkeypatch.setattr(exo, "stored_preview_fingerprint", lambda db: "")
     monkeypatch.setattr(
         exo,
         "_meta_value",
@@ -719,7 +723,7 @@ def test_fetch_ok_false_raises_missing_permission(monkeypatch, tmp_path):
             return (out, "Access is denied")
 
     monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
-    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
+    monkeypatch.setattr(exchange_fetch, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
     monkeypatch.setattr(exo.subprocess, "Popen", lambda *a, **k: _P())
     with pytest.raises(exo.ExchangeSyncError) as exc:
         exo.fetch_delegates()
@@ -746,7 +750,7 @@ def test_fetch_ok_false_surfaces_json_errors_when_stderr_empty(monkeypatch, tmp_
             return (out, "")
 
     monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
-    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
+    monkeypatch.setattr(exchange_fetch, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
     monkeypatch.setattr(exo.subprocess, "Popen", lambda *a, **k: _P())
     with pytest.raises(exo.ExchangeSyncError) as exc:
         exo.fetch_delegates()
@@ -789,17 +793,23 @@ function global:Get-EXOMailbox {{
     param($ResultSize, $RecipientTypeDetails, $Properties)
   @(
     [pscustomobject]@{{
-      PrimarySmtpAddress = 'board@contoso.example'
-      UserPrincipalName = 'board@contoso.example'
+      PrimarySmtpAddress = 'board@example.com'
+      UserPrincipalName = 'board@example.com'
+      Name = 'Board'
+      Alias = 'board'
+      DisplayName = 'Board Mailbox'
       Guid = '11111111-1111-1111-1111-111111111111'
       ExternalDirectoryObjectId = 'aaaaaaaa-1111-2222-3333-444444444444'
       DistinguishedName = 'CN=Board,OU=x'
       RecipientTypeDetails = 'SharedMailbox'
-      GrantSendOnBehalfTo = @('delegate@contoso.example')
+      GrantSendOnBehalfTo = @('delegate@example.com')
     }},
     [pscustomobject]@{{
-      PrimarySmtpAddress = 'ceo@contoso.example'
-      UserPrincipalName = 'ceo@contoso.example'
+      PrimarySmtpAddress = 'ceo@example.com'
+      UserPrincipalName = 'ceo@example.com'
+      Name = 'Ceo'
+      Alias = 'ceo'
+      DisplayName = 'Casey Executive'
       Guid = '22222222-2222-2222-2222-222222222222'
       ExternalDirectoryObjectId = 'bbbbbbbb-1111-2222-3333-444444444444'
       DistinguishedName = 'CN=Ceo,OU=x'
@@ -818,44 +828,44 @@ function global:Get-EXORecipientPermission {{
     $rows = @{{
         'aaaaaaaa-1111-2222-3333-444444444444' = @(
             [pscustomobject]@{{
-                Identity = 'board@contoso.example'
+                Identity = 'board@example.com'
                 Trustee = 'NT AUTHORITY\SELF'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Allow'
             }},
             [pscustomobject]@{{
-                Identity = 'board@contoso.example'
-                Trustee = 'delegate@contoso.example'
+                Identity = 'board@example.com'
+                Trustee = 'delegate@example.com'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Allow'
             }},
             [pscustomobject]@{{
-                Identity = 'board@contoso.example'
-                Trustee = 'denied@contoso.example'
+                Identity = 'board@example.com'
+                Trustee = 'denied@example.com'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Deny'
             }}
         )
         'bbbbbbbb-1111-2222-3333-444444444444' = @(
             [pscustomobject]@{{
-                Identity = 'ceo@contoso.example'
-                Trustee = 'delegate@contoso.example'
+                Identity = 'ceo@example.com'
+                Trustee = 'delegate@example.com'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Allow'
             }}
         )
-        'board@contoso.example' = @(
+        'board@example.com' = @(
             [pscustomobject]@{{
-                Identity = 'board@contoso.example'
-                Trustee = 'delegate@contoso.example'
+                Identity = 'board@example.com'
+                Trustee = 'delegate@example.com'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Allow'
             }}
         )
-        'ceo@contoso.example' = @(
+        'ceo@example.com' = @(
             [pscustomobject]@{{
-                Identity = 'ceo@contoso.example'
-                Trustee = 'delegate@contoso.example'
+                Identity = 'ceo@example.com'
+                Trustee = 'delegate@example.com'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Allow'
             }}
@@ -867,8 +877,8 @@ function global:Get-EXORecipientPermission {{
 
 function global:Get-EXORecipient {{
     param([string]$Identity, $Properties)
-    if ($Identity -eq 'delegate@contoso.example') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }}
+    if ($Identity -eq 'delegate@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com' }}
     }}
     throw "not found: $Identity"
 }}
@@ -928,10 +938,10 @@ def test_exchange_readonly_script_mock_success(tmp_path):
     assert payload["errors"] == []
     assert len(payload["mailboxes"]) == 2
     by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
-    assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
-    assert "denied@contoso.example" not in by_smtp["board@contoso.example"]["delegates"]
-    assert "delegate@contoso.example" in by_smtp["ceo@contoso.example"]["delegates"]
-    assert by_smtp["ceo@contoso.example"]["recipient_type"] == "UserMailbox"
+    assert "delegate@example.com" in by_smtp["board@example.com"]["delegates"]
+    assert "denied@example.com" not in by_smtp["board@example.com"]["delegates"]
+    assert "delegate@example.com" in by_smtp["ceo@example.com"]["delegates"]
+    assert by_smtp["ceo@example.com"]["recipient_type"] == "UserMailbox"
 
 
 @needs_pwsh
@@ -983,21 +993,21 @@ def test_exchange_readonly_script_ignores_system_recipient_rows(tmp_path):
                     )
                 }
                 $key = [string]$Identity
-                if ($key -eq 'aaaaaaaa-1111-2222-3333-444444444444' -or $key -eq 'board@contoso.example') {
+                if ($key -eq 'aaaaaaaa-1111-2222-3333-444444444444' -or $key -eq 'board@example.com') {
                     return @(
                         [pscustomobject]@{
-                            Identity = 'board@contoso.example'
-                            Trustee = 'delegate@contoso.example'
+                            Identity = 'board@example.com'
+                            Trustee = 'delegate@example.com'
                             AccessRights = @('SendAs')
                             AccessControlType = 'Allow'
                         }
                     )
                 }
-                if ($key -eq 'bbbbbbbb-1111-2222-3333-444444444444' -or $key -eq 'ceo@contoso.example') {
+                if ($key -eq 'bbbbbbbb-1111-2222-3333-444444444444' -or $key -eq 'ceo@example.com') {
                     return @(
                         [pscustomobject]@{
-                            Identity = 'ceo@contoso.example'
-                            Trustee = 'delegate@contoso.example'
+                            Identity = 'ceo@example.com'
+                            Trustee = 'delegate@example.com'
                             AccessRights = @('SendAs')
                             AccessControlType = 'Allow'
                         }
@@ -1027,20 +1037,20 @@ def test_r4_worker_resolves_unique_display_name_send_on_behalf(tmp_path):
     """Live GrantSendOnBehalfTo often returns names; unique Get-EXORecipient is accepted."""
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = base.replace(
-        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @('delegate@example.com')",
         "GrantSendOnBehalfTo = @('Support Test')",
     ).replace(
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
-    if ($Identity -eq 'delegate@contoso.example') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    if ($Identity -eq 'delegate@example.com') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com' }
     }
     throw "not found: $Identity"
 }""",
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
-    if ($Identity -eq 'delegate@contoso.example' -or $Identity -eq 'Support Test') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    if ($Identity -eq 'delegate@example.com' -or $Identity -eq 'Support Test') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com'; DisplayName = 'Support Test'; Name = 'Support Test' }
     }
     throw "not found: $Identity"
 }""",
@@ -1052,13 +1062,13 @@ def test_r4_worker_resolves_unique_display_name_send_on_behalf(tmp_path):
     payload = json.loads(data["json"])
     assert payload["ok"] is True, payload
     by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
-    assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
+    assert "delegate@example.com" in by_smtp["board@example.com"]["delegates"]
     board_perm_pairs = {
-        (p["email"], p["permission"]) for p in by_smtp["board@contoso.example"]["permissions"]
+        (p["email"], p["permission"]) for p in by_smtp["board@example.com"]["permissions"]
     }
     # Same delegate may hold both rights; permissions lists every (delegate, right) pair.
-    assert ("delegate@contoso.example", "Send As") in board_perm_pairs
-    assert ("delegate@contoso.example", "Send on Behalf") in board_perm_pairs
+    assert ("delegate@example.com", "Send As") in board_perm_pairs
+    assert ("delegate@example.com", "Send on Behalf") in board_perm_pairs
 
 
 @needs_pwsh
@@ -1072,11 +1082,11 @@ def test_worker_lists_both_send_as_and_send_on_behalf_for_same_delegate(tmp_path
     payload = json.loads(data["json"])
     assert payload["ok"] is True, payload
     by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
-    board = by_smtp["board@contoso.example"]
-    assert board["delegates"] == ["delegate@contoso.example"]
+    board = by_smtp["board@example.com"]
+    assert board["delegates"] == ["delegate@example.com"]
     pairs = [(p["email"], p["permission"]) for p in board["permissions"]]
-    assert pairs.count(("delegate@contoso.example", "Send As")) == 1
-    assert pairs.count(("delegate@contoso.example", "Send on Behalf")) == 1
+    assert pairs.count(("delegate@example.com", "Send As")) == 1
+    assert pairs.count(("delegate@example.com", "Send on Behalf")) == 1
     assert len(pairs) == 2
 
 
@@ -1084,20 +1094,20 @@ def test_worker_lists_both_send_as_and_send_on_behalf_for_same_delegate(tmp_path
 def test_r4_worker_refuses_ambiguous_display_name_trustee(tmp_path):
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = base.replace(
-        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @('delegate@example.com')",
         "GrantSendOnBehalfTo = @('Alex Rivera')",
     ).replace(
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
-    if ($Identity -eq 'delegate@contoso.example') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    if ($Identity -eq 'delegate@example.com') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com' }
     }
     throw "not found: $Identity"
 }""",
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
-    if ($Identity -eq 'delegate@contoso.example') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    if ($Identity -eq 'delegate@example.com') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com' }
     }
     if ($Identity -eq 'Alex Rivera') {
         return @(
@@ -1122,24 +1132,24 @@ def test_r4_worker_refuses_ambiguous_display_name_trustee(tmp_path):
 def test_r4_worker_resolves_unique_display_name_send_as_trustee(tmp_path):
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = base.replace(
-        "Trustee = 'delegate@contoso.example'",
+        "Trustee = 'delegate@example.com'",
         "Trustee = 'Support Test'",
         1,
     ).replace(
-        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @('delegate@example.com')",
         "GrantSendOnBehalfTo = @()",
     ).replace(
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
-    if ($Identity -eq 'delegate@contoso.example') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    if ($Identity -eq 'delegate@example.com') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com' }
     }
     throw "not found: $Identity"
 }""",
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
     if ($Identity -eq 'Support Test') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@example.com'; UserPrincipalName = 'delegate@example.com'; DisplayName = 'Support Test'; Name = 'Support Test' }
     }
     throw "not found: $Identity"
 }""",
@@ -1151,21 +1161,21 @@ def test_r4_worker_resolves_unique_display_name_send_as_trustee(tmp_path):
     payload = json.loads(data["json"])
     assert payload["ok"] is True, payload
     by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
-    assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
+    assert "delegate@example.com" in by_smtp["board@example.com"]["delegates"]
 
 
 @needs_pwsh
 def test_r6_worker_skips_missing_access_control_type(tmp_path):
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = base.replace(
-        """                Trustee = 'delegate@contoso.example'
+        """                Trustee = 'delegate@example.com'
                 AccessRights = @('SendAs')
                 AccessControlType = 'Allow'""",
-        """                Trustee = 'delegate@contoso.example'
+        """                Trustee = 'delegate@example.com'
                 AccessRights = @('SendAs')""",
         1,
     ).replace(
-        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @('delegate@example.com')",
         "GrantSendOnBehalfTo = @()",
     )
     out = _pwsh_file(runner, tmp_path)
@@ -1174,9 +1184,9 @@ def test_r6_worker_skips_missing_access_control_type(tmp_path):
     payload = json.loads(data["json"])
     assert payload["ok"] is True
     by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
-    assert "delegate@contoso.example" not in by_smtp["board@contoso.example"]["delegates"]
+    assert "delegate@example.com" not in by_smtp["board@example.com"]["delegates"]
     # Other in-scope mailboxes still keep their Allow Send As rows.
-    assert "delegate@contoso.example" in by_smtp["ceo@contoso.example"]["delegates"]
+    assert "delegate@example.com" in by_smtp["ceo@example.com"]["delegates"]
 
 
 @needs_pwsh

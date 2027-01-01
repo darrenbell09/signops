@@ -974,7 +974,8 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
   for a mailbox that already has delegates, the script fails closed and does not PUT
   an empty list. Trustees resolve by SMTP, object id, or distinguished name when present,
   otherwise by a unique `Get-EXORecipient` match (display-name-like `GrantSendOnBehalfTo`
-  values are accepted only when exactly one recipient is returned).
+  values are accepted only when exactly one recipient is returned and a returned identifier
+  matches the lookup key). Name lookups that are ObjectNotFound fail closed.
 - Diffs against SignOps (`GET /api/employees`, `GET …/shared-mailbox-delegates`) and applies only
   changes (`PATCH` flag, `PUT` delegates). Idempotent.
 - Supports `-WhatIf` for a complete dry-run preview (`[CmdletBinding(SupportsShouldProcess)]`).
@@ -1027,7 +1028,8 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
 4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync.
    The Docker image copies `scripts/`; add `pwsh` and the Exchange module if this container runs (B).
 5. The first successful Exchange read is always a **preview** (`exchange_status=preview`) and does
-   not change delegates, even if the confirm box is checked on that run. On Directory sync, open
+   not change delegates, even if the confirm box is checked on that run. The preview audit and run
+   error include mailbox and delegate emails (truncated with `(+N more)` when needed). On Directory sync, open
    **Review delegates** on the preview run (or re-run with **Confirm Exchange delegate changes after
    reviewing a preview**). Confirm applies only when the plan, current SignOps mappings, and
    projected shared flags still match that preview, including after the org is already confirmed.

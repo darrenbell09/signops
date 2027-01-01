@@ -190,6 +190,52 @@ function Assert-CustomRoleEntries {
     }
 }
 
+function Assert-ExactRoleGroup {
+    param(
+        $RoleGroup,
+        [string]$RoleGroupName,
+        [string]$CustomRoleName
+    )
+    $roles = @($RoleGroup.Roles | ForEach-Object { [string]$_ })
+    $expected = @('View-Only Recipients', $CustomRoleName) | Sort-Object
+    $actual = @($roles | Sort-Object)
+    if ($actual.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $actual)) {
+        $foundRoles = ($roles -join ', ')
+        throw "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. Found: $foundRoles. Remove extra roles before re-running."
+    }
+}
+
+function Assert-ServicePrincipalReadOnlyAssignments {
+    param(
+        $ServicePrincipal,
+        [string]$CustomRoleName,
+        [string]$RoleGroupName
+    )
+    $allowedRoles = @('View-Only Recipients', $CustomRoleName, $RoleGroupName)
+    try {
+        $otherAssignments = @(
+            Get-ManagementRoleAssignment -RoleAssignee $ServicePrincipal.Identity -ErrorAction Stop |
+                Where-Object { $allowedRoles -notcontains [string]$_.Role }
+        )
+    } catch {
+        throw "Could not read Exchange role assignments for the SignOps service principal. $($_.Exception.Message)"
+    }
+    if ($otherAssignments.Count -gt 0) {
+        $names = ($otherAssignments | ForEach-Object { $_.Role }) -join ', '
+        throw "Service principal already has Exchange role assignment(s) outside '$RoleGroupName': $names. Resolve these before granting SignOps read-only access."
+    }
+}
+
+function New-SignOpsExchangeRoleGroup {
+    param(
+        [string]$RoleGroupName,
+        [string]$CustomRoleName
+    )
+    # EXO V3: -Id is Security & Compliance only; never pass it (warning: not enabled).
+    $roleNames = [string[]]@('View-Only Recipients', $CustomRoleName)
+    New-RoleGroup -Name $RoleGroupName -Roles $roleNames | Out-Null
+}
+
 function Ensure-OrganizationCustomization {
     if (-not (Get-Command Get-OrganizationConfig -ErrorAction SilentlyContinue)) {
         throw 'Get-OrganizationConfig is required to detect a dehydrated Exchange organization.'
@@ -315,18 +361,10 @@ Write-Host "Verified custom role entries: Get-RecipientPermission only."
 $rg = Get-RoleGroup -Identity $RoleGroupName -ErrorAction SilentlyContinue
 if (-not $rg) {
     Write-Host "Creating role group '$RoleGroupName'…"
-    # EXO V3: -Id is Security & Compliance only; never pass it (warning: not enabled).
-    $roleNames = [string[]]@('View-Only Recipients', $CustomRoleName)
-    New-RoleGroup -Name $RoleGroupName -Roles $roleNames | Out-Null
+    New-SignOpsExchangeRoleGroup -RoleGroupName $RoleGroupName -CustomRoleName $CustomRoleName
     $rg = Get-RoleGroup -Identity $RoleGroupName -ErrorAction Stop
 }
-$roles = @($rg.Roles | ForEach-Object { [string]$_ })
-$expected = @('View-Only Recipients', $CustomRoleName) | Sort-Object
-$actual = @($roles | Sort-Object)
-if ($actual.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $actual)) {
-    $foundRoles = ($roles -join ', ')
-    throw "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. Found: $foundRoles. Remove extra roles before re-running."
-}
+Assert-ExactRoleGroup -RoleGroup $rg -RoleGroupName $RoleGroupName -CustomRoleName $CustomRoleName
 
 # Exchange service principal object (Enterprise application object id).
 $exoAppSp = Get-ServicePrincipal -ErrorAction SilentlyContinue | Where-Object { $_.AppId -eq $AppId }
@@ -350,19 +388,7 @@ foreach ($m in @(Get-RoleGroupMember -Identity $RoleGroupName -ResultSize Unlimi
         break
     }
 }
-$allowedRoles = @('View-Only Recipients', $CustomRoleName, $RoleGroupName)
-try {
-    $otherAssignments = @(
-        Get-ManagementRoleAssignment -RoleAssignee $exoAppSp.Identity -ErrorAction Stop |
-            Where-Object { $allowedRoles -notcontains [string]$_.Role }
-    )
-} catch {
-    throw "Could not read Exchange role assignments for the SignOps service principal. $($_.Exception.Message)"
-}
-if ($otherAssignments.Count -gt 0) {
-    $names = ($otherAssignments | ForEach-Object { $_.Role }) -join ', '
-    throw "Service principal already has Exchange role assignment(s) outside '$RoleGroupName': $names. Resolve these before granting SignOps read-only access."
-}
+Assert-ServicePrincipalReadOnlyAssignments -ServicePrincipal $exoAppSp -CustomRoleName $CustomRoleName -RoleGroupName $RoleGroupName
 
 $existing = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -All |
     Where-Object { $_.AppRoleId -eq $exoManageAsAppRoleId -and $_.ResourceId -eq $exoSp.Id }

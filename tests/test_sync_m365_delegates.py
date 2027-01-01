@@ -71,29 +71,29 @@ function global:Get-EXOMailbox {{
     param($ResultSize, $RecipientTypeDetails, $Properties)
     @(
         [pscustomobject]@{{
-            PrimarySmtpAddress = 'board@contoso.example'
-            UserPrincipalName = 'board@contoso.example'
+            PrimarySmtpAddress = 'board@example.com'
+            UserPrincipalName = 'board@example.com'
             Alias = 'board'
             Name = 'Board'
             DisplayName = 'Board Mailbox'
-            Identity = 'board@contoso.example'
+            Identity = 'board@example.com'
             DistinguishedName = 'CN=Board,OU=x'
             Guid = '11111111-1111-1111-1111-111111111111'
             ExternalDirectoryObjectId = 'aaaaaaaa-1111-2222-3333-444444444444'
             RecipientTypeDetails = 'SharedMailbox'
-            GrantSendOnBehalfTo = @('ceo@contoso.example')
+            GrantSendOnBehalfTo = @('ceo@example.com')
         }},
         [pscustomobject]@{{
-            PrimarySmtpAddress = 'ceo@contoso.example'
-            UserPrincipalName = 'ceo@contoso.example'
+            PrimarySmtpAddress = 'ceo@example.com'
+            UserPrincipalName = 'ceo@example.com'
             Alias = 'ceo'
             Name = 'Casey Executive'
             DisplayName = 'Casey Executive'
-            Identity = 'ceo@contoso.example'
+            Identity = 'ceo@example.com'
             DistinguishedName = 'CN=Casey,OU=x'
             Guid = '22222222-2222-2222-2222-222222222222'
             RecipientTypeDetails = 'UserMailbox'
-            GrantSendOnBehalfTo = @('ea@contoso.example')
+            GrantSendOnBehalfTo = @('ea@example.com')
         }}
     )
 }}
@@ -102,20 +102,20 @@ function global:Get-EXORecipientPermission {{
     param($ResultSize, $Identity)
     @(
         [pscustomobject]@{{
-            Identity = 'board@contoso.example'
+            Identity = 'board@example.com'
             Trustee = 'NT AUTHORITY\SELF'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'
         }},
         [pscustomobject]@{{
-            Identity = 'board@contoso.example'
-            Trustee = 'ceo@contoso.example'
+            Identity = 'board@example.com'
+            Trustee = 'ceo@example.com'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'
         }},
         [pscustomobject]@{{
-            Identity = 'ceo@contoso.example'
-            Trustee = 'ea@contoso.example'
+            Identity = 'ceo@example.com'
+            Trustee = 'ea@example.com'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'
         }}
@@ -125,10 +125,10 @@ function global:Get-EXORecipientPermission {{
 function global:Get-EXORecipient {{
     param([string]$Identity, $Properties)
     if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example'; UserPrincipalName = 'ceo@contoso.example' }}
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; UserPrincipalName = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
     }}
-    if ($Identity -eq 'ea@contoso.example') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
+    if ($Identity -eq 'ea@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
     }}
     throw "recipient not found: $Identity"
 }}
@@ -154,9 +154,9 @@ function global:Invoke-RestMethod {{
     }}
     if ($Uri -match '/api/employees$' -and $Method -eq 'GET') {{
         return @(
-            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $false }},
-            [pscustomobject]@{{ id = 2; email = 'ceo@contoso.example'; is_shared_mailbox = $false }},
-            [pscustomobject]@{{ id = 3; email = 'ea@contoso.example'; is_shared_mailbox = $false }}
+            [pscustomobject]@{{ id = 1; email = 'board@example.com'; is_shared_mailbox = $false }},
+            [pscustomobject]@{{ id = 2; email = 'ceo@example.com'; is_shared_mailbox = $false }},
+            [pscustomobject]@{{ id = 3; email = 'ea@example.com'; is_shared_mailbox = $false }}
         )
     }}
     if ($Uri -match '/api/employees/(\d+)/shared-mailbox-delegates$' -and $Method -eq 'GET') {{
@@ -239,7 +239,7 @@ def test_sync_m365_delegates_apply_patches_and_puts(tmp_path):
 @needs_pwsh
 def test_sync_m365_delegates_creates_missing_shared_mailbox(tmp_path):
     no_board = MOCK_AND_RUN.replace(
-        "            [pscustomobject]@{{ id = 1; email = 'board@contoso.example'; is_shared_mailbox = $false }},\n",
+        "            [pscustomobject]@{{ id = 1; email = 'board@example.com'; is_shared_mailbox = $false }},\n",
         "",
     )
     runner = no_board.format(script=SCRIPT.as_posix(), extra_args="")
@@ -303,16 +303,16 @@ def test_sync_m365_delegates_rejects_non_local_http(tmp_path):
 @needs_pwsh
 def test_r2_manual_script_throttle_not_found_fails_closed(tmp_path):
     runner = MOCK_AND_RUN.replace(
-        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('ceo@example.com')",
         "GrantSendOnBehalfTo = @('CN=Casey,OU=missing')",
     ).replace(
         """function global:Get-EXORecipient {{
     param([string]$Identity, $Properties)
     if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example'; UserPrincipalName = 'ceo@contoso.example' }}
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; UserPrincipalName = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
     }}
-    if ($Identity -eq 'ea@contoso.example') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
+    if ($Identity -eq 'ea@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
     }}
     throw "recipient not found: $Identity"
 }}""",
@@ -338,30 +338,46 @@ def test_r2_manual_script_throttle_not_found_fails_closed(tmp_path):
 
 @needs_pwsh
 def test_r4_manual_script_resolves_unique_display_name_trustee(tmp_path):
+    """L2: isolate Send on Behalf unique-name resolution; Send As must not carry the PUT."""
     runner = MOCK_AND_RUN.replace(
-        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('ceo@example.com')",
         "GrantSendOnBehalfTo = @('Support Test')",
+    ).replace(
+        """        [pscustomobject]@{{
+            Identity = 'board@example.com'
+            Trustee = 'ceo@example.com'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
+        }},
+""",
+        "",
     )
     out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
     assert data["error"] is None, data
-    assert any(c["Method"].upper() == "PUT" for c in data["calls"])
+    board_puts = [
+        c
+        for c in data["calls"]
+        if c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/1/shared-mailbox-delegates")
+    ]
+    assert board_puts, data
+    assert board_puts[0]["Body"]["delegate_ids"] == [2]
 
 
 @needs_pwsh
 def test_r4_manual_script_refuses_ambiguous_display_name_trustee(tmp_path):
     runner = MOCK_AND_RUN.replace(
-        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('ceo@example.com')",
         "GrantSendOnBehalfTo = @('Alex Rivera')",
     ).replace(
         """function global:Get-EXORecipient {{
     param([string]$Identity, $Properties)
     if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example'; UserPrincipalName = 'ceo@contoso.example' }}
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; UserPrincipalName = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
     }}
-    if ($Identity -eq 'ea@contoso.example') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
+    if ($Identity -eq 'ea@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
     }}
     throw "recipient not found: $Identity"
 }}""",
@@ -373,8 +389,8 @@ def test_r4_manual_script_refuses_ambiguous_display_name_trustee(tmp_path):
             [pscustomobject]@{{ PrimarySmtpAddress = 'alex2@example.com' }}
         )
     }}
-    if ($Identity -eq 'ea@contoso.example') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
+    if ($Identity -eq 'ea@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
     }}
     throw "recipient not found: $Identity"
 }}""",
@@ -391,13 +407,13 @@ def test_r4_manual_script_refuses_ambiguous_display_name_trustee(tmp_path):
 @needs_pwsh
 def test_r6_manual_script_skips_missing_access_control_type(tmp_path):
     runner = MOCK_AND_RUN.replace(
-        """            Trustee = 'ea@contoso.example'
+        """            Trustee = 'ea@example.com'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'""",
-        """            Trustee = 'ea@contoso.example'
+        """            Trustee = 'ea@example.com'
             AccessRights = @('SendAs')""",
     ).replace(
-        "GrantSendOnBehalfTo = @('ea@contoso.example')",
+        "GrantSendOnBehalfTo = @('ea@example.com')",
         "GrantSendOnBehalfTo = @()",
     )
     out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
@@ -425,12 +441,12 @@ def test_l1_manual_script_refuses_missing_access_control_type_wipe(tmp_path):
         $eid = [int]$Matches[1]
         $delegates = @()
         if ($eid -eq 1) {{
-            $delegates = @([pscustomobject]@{{ employee_id = 2; email = 'ceo@contoso.example' }})
+            $delegates = @([pscustomobject]@{{ employee_id = 2; email = 'ceo@example.com' }})
         }}
         return [pscustomobject]@{{ shared_employee_id = $eid; is_shared_mailbox = $false; delegates = $delegates }}
     }}""",
     ).replace(
-        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('ceo@example.com')",
         "GrantSendOnBehalfTo = @()",
     )
     out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
@@ -448,16 +464,16 @@ def test_l1_manual_script_refuses_missing_access_control_type_wipe(tmp_path):
 def test_l2_manual_script_skips_partial_plan_when_access_control_type_omitted(tmp_path):
     """Omitted AccessControlType must not PUT a shorter delegate list for that mailbox."""
     runner = MOCK_AND_RUN.replace(
-        """            Trustee = 'ceo@contoso.example'
+        """            Trustee = 'ceo@example.com'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'""",
-        """            Trustee = 'ceo@contoso.example'
+        """            Trustee = 'ceo@example.com'
             AccessRights = @('SendAs')""",
     ).replace(
-        """            Trustee = 'ea@contoso.example'
+        """            Trustee = 'ea@example.com'
             AccessRights = @('SendAs')
             AccessControlType = 'Allow'""",
-        """            Trustee = 'ea@contoso.example'
+        """            Trustee = 'ea@example.com'
             AccessRights = @('SendAs')""",
         1,
     ).replace(
@@ -469,8 +485,8 @@ def test_l2_manual_script_skips_partial_plan_when_access_control_type_omitted(tm
         $delegates = @()
         if ($eid -eq 1) {{
             $delegates = @(
-                [pscustomobject]@{{ employee_id = 2; email = 'ceo@contoso.example' }},
-                [pscustomobject]@{{ employee_id = 3; email = 'ea@contoso.example' }}
+                [pscustomobject]@{{ employee_id = 2; email = 'ceo@example.com' }},
+                [pscustomobject]@{{ employee_id = 3; email = 'ea@example.com' }}
             )
         }}
         return [pscustomobject]@{{ shared_employee_id = $eid; is_shared_mailbox = $false; delegates = $delegates }}
