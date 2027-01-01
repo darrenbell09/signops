@@ -56,6 +56,13 @@ def test_confirm_modals_share_centered_520_layout():
     assert "dialog.modal > *" in css
 
 
+def test_checkboxes_draw_a_visible_box():
+    css = read("styles.css")
+    assert "Basecoat zeroes borders" in css
+    assert "input[type=\"checkbox\"]:checked" in css
+    assert "var(--so-accent)" in css[css.index("input[type=\"checkbox\"]:checked") :][:280]
+
+
 def test_directory_provider_card_is_compact_and_single_tenant():
     js = code("directory.js")
     css = read("console.css")
