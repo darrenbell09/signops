@@ -146,17 +146,30 @@ def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
     monkeypatch.setenv("PWSH", "/bin/pwsh")
     captured = {}
 
-    def fake_run(argv, **kwargs):
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/pwsh" if name == "pwsh" else None)
+    monkeypatch.setattr(
+        exo,
+        "_resolve_cert_path",
+        lambda s: (str(tmp_path / "x.pfx"), exo.CERT_PASSWORD_ENV, "pw"),
+    )
+
+    class _Proc:
+        pid = 999
+        returncode = 1
+
+        def communicate(self, timeout=None):
+            return ("", "fail")
+
+    def fake_popen(argv, **kwargs):
         captured["argv"] = argv
         captured["shell"] = kwargs.get("shell")
-        raise exo.ExchangeSyncError("unavailable", "stopped")
+        captured["start_new_session"] = kwargs.get("start_new_session")
+        return _Proc()
 
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/pwsh" if name == "pwsh" else None)
-    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: (str(tmp_path / "x.pfx"), None))
-    monkeypatch.setattr(exo.subprocess, "run", fake_run)
+    monkeypatch.setattr(exo.subprocess, "Popen", fake_popen)
     with pytest.raises(exo.ExchangeSyncError):
         exo.fetch_delegates()
-    assert captured["shell"] is False
+    assert captured.get("shell") is False
     assert captured["argv"][0] == "/bin/pwsh"
     assert "-File" in captured["argv"]
     assert "-Command" not in captured["argv"]
@@ -209,16 +222,18 @@ def test_apply_shared_mailbox_and_user_mailbox_delegates(client, admin_env):
     db = SessionLocal()
     try:
         org = db.query(models.Organization).first()
+        board_ext = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        ceo_ext = "cccccccc-cccc-cccc-cccc-cccccccccccc"
         shared = models.Employee(
             organization_id=org.id, email="board@example.com", active=True, is_shared_mailbox=True,
-            source="m365", external_id="b1",
+            source="m365", external_id=board_ext,
         )
         user = models.Employee(
             organization_id=org.id, email="ceo@example.com", active=True, is_shared_mailbox=False,
-            source="m365", external_id="c1",
+            source="m365", external_id=ceo_ext,
         )
         delegate = models.Employee(
-            organization_id=org.id, email="ea@example.com", active=True, source="m365", external_id="e1",
+            organization_id=org.id, email="ea@example.com", active=True, source="m365", external_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
         )
         db.add_all([shared, user, delegate])
         db.commit()
@@ -227,8 +242,18 @@ def test_apply_shared_mailbox_and_user_mailbox_delegates(client, admin_env):
             "errors": [],
             "skipped_unknown_delegates": 0,
             "mailboxes": [
-                {"smtp": "board@example.com", "recipient_type": "SharedMailbox", "delegates": ["ea@example.com"]},
-                {"smtp": "ceo@example.com", "recipient_type": "UserMailbox", "delegates": ["ea@example.com"]},
+                {
+                    "smtp": "board@example.com",
+                    "external_id": board_ext,
+                    "recipient_type": "SharedMailbox",
+                    "delegates": ["ea@example.com"],
+                },
+                {
+                    "smtp": "ceo@example.com",
+                    "external_id": ceo_ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": ["ea@example.com"],
+                },
             ],
         }
         exo.apply_delegate_snapshot(db, org, payload)
@@ -263,15 +288,13 @@ def test_resolve_cert_path_accepts_combined_pem(tmp_path):
         m365_tenant_id="11111111-1111-1111-1111-111111111111",
         m365_client_id="22222222-2222-2222-2222-222222222222",
     )
-    pfx_path, env_name = exo._resolve_cert_path(settings)
+    pfx_path, env_name, _pw = exo._resolve_cert_path(settings)
     try:
         assert Path(pfx_path).is_file()
         assert env_name == exo.CERT_PASSWORD_ENV
-        assert env_name in __import__("os").environ
         assert Path(pfx_path).stat().st_mode & 0o777 == 0o600
     finally:
         Path(pfx_path).unlink(missing_ok=True)
-        __import__("os").environ.pop(exo.CERT_PASSWORD_ENV, None)
 
 
 def test_apply_delegate_snapshot_rolls_back_partial(client, admin_env, monkeypatch):
@@ -281,16 +304,18 @@ def test_apply_delegate_snapshot_rolls_back_partial(client, admin_env, monkeypat
     db = SessionLocal()
     try:
         org = db.query(models.Organization).first()
+        board_ext = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        ceo_ext = "cccccccc-cccc-cccc-cccc-cccccccccccc"
         shared = models.Employee(
             organization_id=org.id, email="board@example.com", active=True, is_shared_mailbox=True,
-            source="m365", external_id="b1",
+            source="m365", external_id=board_ext,
         )
         user = models.Employee(
             organization_id=org.id, email="ceo@example.com", active=True, is_shared_mailbox=False,
-            source="m365", external_id="c1",
+            source="m365", external_id=ceo_ext,
         )
         delegate = models.Employee(
-            organization_id=org.id, email="ea@example.com", active=True, source="m365", external_id="e1",
+            organization_id=org.id, email="ea@example.com", active=True, source="m365", external_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
         )
         db.add_all([shared, user, delegate])
         db.commit()
@@ -313,8 +338,18 @@ def test_apply_delegate_snapshot_rolls_back_partial(client, admin_env, monkeypat
             "errors": [],
             "skipped_unknown_delegates": 0,
             "mailboxes": [
-                {"smtp": "board@example.com", "recipient_type": "SharedMailbox", "delegates": ["ea@example.com"]},
-                {"smtp": "ceo@example.com", "recipient_type": "UserMailbox", "delegates": ["ea@example.com"]},
+                {
+                    "smtp": "board@example.com",
+                    "external_id": board_ext,
+                    "recipient_type": "SharedMailbox",
+                    "delegates": ["ea@example.com"],
+                },
+                {
+                    "smtp": "ceo@example.com",
+                    "external_id": ceo_ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": ["ea@example.com"],
+                },
             ],
         }
         with pytest.raises(exo.ExchangeSyncError):
@@ -337,27 +372,33 @@ def test_fetch_rejects_string_ok_and_missing_delegates(monkeypatch, tmp_path):
     pem.write_bytes(b"placeholder")
     monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
 
-    def fake_run_string_ok(argv, **kwargs):
-        out = json.dumps(
-            {
-                "ok": "true",
-                "errors": [],
-                "mailboxes": [{"smtp": "a@example.com", "recipient_type": "SharedMailbox", "delegates": []}],
-            }
-        )
-        return subprocess.CompletedProcess(argv, 0, out, "")
+    def popen_factory(stdout: str, returncode: int = 0):
+        class _P:
+            pid = 1
+            returncode = returncode
+
+            def communicate(self, timeout=None):
+                return (stdout, "")
+
+        return lambda argv, **kwargs: _P()
 
     monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
-    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", None))
-    monkeypatch.setattr(exo.subprocess, "run", fake_run_string_ok)
+    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
+    out_bad = json.dumps(
+        {
+            "ok": "true",
+            "errors": [],
+            "mailboxes": [{"smtp": "a@example.com", "recipient_type": "SharedMailbox", "delegates": []}],
+        }
+    )
+    monkeypatch.setattr(exo.subprocess, "Popen", popen_factory(out_bad))
     with pytest.raises(exo.ExchangeSyncError):
         exo.fetch_delegates()
 
-    def fake_run_missing_delegates(argv, **kwargs):
-        out = json.dumps({"ok": True, "errors": [], "mailboxes": [{"smtp": "a@example.com", "recipient_type": "SharedMailbox"}]})
-        return subprocess.CompletedProcess(argv, 0, out, "")
-
-    monkeypatch.setattr(exo.subprocess, "run", fake_run_missing_delegates)
+    out_missing = json.dumps(
+        {"ok": True, "errors": [], "mailboxes": [{"smtp": "a@example.com", "recipient_type": "SharedMailbox"}]}
+    )
+    monkeypatch.setattr(exo.subprocess, "Popen", popen_factory(out_missing))
     with pytest.raises(exo.ExchangeSyncError):
         exo.fetch_delegates()
 
@@ -398,13 +439,15 @@ def test_apply_delegate_snapshot_sets_shared_flags_before_delegate_checks(client
     db = SessionLocal()
     try:
         org = db.query(models.Organization).first()
+        board_ext = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        ceo_ext = "cccccccc-cccc-cccc-cccc-cccccccccccc"
         board = models.Employee(
             organization_id=org.id,
             email="board@example.com",
             active=True,
             is_shared_mailbox=False,
             source="m365",
-            external_id="b1",
+            external_id=board_ext,
         )
         ceo = models.Employee(
             organization_id=org.id,
@@ -412,7 +455,7 @@ def test_apply_delegate_snapshot_sets_shared_flags_before_delegate_checks(client
             active=True,
             is_shared_mailbox=False,
             source="m365",
-            external_id="c1",
+            external_id=ceo_ext,
         )
         db.add_all([board, ceo])
         db.commit()
@@ -421,8 +464,18 @@ def test_apply_delegate_snapshot_sets_shared_flags_before_delegate_checks(client
             "errors": [],
             "skipped_unknown_delegates": 0,
             "mailboxes": [
-                {"smtp": "board@example.com", "recipient_type": "SharedMailbox", "delegates": []},
-                {"smtp": "ceo@example.com", "recipient_type": "UserMailbox", "delegates": ["board@example.com"]},
+                {
+                    "smtp": "board@example.com",
+                    "external_id": board_ext,
+                    "recipient_type": "SharedMailbox",
+                    "delegates": [],
+                },
+                {
+                    "smtp": "ceo@example.com",
+                    "external_id": ceo_ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": ["board@example.com"],
+                },
             ],
         }
         exo.apply_delegate_snapshot(db, org, payload)
@@ -464,10 +517,11 @@ def test_run_exchange_delegate_step_commits_before_fetch(monkeypatch):
             {"ok": True, "errors": [], "mailboxes": [], "skipped_unknown_delegates": 0},
         )[1],
     )
+    monkeypatch.setattr(exo, "_delegates_confirmed", lambda db: True)
     monkeypatch.setattr(exo, "apply_delegate_snapshot", lambda *a, **k: 0)
     db.commit.side_effect = lambda: order.append("commit")
 
-    status = exo.run_exchange_delegate_step(db, org, lease, lease_ttl=300)
+    status, _skipped, _err = exo.run_exchange_delegate_step(db, org, lease, lease_ttl=300)
     assert status == "connected"
     assert order.index("commit") < order.index("fetch")
 
@@ -481,13 +535,18 @@ def test_fetch_ok_false_raises_missing_permission(monkeypatch, tmp_path):
     pem.write_bytes(b"placeholder")
     monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
 
-    def fake_run(argv, **kwargs):
-        out = json.dumps({"ok": False, "errors": ["Access is denied"], "mailboxes": []})
-        return subprocess.CompletedProcess(argv, 1, out, "Access is denied")
+    out = json.dumps({"ok": False, "errors": ["Access is denied"], "mailboxes": []})
+
+    class _P:
+        pid = 1
+        returncode = 1
+
+        def communicate(self, timeout=None):
+            return (out, "Access is denied")
 
     monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
-    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", None))
-    monkeypatch.setattr(exo.subprocess, "run", fake_run)
+    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
+    monkeypatch.setattr(exo.subprocess, "Popen", lambda *a, **k: _P())
     with pytest.raises(exo.ExchangeSyncError) as exc:
         exo.fetch_delegates()
     assert exc.value.status == "missing_permission"
@@ -570,7 +629,7 @@ function global:Get-EXORecipient {{
     throw "not found: $Identity"
 }}
 
-$certPath = Join-Path $env:TEMP ('signops-exo-test-{0}.cer' -f [guid]::NewGuid())
+$certPath = Join-Path $env:TEMP ('signops-exo-test-{{0}}.cer' -f [guid]::NewGuid())
 Set-Content -LiteralPath $certPath -Value 'stub' -NoNewline
 $jsonLine = $null
 $exitCode = 0
@@ -642,7 +701,7 @@ EXCHANGE_ZERO_PERMS_RUN = EXCHANGE_MOCK_AND_RUN.replace(
         }}
     )
 }}""",
-    "function global:Get-EXORecipientPermission { param($ResultSize) @() }",
+    "function global:Get-EXORecipientPermission {{ param($ResultSize) @() }}",
 )
 
 
