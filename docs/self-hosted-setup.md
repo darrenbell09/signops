@@ -972,7 +972,9 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
   An empty successful Send As dump fails closed and does not clear SignOps delegates.
   If permission rows omit `AccessControlType` and that leaves no usable Send As rows
   for a mailbox that already has delegates, the script fails closed and does not PUT
-  an empty list. Trustees resolve by unique SMTP, object id, or distinguished name only.
+  an empty list. Trustees resolve by SMTP, object id, or distinguished name when present,
+  otherwise by a unique `Get-EXORecipient` match (display-name-like `GrantSendOnBehalfTo`
+  values are accepted only when exactly one recipient is returned).
 - Diffs against SignOps (`GET /api/employees`, `GET …/shared-mailbox-delegates`) and applies only
   changes (`PATCH` flag, `PUT` delegates). Idempotent.
 - Supports `-WhatIf` for a complete dry-run preview (`[CmdletBinding(SupportsShouldProcess)]`).

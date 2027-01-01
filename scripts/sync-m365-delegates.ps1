@@ -172,16 +172,18 @@ function Test-RecipientNotFound {
     return $false
 }
 
-function Test-UniqueTrusteeIdentity {
-    param([string]$Identity)
-    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
-    $raw = $Identity.Trim()
-    $key = Normalize-Email $raw
-    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
-    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
-    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
-    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
-    return $false
+function Get-TrusteeLookupIdentity {
+    param($Entry)
+    if ($null -eq $Entry) { return '' }
+    if ($Entry -is [string]) { return $Entry.Trim() }
+    foreach ($prop in @('ExternalDirectoryObjectId', 'Guid', 'PrimarySmtpAddress', 'UserPrincipalName', 'DistinguishedName')) {
+        if ($Entry.PSObject.Properties.Name -contains $prop -and $Entry.$prop) {
+            return ([string]$Entry.$prop).Trim()
+        }
+    }
+    $asString = [string]$Entry
+    if ([string]::IsNullOrWhiteSpace($asString)) { return '' }
+    return $asString.Trim()
 }
 
 function Resolve-TrusteeSmtp {
@@ -196,12 +198,9 @@ function Resolve-TrusteeSmtp {
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
     # Already an SMTP address (delegate may be a licensed user not in this mailbox query).
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
-    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
-    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
-        throw ("Trustee '{0}' is not a unique SMTP, object id, or distinguished name. Refusing to guess." -f $raw)
-    }
+    # Names, aliases, GUIDs, and DNs: accept only an exact unique Get-EXORecipient hit.
     try {
-        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName, ExternalDirectoryObjectId -ErrorAction Stop)
         if ($found.Count -ne 1) {
             throw ("Get-EXORecipient for '{0}' returned {1} recipient(s). Refusing to guess." -f $raw, $found.Count)
         }
@@ -210,13 +209,13 @@ function Resolve-TrusteeSmtp {
         if ($found[0].PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $found[0].PrimarySmtpAddress) {
             return Normalize-Email ([string]$found[0].PrimarySmtpAddress)
         }
+        throw ("Get-EXORecipient for '{0}' returned a recipient without PrimarySmtpAddress or UserPrincipalName." -f $raw)
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
             return ''
         }
         throw
     }
-    return ''
 }
 
 # ---- main --------------------------------------------------------------------------------------
@@ -341,7 +340,7 @@ foreach ($mb in $mailboxes) {
         $behalf = @($mb.GrantSendOnBehalfTo)
     }
     foreach ($entry in $behalf) {
-        $id = [string]$entry
+        $id = Get-TrusteeLookupIdentity -Entry $entry
         if ([string]::IsNullOrWhiteSpace($id)) { continue }
         $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey
         if (-not $delegateSmtp) {

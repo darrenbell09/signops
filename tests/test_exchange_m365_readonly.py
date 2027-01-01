@@ -216,8 +216,10 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert "Get-EXORecipientPermission -Identity" in text
     assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
     assert "Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited" in text
-    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName" in text
+    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName, ExternalDirectoryObjectId" in text
+    assert "Get-TrusteeLookupIdentity" in text
     assert "Get-EXORecipientPermission failed for in-scope mailbox" in text
+    assert "Trustee '$raw' is not a unique SMTP, object id, or distinguished name" not in text
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
@@ -1004,7 +1006,45 @@ def test_exchange_readonly_script_ignores_system_recipient_rows(tmp_path):
 
 
 @needs_pwsh
-def test_r4_worker_refuses_display_name_trustee(tmp_path):
+def test_r4_worker_resolves_unique_display_name_send_on_behalf(tmp_path):
+    """Live GrantSendOnBehalfTo often returns names; unique Get-EXORecipient is accepted."""
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    runner = base.replace(
+        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @('Support Test')",
+    ).replace(
+        """function global:Get-EXORecipient {
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'delegate@contoso.example') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    }
+    throw "not found: $Identity"
+}""",
+        """function global:Get-EXORecipient {
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'delegate@contoso.example' -or $Identity -eq 'Support Test') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    }
+    throw "not found: $Identity"
+}""",
+    )
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True, payload
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
+    board_perms = {
+        p["email"]: p["permission"] for p in by_smtp["board@contoso.example"]["permissions"]
+    }
+    # board also has Send As to the same delegate in the mock; Send As wins.
+    assert board_perms["delegate@contoso.example"] == "Send As"
+
+
+@needs_pwsh
+def test_r4_worker_refuses_ambiguous_display_name_trustee(tmp_path):
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = base.replace(
         "GrantSendOnBehalfTo = @('delegate@contoso.example')",
@@ -1019,7 +1059,16 @@ def test_r4_worker_refuses_display_name_trustee(tmp_path):
 }""",
         """function global:Get-EXORecipient {
     param([string]$Identity, $Properties)
-    return [pscustomobject]@{ PrimarySmtpAddress = 'other@example.com' }
+    if ($Identity -eq 'delegate@contoso.example') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    }
+    if ($Identity -eq 'Alex Rivera') {
+        return @(
+            [pscustomobject]@{ PrimarySmtpAddress = 'alex1@example.com' },
+            [pscustomobject]@{ PrimarySmtpAddress = 'alex2@example.com' }
+        )
+    }
+    throw "not found: $Identity"
 }""",
     )
     out = _pwsh_file(runner, tmp_path)
@@ -1027,8 +1076,45 @@ def test_r4_worker_refuses_display_name_trustee(tmp_path):
     data = json.loads(out.stdout.strip().splitlines()[-1])
     payload = json.loads(data["json"])
     assert payload["ok"] is False
+    assert any("returned 2 recipient" in err.lower() for err in payload["errors"])
     assert any("refusing to guess" in err.lower() for err in payload["errors"])
     assert payload["mailboxes"] == []
+
+
+@needs_pwsh
+def test_r4_worker_resolves_unique_display_name_send_as_trustee(tmp_path):
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    runner = base.replace(
+        "Trustee = 'delegate@contoso.example'",
+        "Trustee = 'Support Test'",
+        1,
+    ).replace(
+        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @()",
+    ).replace(
+        """function global:Get-EXORecipient {
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'delegate@contoso.example') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    }
+    throw "not found: $Identity"
+}""",
+        """function global:Get-EXORecipient {
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'Support Test') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
+    }
+    throw "not found: $Identity"
+}""",
+    )
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True, payload
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
 
 
 @needs_pwsh

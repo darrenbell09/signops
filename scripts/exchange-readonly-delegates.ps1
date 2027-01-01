@@ -160,16 +160,20 @@ function Register-SmtpIndexKey {
     }
 }
 
-function Test-UniqueTrusteeIdentity {
-    param([string]$Identity)
-    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
-    $raw = $Identity.Trim()
-    $key = Normalize-Email $raw
-    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
-    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
-    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
-    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
-    return $false
+function Get-TrusteeLookupIdentity {
+    # GrantSendOnBehalfTo / trustees may be SMTP, GUID, DN, or a recipient object that
+    # stringifies to a display name. Prefer unique identifiers when present on the object.
+    param($Entry)
+    if ($null -eq $Entry) { return '' }
+    if ($Entry -is [string]) { return $Entry.Trim() }
+    foreach ($prop in @('ExternalDirectoryObjectId', 'Guid', 'PrimarySmtpAddress', 'UserPrincipalName', 'DistinguishedName')) {
+        if ($Entry.PSObject.Properties.Name -contains $prop -and $Entry.$prop) {
+            return ([string]$Entry.$prop).Trim()
+        }
+    }
+    $asString = [string]$Entry
+    if ([string]::IsNullOrWhiteSpace($asString)) { return '' }
+    return $asString.Trim()
 }
 
 function Resolve-TrusteeSmtp {
@@ -184,20 +188,19 @@ function Resolve-TrusteeSmtp {
     if ($key -and $SmtpByKey.ContainsKey($key)) { return $SmtpByKey[$key] }
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
-    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
-    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
-        $ErrorList.Add("Trustee '$raw' is not a unique SMTP, object id, or distinguished name; refusing to guess.")
-        return ''
-    }
+    # Names, aliases, GUIDs, and DNs: resolve only when Get-EXORecipient returns exactly one
+    # recipient (GrantSendOnBehalfTo often returns display-name-like strings on live tenants).
     try {
         # Minimum Get-EXORecipient properties omit PrimarySmtpAddress; request it explicitly.
-        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName -ErrorAction Stop)
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName, ExternalDirectoryObjectId -ErrorAction Stop)
         if ($found.Count -ne 1) {
             $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
             return ''
         }
         $smtp = Get-PrimarySmtp $found[0]
         if ($smtp) { return $smtp }
+        $ErrorList.Add("Get-EXORecipient for '$raw' returned a recipient without PrimarySmtpAddress or UserPrincipalName.")
+        return ''
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
             return ''
@@ -205,7 +208,6 @@ function Resolve-TrusteeSmtp {
         $ErrorList.Add("Get-EXORecipient failed for '$raw': " + $_.Exception.Message)
         return ''
     }
-    return ''
 }
 
 $errors = New-Object 'System.Collections.Generic.List[string]'
@@ -329,7 +331,7 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
     }
     if ($mb.PSObject.Properties.Name -contains 'GrantSendOnBehalfTo' -and $null -ne $mb.GrantSendOnBehalfTo) {
         foreach ($entry in @($mb.GrantSendOnBehalfTo)) {
-            $id = [string]$entry
+            $id = Get-TrusteeLookupIdentity -Entry $entry
             if ([string]::IsNullOrWhiteSpace($id)) { continue }
             $errBefore = $errors.Count
             $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey -ErrorList $errors
