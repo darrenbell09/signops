@@ -6,6 +6,8 @@
 
 This review is the gate before phases 2–9. A later implementation that weakens an invariant below needs a new review.
 
+> **Phase 6 (v0.6.0) pointer:** auth threat model for removing the shared admin token and first-admin password is in [`docs/security/phase6-signin-only-prebuild-review.md`](../security/phase6-signin-only-prebuild-review.md). Invariants here that assume `SIGNOPS_ADMIN_TOKEN` / `SIGNOPS_SETUP_TOKEN` / local admin password remain historical for pre–v0.6.0 Easy setup planning.
+
 Customer-facing copy must say **licensed users**.
 
 ## 1. Scope
