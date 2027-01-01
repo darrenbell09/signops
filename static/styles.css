@@ -450,10 +450,10 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
 .link:hover { color: var(--so-accent-text-hover); }
 .badge {
   display: inline-block; padding: 2px 7px; border-radius: 4px; border: 0;
-  background: var(--so-badge-muted-bg); color: var(--so-badge-muted-text);
+  background: var(--badge-neutral); color: var(--so-badge-muted-text);
   font-size: var(--text-xs); font-weight: 500; line-height: 1.4; white-space: nowrap;
 }
-.flag-badge { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--so-badge-muted-bg); color: var(--so-badge-muted-text); font-size: var(--text-xs); font-weight: 500; }
+.flag-badge { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--badge-neutral); color: var(--so-badge-muted-text); font-size: var(--text-xs); font-weight: 500; }
 .flag-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 /* Soft status fills stay light; keep dark ink on them even when muted pills invert. */
 .status-badge.ok, .badge.ok { background: var(--badge-ok); color: #11181C; }
