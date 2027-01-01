@@ -18,7 +18,7 @@ from tests.rules_fixtures import AUTH, add_group, apply, audit, preview, seed_wo
 STATIC = Path(__file__).resolve().parent.parent / "static"
 # Every console module, so a new one is covered by the id, sink and sandbox checks automatically.
 # directory.js, setup.js and login.js belong to their own pages.
-STANDALONE = ("directory.js", "setup.js", "login.js")
+STANDALONE = ("directory.js", "setup.js", "login.js", "setup-wizard.js")
 MODULES = tuple(sorted(p.name for p in STATIC.glob("*.js") if p.name not in STANDALONE))
 
 

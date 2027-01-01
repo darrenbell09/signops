@@ -234,18 +234,23 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
 
 def test_exchange_scripts_never_pass_upn_to_get_exorecipient_properties():
     """Live EXO rejects UserPrincipalName in Get-EXORecipient -Properties (InvalidProperties)."""
-    for path in (EXCHANGE_SCRIPT, MANUAL_SCRIPT):
-        text = path.read_text(encoding="utf-8")
-        for match in re.finditer(
-            r"Get-EXORecipient\b[^\n]*-Properties\s+([^\n]+)",
-            text,
-            flags=re.IGNORECASE,
-        ):
-            props = match.group(1)
-            assert "UserPrincipalName" not in props, (
-                f"{path.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
-            )
-        _assert_get_exo_recipient_props(text)
+    text = EXCHANGE_SCRIPT.read_text(encoding="utf-8")
+    for match in re.finditer(
+        r"Get-EXORecipient\b[^\n]*-Properties\s+([^\n]+)",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        props = match.group(1)
+        assert "UserPrincipalName" not in props, (
+            f"{EXCHANGE_SCRIPT.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
+        )
+    _assert_get_exo_recipient_props(text)
+
+
+def test_manual_delegate_script_is_phase6_shim():
+    text = MANUAL_SCRIPT.read_text(encoding="utf-8")
+    assert "v0.6.0" in text
+    assert "Get-EXORecipient" not in text
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):

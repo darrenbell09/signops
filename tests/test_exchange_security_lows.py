@@ -520,9 +520,10 @@ def test_l4_grant_host_allow_and_refuse(tmp_path):
     assert "ok" in out.stdout
 
 
-def test_l1_manual_script_source_still_omits_upn_from_properties():
+def test_l1_manual_script_source_is_phase6_shim_without_exo_properties():
     text = MANUAL_SCRIPT.read_text(encoding="utf-8")
-    _assert_get_exo_recipient_props(text)
+    assert "SIGNOPS_ADMIN_TOKEN" in text and "v0.6.0" in text
+    assert "Get-EXORecipient" not in text
 
 
 def _worker_with_permission_identity(identity: str) -> str:

@@ -621,7 +621,9 @@ def test_flag_off_is_404(env):
 
 def test_needs_admin(client, monkeypatch):
     from app.config import get_settings
+    from tests.session_fixtures import configure_sso
 
+    configure_sso(monkeypatch)
     monkeypatch.setenv("SERVER_RULE_ENABLED", "true")
     get_settings.cache_clear()
     assert client.get("/api/server-rule/status").status_code in (401, 403)
@@ -989,14 +991,16 @@ def test_mock_create_allows_priority_equal_to_rule_count(tmp_path):
     assert out["error"] and "Priority" in out["error"] and out["changes"] == []
 
 
-def test_flag_off_without_auth_is_401_and_with_auth_404(client, env):
-    """The console gate (middleware) runs before any route dependency, so with the flag off an
-    unauthenticated caller gets the gate's 401, and only an authenticated admin sees the 404."""
+def test_flag_off_without_session_is_denied_and_signed_in_sees_404(client, env, monkeypatch):
+    """With the flag off, unsigned callers hit the IT sign-in gate; signed-in admins see 404."""
+    from tests.session_fixtures import configure_sso
+
+    configure_sso(monkeypatch)
     for method, path in [("get", "/api/server-rule/status"), ("post", "/api/server-rule/marker"),
                          ("post", "/api/server-rule/scripts"), ("get", "/api/server-rule/google"),
                          ("get", "/api/server-rule/google/bundle")]:
         kw = {} if method == "get" else {"json": {}}
-        assert getattr(client, method)(path, **kw).status_code == 401, path
+        assert getattr(client, method)(path, **kw).status_code in (401, 403), path
         assert getattr(env, method)(path, headers=_auth(), **kw).status_code == 404, path
 
 
