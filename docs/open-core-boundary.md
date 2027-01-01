@@ -2,7 +2,7 @@
 
 **Version:** 1.1  
 **Date:** 2026-12-28  
-**Status:** Design specification (aligned with **v0.6.0** on main; last public tag **v0.4.0**)  
+**Status:** Design specification (aligned with last public tag **v0.6.0**; image tag **0.6.0**)  
 
 ## Purpose
 

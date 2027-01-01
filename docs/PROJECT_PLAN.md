@@ -3,7 +3,7 @@
 IT-controlled, vendor-agnostic email signatures for organizations of any size.
 Employees do not design signatures. IT owns brand, layout, legal notices, assets, and rollout.
 
-- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — last tag **v0.4.0**; **v0.6.0** pending cut (Apache 2.0 + CLA; v0.5.0 skipped)
+- Repo: GitHub [`darrenbell09/signops`](https://github.com/darrenbell09/signops) — last tag **v0.6.0** (image tag **0.6.0**; Apache 2.0 + CLA; v0.5.0 skipped)
 - CLA Assistant: active on pull requests
 - Branch protection and security scanning: enabled
 - Local app: http://127.0.0.1:8742
