@@ -75,9 +75,12 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "Open setup guide" in connect
     assert "Use CSV instead" in connect
     assert "connect-warn" in connect
-    # Fail-closed: blocked hosts stay on chooser; disabled cards are not clickable.
+    # Fail-closed: blocked hosts stay on chooser; M365+Google share disabled look; CSV stays live.
     assert 'is-disabled' in connect
     assert "pointer-events: none" in css
+    assert "var(--so-surface-2)" in css[css.index("/* Directory connect"):]
+    assert "item.id !== \"csv\"" in connect
+    assert "connect-choice card" not in connect
     assert "if (blocked()) return" in connect or "if (blocked()) choice = null" in connect
     assert "lockControls" in connect
     assert "Already configured on the server?" in connect
@@ -102,12 +105,15 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "m365Connected()" in connect
     assert "confirmAction" in connect
     assert "window.confirm" not in connect
-    # Stepper states: no opacity; done/current/upcoming contrast.
-    assert "opacity" not in css[css.index("/* Directory connect"):]
+    # Stepper states: no opacity; done = hard accent fill (basecoat remaps --accent).
+    connect_css = css[css.index("/* Directory connect"):]
+    assert "opacity" not in connect_css
     assert "is-done" in css and "is-current" in css and "is-upcoming" in css
     assert "#5F6965" in css
+    assert "#0B3D2E" in connect_css
     assert "var(--so-ink-2)" in css or "var(--ink-2)" in css
     assert "border-radius: 10px" in css
+    assert "width: 100%" in connect_css  # script header/body edge-to-edge
 
 
 def test_directory_page_redirects_legacy_connect_hash():

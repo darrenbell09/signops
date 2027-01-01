@@ -286,21 +286,29 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
   max-width: 920px;
 }
 .connect-choice {
-  text-align: left; cursor: pointer; border: 0; font: inherit; color: inherit;
+  text-align: left; cursor: pointer; border: 0; font: inherit; color: var(--so-ink);
   border-radius: var(--so-radius-card); padding: var(--space-4);
-  background: var(--surface); box-shadow: var(--elev-1);
+  background: var(--so-surface); box-shadow: var(--elev-1);
   display: grid; gap: var(--space-2); justify-items: start;
 }
-.connect-choice:hover:not(:disabled):not(.is-disabled) { box-shadow: var(--elev-2); }
-.connect-choice:disabled,
-.connect-choice.is-disabled,
-.connect-choice[aria-disabled="true"] {
+.connect-choice:hover:not(:disabled):not(.is-disabled):not([aria-disabled="true"]) {
+  box-shadow: var(--elev-2);
+}
+button.connect-choice:disabled,
+button.connect-choice.is-disabled,
+button.connect-choice[aria-disabled="true"] {
   cursor: not-allowed; pointer-events: none;
-  color: var(--so-ink-2); background: var(--so-surface-2);
+  color: var(--so-muted); background: var(--so-surface-2);
   box-shadow: inset 0 0 0 1px var(--so-line);
 }
-.connect-choice strong { margin: 0; }
-.connect-choice .meta { margin: 0; }
+button.connect-choice:disabled:hover,
+button.connect-choice.is-disabled:hover,
+button.connect-choice[aria-disabled="true"]:hover {
+  box-shadow: inset 0 0 0 1px var(--so-line);
+  background: var(--so-surface-2); color: var(--so-muted);
+}
+.connect-choice strong { margin: 0; color: inherit; }
+.connect-choice .meta { margin: 0; color: inherit; }
 .connect-card { border-radius: var(--so-radius-card); display: grid; gap: var(--space-4); justify-items: start; }
 .connect-card > .meta { margin: 0; }
 .connect-flow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-4); }
@@ -326,26 +334,33 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
   background: var(--ink); color: #fff; box-shadow: none;
 }
 .connect-progress-item.is-done .connect-progress-num {
-  background: var(--accent); color: #fff; box-shadow: none;
+  /* Hard accent: basecoat remaps --accent and made the done mark a faint ring. */
+  background: #0B3D2E; color: #FFFFFF; box-shadow: none;
 }
 .connect-script {
-  width: min(100%, 720px); border-radius: 10px; overflow: hidden;
-  background: var(--ink);
+  width: min(100%, 720px); max-width: 100%; margin: 0; padding: 0;
+  border-radius: 10px; overflow: hidden; background: #121715;
+  box-sizing: border-box;
 }
 .connect-script-head {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  box-sizing: border-box; width: 100%; margin: 0; border: 0; border-radius: 0;
   padding: 8px 12px; background: #1C2320; color: #E4E4E7;
 }
 .connect-script-title { margin-right: auto; font-size: var(--text-xs); color: #E4E4E7; }
+.connect-script .btn.connect-script-btn,
 .connect-script-btn {
-  background: transparent; color: #E4E4E7; box-shadow: inset 0 0 0 1px rgba(228, 228, 231, 0.28);
+  background: transparent; background-color: transparent; color: #E4E4E7;
+  box-shadow: inset 0 0 0 1px rgba(228, 228, 231, 0.28);
 }
-.connect-script-btn:hover { background: rgba(255, 255, 255, 0.06); }
+.connect-script .btn.connect-script-btn:hover,
+.connect-script-btn:hover { background: rgba(255, 255, 255, 0.06); background-color: rgba(255, 255, 255, 0.06); }
 .connect-script-body {
+  display: block; box-sizing: border-box; width: 100%;
   margin: 0; max-height: calc(1.5em * 12); overflow: auto;
-  padding: 10px 12px; background: var(--ink); color: #E4E4E7;
+  padding: 10px 12px; background: #121715; color: #E4E4E7;
   font: var(--text-xs)/1.5 var(--mono); white-space: pre;
-  border-radius: 0;
+  border: 0; border-radius: 0;
 }
 .connect-script-body-short { max-height: calc(1.5em * 6); }
 .connect-readonly { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

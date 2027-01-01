@@ -89,11 +89,12 @@ export function renderConnectPanel(root, {
     const grid = el("div", "", "connect-choices");
     for (const item of CHOICES) {
       const off = blocked() && item.id !== "csv";
-      const card = el("button", "", `connect-choice card${off ? " is-disabled" : ""}`, {
+      // No `.card` here: its white surface overrides the fail-closed disabled look.
+      const card = el("button", "", `connect-choice${off ? " is-disabled" : ""}`, {
         type: "button",
         "data-choice": item.id,
         disabled: off ? true : undefined,
-        "aria-disabled": off ? "true" : undefined,
+        "aria-disabled": off ? "true" : "false",
       });
       card.append(el("strong", item.title), para(item.body));
       card.addEventListener("click", (event) => {
