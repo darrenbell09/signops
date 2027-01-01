@@ -97,17 +97,6 @@ function Invoke-SetupViaDocker {
     return ($LASTEXITCODE -eq 0)
 }
 
-function New-AdminTokenHex {
-    $bytes = New-Object byte[] 32
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try {
-        $rng.GetBytes($bytes)
-    } finally {
-        $rng.Dispose()
-    }
-    return ([BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
-}
-
 function Test-HasFlag([string]$Name) {
     foreach ($a in $SetupArgs) {
         if ($a -eq $Name) { return $true }
@@ -131,8 +120,11 @@ PostgreSQL, or interactive prompts, install Python 3.11+ or Docker and re-run.
 '@ | Write-Output
                 exit 0
             }
-            '^(--mode|--public-base-url|--database|--database-url|--keep-token|--env-file)(=.*)?$' {
+            '^(--mode|--public-base-url|--database|--database-url|--env-file)(=.*)?$' {
                 Write-SetupError "native fallback cannot handle $($a.Split('=')[0]); install Python 3.11+ or Docker"
+            }
+            '^(--keep-token)(=.*)?$' {
+                Write-SetupError '--keep-token was removed; SignOps no longer uses a shared admin token'
             }
             '^--defaults$' { break }
             '^--force$' { break }
@@ -152,11 +144,6 @@ PostgreSQL, or interactive prompts, install Python 3.11+ or Docker and re-run.
 
     if ((Test-Path -LiteralPath $EnvFile) -and -not $force -and -not $noWrite) {
         Write-SetupError "$EnvFile already exists; pass --force to overwrite (a .bak is written first), or --no-write"
-    }
-
-    $token = New-AdminTokenHex
-    if ($token.Length -lt 24) {
-        Write-SetupError 'generated token was too short'
     }
 
     $backupName = $null
@@ -180,9 +167,9 @@ DEPLOY_PROVIDER=export
 PUBLIC_BASE_URL=http://127.0.0.1:8742
 ALLOWED_HOSTS=127.0.0.1,localhost
 
-# Required: management APIs fail closed without this (or IT sign-in).
-# This is a SignOps admin token — not a Microsoft or Google app secret.
-SIGNOPS_ADMIN_TOKEN=$token
+# Console auth: configure Microsoft or Google IT sign-in (SSO_PROVIDERS).
+# There is no shared admin token. First run uses a setup code from the server log,
+# or open /setup from the server itself (loopback). Recovery: python -m app.recover_signin
 
 # --- Optional integrations (enable later; see .env.example and docs/setup.md) ---
 # Entra ID SSO / Google SSO / Outlook add-in / Gmail push — leave commented for day one.
@@ -204,9 +191,8 @@ SIGNOPS_ADMIN_TOKEN=$token
     }
 
     Write-Output ''
-    Write-Output 'Generated SIGNOPS_ADMIN_TOKEN (save this in a password manager):'
-    Write-Output "  $token"
-    Write-Output 'This is a SignOps admin token — not a Microsoft or Google app secret.'
+    Write-Output 'Wrote day-one .env (no shared admin token).'
+    Write-Output 'After start, complete IT sign-in setup from the server log code or loopback /setup.'
     Write-Output 'Mode: local (native fallback)'
     Write-Output 'PUBLIC_BASE_URL=http://127.0.0.1:8742'
     Write-Output 'ALLOWED_HOSTS=127.0.0.1,localhost'
@@ -217,21 +203,21 @@ SIGNOPS_ADMIN_TOKEN=$token
     if ($printEnv) {
         Write-Output ''
         Write-Output 'Copy-paste environment for managed hosts:'
-        Write-Output "SIGNOPS_ADMIN_TOKEN=$token"
         Write-Output 'PUBLIC_BASE_URL=http://127.0.0.1:8742'
         Write-Output 'ALLOWED_HOSTS=127.0.0.1,localhost'
         Write-Output 'DATABASE_URL=sqlite:///./data/signops.db'
     }
     Write-Output ''
     Write-Output 'Next steps:'
-    Write-Output '  1. Save SIGNOPS_ADMIN_TOKEN in your password manager.'
-    Write-Output '  2. Start SignOps (install Python deps, or use your container image):'
+    Write-Output '  1. Start SignOps (install Python deps, or use your container image):'
     Write-Output '       uvicorn app.main:app --host 127.0.0.1 --port 8742'
+    Write-Output '  2. Open http://127.0.0.1:8742/setup on this host, or use the setup code from the log.'
     if (-not $noWrite) {
         Write-Output "  Config written to: $EnvFile"
     }
     Write-Output '  More detail: docs/setup.md'
 }
+
 
 if ($env:SIGNOPS_SETUP_FORCE_NATIVE -eq '1') {
     [Console]::Error.WriteLine('SIGNOPS_SETUP_FORCE_NATIVE=1: using native .env writer')

@@ -34,36 +34,19 @@ def env_path(tmp_path: Path) -> Path:
     return tmp_path / ".env"
 
 
-def test_generate_admin_token_is_strong_and_unique():
-    a = setup.generate_admin_token()
-    b = setup.generate_admin_token()
-    assert a != b
-    assert len(a) >= setup.MIN_TOKEN_LENGTH
-    assert re.fullmatch(r"[0-9a-f]{64}", a)
-    assert setup.validate_admin_token(a) == a
-
-
-def test_empty_or_short_token_rejected():
-    with pytest.raises(setup.SetupError, match="cannot be empty"):
-        setup.validate_admin_token("")
-    with pytest.raises(setup.SetupError, match="at least"):
-        setup.validate_admin_token("x" * (setup.MIN_TOKEN_LENGTH - 1))
-
-
 def test_local_config_defaults():
     cfg = setup.build_config(
         mode="local",
         public_base_url=None,
         database="sqlite",
         database_url=None,
-        admin_token=None,
     )
     assert cfg.mode == "local"
     assert cfg.public_base_url == "http://127.0.0.1:8742"
     assert cfg.allowed_hosts == "127.0.0.1,localhost"
     assert "*" not in cfg.allowed_hosts
     assert cfg.database_url == setup.DEFAULT_SQLITE_URL
-    assert len(cfg.admin_token) == 64
+    assert not hasattr(cfg, "admin_token")
 
 
 def test_production_url_validation_accepts_https_hostname():
@@ -117,27 +100,24 @@ def test_build_config_postgres_requires_url():
             public_base_url=None,
             database="postgres",
             database_url=None,
-            admin_token=None,
         )
 
 
-def test_render_env_keeps_optional_integrations_commented():
+def test_render_env_has_no_admin_token_and_keeps_integrations_commented():
     cfg = setup.build_config(
         mode="local",
         public_base_url=None,
         database="sqlite",
         database_url=None,
-        admin_token="a" * 32,
     )
     text = setup.render_env_file(cfg)
-    assert "SIGNOPS_ADMIN_TOKEN=" + ("a" * 32) in text
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
+    assert "no shared admin token" in text.lower()
     assert "PUBLIC_BASE_URL=http://127.0.0.1:8742" in text
     assert "ALLOWED_HOSTS=127.0.0.1,localhost" in text
     assert "DATABASE_URL=sqlite:///./data/signops.db" in text
-    # Day-one clutter stays commented; pointers for later enablement.
     for needle in (
-        "# Entra ID SSO",
-        "# Google SSO",
+        "# --- IT sign-in",
         "# Outlook add-in",
         "# Gmail signature push",
         ".env.example",
@@ -155,7 +135,6 @@ def test_write_env_sets_private_mode_on_posix(env_path: Path):
         public_base_url=None,
         database="sqlite",
         database_url=None,
-        admin_token="b" * 32,
     )
     setup.write_env_file(env_path, setup.render_env_file(cfg), backup=False)
     assert env_path.is_file()
@@ -165,7 +144,8 @@ def test_write_env_sets_private_mode_on_posix(env_path: Path):
 
 
 def test_existing_env_overwrite_protection(env_path: Path, tmp_path: Path):
-    env_path.write_text("SIGNOPS_ADMIN_TOKEN=" + ("c" * 32) + "\n", encoding="utf-8")
+    marker = "EXISTING_MARKER=keep-me"
+    env_path.write_text(marker + "\n", encoding="utf-8")
     out, err = io.StringIO(), io.StringIO()
     code = setup.run(
         ["--defaults"],
@@ -176,41 +156,26 @@ def test_existing_env_overwrite_protection(env_path: Path, tmp_path: Path):
     assert code == 2
     assert "already exists" in err.getvalue()
     assert "--force" in err.getvalue()
-    # Original untouched
-    assert ("c" * 32) in env_path.read_text(encoding="utf-8")
-    # No secret leaked into the error channel beyond the path message
-    assert "c" * 32 not in err.getvalue()
+    assert marker in env_path.read_text(encoding="utf-8")
 
 
-def test_force_overwrites_with_backup_and_keep_token(env_path: Path, tmp_path: Path):
-    old_token = "d" * 40
-    env_path.write_text(f"SIGNOPS_ADMIN_TOKEN={old_token}\nAPP_NAME=Old\n", encoding="utf-8")
+def test_force_overwrites_with_backup(env_path: Path, tmp_path: Path):
+    env_path.write_text("APP_NAME=Old\n", encoding="utf-8")
     out, err = io.StringIO(), io.StringIO()
     code = setup.run(
-        ["--defaults", "--force", "--keep-token"],
+        ["--defaults", "--force"],
         stdout=out,
         stderr=err,
         root=tmp_path,
     )
     assert code == 0, err.getvalue()
     text = env_path.read_text(encoding="utf-8")
-    assert f"SIGNOPS_ADMIN_TOKEN={old_token}" in text
-    assert "Kept existing SIGNOPS_ADMIN_TOKEN" in out.getvalue()
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
+    assert "PUBLIC_BASE_URL=http://127.0.0.1:8742" in text
+    assert "no shared admin token" in out.getvalue().lower()
     backups = list(tmp_path.glob(".env.*.bak"))
     assert len(backups) == 1
-    assert old_token in backups[0].read_text(encoding="utf-8")
-
-
-def test_force_generates_new_token_by_default(env_path: Path, tmp_path: Path):
-    old_token = "e" * 40
-    env_path.write_text(f"SIGNOPS_ADMIN_TOKEN={old_token}\n", encoding="utf-8")
-    out = io.StringIO()
-    code = setup.run(["--defaults", "--force"], stdout=out, stderr=io.StringIO(), root=tmp_path)
-    assert code == 0
-    new_token = setup.read_env_value(env_path.read_text(encoding="utf-8"), "SIGNOPS_ADMIN_TOKEN")
-    assert new_token and new_token != old_token
-    assert new_token in out.getvalue()
-    assert "password manager" in out.getvalue().lower() or "password manager" in out.getvalue()
+    assert "APP_NAME=Old" in backups[0].read_text(encoding="utf-8")
 
 
 def test_print_env_output(env_path: Path, tmp_path: Path):
@@ -239,9 +204,8 @@ def test_print_env_output(env_path: Path, tmp_path: Path):
     assert "PUBLIC_BASE_URL=https://signatures.example.com" in text
     assert "ALLOWED_HOSTS=signatures.example.com" in text
     assert "DATABASE_URL=postgresql://signops:s3cret@db.example:5432/signops" in text
-    assert re.search(r"(?m)^SIGNOPS_ADMIN_TOKEN=[0-9a-f]{64}$", text)
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
     assert not env_path.exists()
-    # Summary line redacts the DB password; the print-env block keeps it for paste.
     assert "postgresql://signops:***@db.example:5432/signops" in text
 
 
@@ -270,12 +234,13 @@ def test_interactive_local_sqlite(env_path: Path, tmp_path: Path):
     assert "PUBLIC_BASE_URL=http://127.0.0.1:8742" in text
     assert "ALLOWED_HOSTS=127.0.0.1,localhost" in text
     assert "DATABASE_URL=sqlite:///./data/signops.db" in text
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
     assert "uvicorn app.main:app" in out.getvalue()
     assert "127.0.0.1" in out.getvalue()
 
 
-def test_interactive_production_postgres_and_abort_on_existing(env_path: Path, tmp_path: Path):
-    env_path.write_text("SIGNOPS_ADMIN_TOKEN=" + ("f" * 32) + "\n", encoding="utf-8")
+def test_interactive_abort_on_existing(env_path: Path, tmp_path: Path):
+    env_path.write_text("APP_NAME=Keep\n", encoding="utf-8")
     answers = iter(["a"])  # abort
     err = io.StringIO()
     code = setup.run(
@@ -287,15 +252,14 @@ def test_interactive_production_postgres_and_abort_on_existing(env_path: Path, t
     )
     assert code == 2
     assert "Aborted" in err.getvalue()
-    assert ("f" * 32) in env_path.read_text(encoding="utf-8")
+    assert "APP_NAME=Keep" in env_path.read_text(encoding="utf-8")
 
 
-def test_interactive_keep_token_then_production(env_path: Path, tmp_path: Path):
-    old = "g" * 48
-    env_path.write_text(f"SIGNOPS_ADMIN_TOKEN={old}\n", encoding="utf-8")
+def test_interactive_overwrite_then_production(env_path: Path, tmp_path: Path):
+    env_path.write_text("APP_NAME=Old\n", encoding="utf-8")
     answers = iter(
         [
-            "k",  # keep token
+            "y",  # overwrite
             "2",  # production
             "https://mail-sign.example.org",
             "2",  # postgres
@@ -312,7 +276,7 @@ def test_interactive_keep_token_then_production(env_path: Path, tmp_path: Path):
     )
     assert code == 0
     text = env_path.read_text(encoding="utf-8")
-    assert f"SIGNOPS_ADMIN_TOKEN={old}" in text
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
     assert "PUBLIC_BASE_URL=https://mail-sign.example.org" in text
     assert "ALLOWED_HOSTS=mail-sign.example.org" in text
     assert "DATABASE_URL=postgres://signops@db/signops" in text
@@ -326,18 +290,15 @@ def test_next_steps_mention_compose_when_present(tmp_path: Path):
         public_base_url=None,
         database="sqlite",
         database_url=None,
-        admin_token="h" * 32,
     )
     steps = setup.format_next_steps(cfg, root=tmp_path)
     assert "docker compose up -d" in steps
     assert "uvicorn app.main:app" in steps
+    assert "SIGNOPS_ADMIN_TOKEN" not in steps
 
 
 def test_setup_error_messages_never_echo_secrets():
     secret = "super-secret-token-value-xxxxxxxxxxxx"
-    with pytest.raises(setup.SetupError) as exc:
-        setup.validate_admin_token(secret[:10])
-    assert secret not in str(exc.value)
     with pytest.raises(setup.SetupError) as exc2:
         setup.validate_production_url("http://evil.example/" + secret)
     assert secret not in str(exc2.value)
@@ -351,15 +312,18 @@ def test_script_is_stdlib_only():
         assert not re.search(rf"(?m)^\s*(import|from)\s+{name}\b", source)
 
 
-def test_shell_wrappers_exist_and_are_documented_in_script_header():
+def test_shell_wrappers_exist_and_document_no_admin_token():
     assert SETUP_SH.is_file()
     assert SETUP_PS1.is_file()
     assert SETUP_SH.stat().st_mode & stat.S_IXUSR
     sh = SETUP_SH.read_text(encoding="utf-8")
     ps = SETUP_PS1.read_text(encoding="utf-8")
-    assert "setup.py" in sh and "openssl" in sh and "/dev/urandom" in sh
-    assert "RandomNumberGenerator" in ps and "setup.py" in ps
+    assert "setup.py" in sh and "setup.py" in ps
+    assert "no shared admin token" in sh.lower()
+    assert "no shared admin token" in ps.lower()
     assert "SIGNOPS_SETUP_FORCE_NATIVE" in sh and "SIGNOPS_SETUP_FORCE_NATIVE" in ps
+    assert "SIGNOPS_ADMIN_TOKEN=" not in sh
+    assert "SIGNOPS_ADMIN_TOKEN=" not in ps
 
 
 @pytest.mark.skipif(BASH is None, reason="bash not available")
@@ -381,7 +345,7 @@ def test_setup_sh_forwards_to_python(tmp_path: Path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Copy-paste environment for managed hosts:" in r.stdout
     assert "PUBLIC_BASE_URL=http://127.0.0.1:8742" in r.stdout
-    assert re.search(r"(?m)^SIGNOPS_ADMIN_TOKEN=[0-9a-f]{64}$", r.stdout)
+    assert "SIGNOPS_ADMIN_TOKEN" not in r.stdout
     assert "native fallback" not in r.stderr.lower()
 
 
@@ -413,21 +377,20 @@ def test_setup_sh_native_fallback_writes_private_env(tmp_path: Path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert env_file.is_file()
     text = env_file.read_text(encoding="utf-8")
-    token = setup.read_env_value(text, "SIGNOPS_ADMIN_TOKEN")
-    assert token and re.fullmatch(r"[0-9a-f]{64}", token)
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
     assert setup.read_env_value(text, "PUBLIC_BASE_URL") == "http://127.0.0.1:8742"
     assert setup.read_env_value(text, "ALLOWED_HOSTS") == "127.0.0.1,localhost"
     assert "*" not in text.split("ALLOWED_HOSTS", 1)[1].splitlines()[0]
     if os.name != "nt":
         assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
-    assert token in r.stdout
     assert "Copy-paste environment for managed hosts:" in r.stdout
+    assert "SIGNOPS_ADMIN_TOKEN" not in r.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="bash not available")
 def test_setup_sh_native_refuses_existing_env_without_force(tmp_path: Path):
     scripts = _clone_setup_scripts(tmp_path)
-    (tmp_path / ".env").write_text("SIGNOPS_ADMIN_TOKEN=" + ("n" * 32) + "\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("APP_NAME=Keep\n", encoding="utf-8")
     env = os.environ.copy()
     env["SIGNOPS_SETUP_FORCE_NATIVE"] = "1"
     r = subprocess.run(
@@ -440,7 +403,6 @@ def test_setup_sh_native_refuses_existing_env_without_force(tmp_path: Path):
     )
     assert r.returncode == 2
     assert "already exists" in r.stderr
-    assert ("n" * 32) not in r.stderr  # do not leak the existing token in errors
 
 
 @pytest.mark.skipif(BASH is None, reason="bash not available")
@@ -485,7 +447,7 @@ def test_setup_ps1_forwards_to_python():
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Copy-paste environment for managed hosts:" in r.stdout
-    assert re.search(r"(?m)^SIGNOPS_ADMIN_TOKEN=[0-9a-f]{64}$", r.stdout)
+    assert "SIGNOPS_ADMIN_TOKEN" not in r.stdout
 
 
 @pytest.mark.skipif(PWSH is None, reason=PWSH_SKIP)
@@ -505,8 +467,6 @@ def test_setup_ps1_native_fallback(tmp_path: Path):
     env_file = tmp_path / ".env"
     assert env_file.is_file()
     text = env_file.read_text(encoding="utf-8")
-    token = setup.read_env_value(text, "SIGNOPS_ADMIN_TOKEN")
-    assert token and re.fullmatch(r"[0-9a-f]{64}", token)
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
     assert "ALLOWED_HOSTS=127.0.0.1,localhost" in text
-    assert token in r.stdout
-
+    assert "SIGNOPS_ADMIN_TOKEN" not in r.stdout
