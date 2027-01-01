@@ -318,14 +318,14 @@ if (-not $rg) {
     # EXO V3: -Id is Security & Compliance only; never pass it (warning: not enabled).
     $roleNames = [string[]]@('View-Only Recipients', $CustomRoleName)
     New-RoleGroup -Name $RoleGroupName -Roles $roleNames | Out-Null
-} else {
-    $roles = @($rg.Roles | ForEach-Object { [string]$_ })
-    $expected = @('View-Only Recipients', $CustomRoleName) | Sort-Object
-    $actual = @($roles | Sort-Object)
-    if ($actual.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $actual)) {
-        $foundRoles = ($roles -join ', ')
-        throw "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. Found: $foundRoles. Remove extra roles before re-running."
-    }
+    $rg = Get-RoleGroup -Identity $RoleGroupName -ErrorAction Stop
+}
+$roles = @($rg.Roles | ForEach-Object { [string]$_ })
+$expected = @('View-Only Recipients', $CustomRoleName) | Sort-Object
+$actual = @($roles | Sort-Object)
+if ($actual.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $actual)) {
+    $foundRoles = ($roles -join ', ')
+    throw "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. Found: $foundRoles. Remove extra roles before re-running."
 }
 
 # Exchange service principal object (Enterprise application object id).

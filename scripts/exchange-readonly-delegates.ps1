@@ -190,7 +190,8 @@ function Resolve-TrusteeSmtp {
         return ''
     }
     try {
-        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        # Minimum Get-EXORecipient properties omit PrimarySmtpAddress; request it explicitly.
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName -ErrorAction Stop)
         if ($found.Count -ne 1) {
             $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
             return ''
@@ -262,7 +263,7 @@ foreach ($mb in $mailboxes) {
     try {
         $perms = @(Get-EXORecipientPermission -Identity $lookupId -ErrorAction Stop)
     } catch {
-        $errors.Add("Get-EXORecipientPermission failed for in-scope mailbox '$mbSmtp'; refusing partial dump.")
+        $errors.Add(("Get-EXORecipientPermission failed for in-scope mailbox '{0}': {1}" -f $mbSmtp, $_.Exception.Message))
         Write-JsonResult @{
             ok                        = $false
             errors                    = @($errors)

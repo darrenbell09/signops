@@ -211,6 +211,10 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert "AccessControlType" in text
     assert "'DisplayName'" not in text
     assert "'Alias'" not in text
+    assert "Get-EXORecipientPermission -Identity" in text
+    assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
+    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName" in text
+    assert "Get-EXORecipientPermission failed for in-scope mailbox" in text
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
@@ -840,9 +844,9 @@ function global:Get-EXORecipientPermission {{
 }}
 
 function global:Get-EXORecipient {{
-    param([string]$Identity)
+    param([string]$Identity, $Properties)
     if ($Identity -eq 'delegate@contoso.example') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'delegate@contoso.example' }}
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }}
     }}
     throw "not found: $Identity"
 }}
@@ -1004,14 +1008,14 @@ def test_r4_worker_refuses_display_name_trustee(tmp_path):
         "GrantSendOnBehalfTo = @('Alex Rivera')",
     ).replace(
         """function global:Get-EXORecipient {
-    param([string]$Identity)
+    param([string]$Identity, $Properties)
     if ($Identity -eq 'delegate@contoso.example') {
-        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example' }
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example'; UserPrincipalName = 'delegate@contoso.example' }
     }
     throw "not found: $Identity"
 }""",
         """function global:Get-EXORecipient {
-    param([string]$Identity)
+    param([string]$Identity, $Properties)
     return [pscustomobject]@{ PrimarySmtpAddress = 'other@example.com' }
 }""",
     )
