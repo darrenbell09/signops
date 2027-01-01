@@ -129,7 +129,7 @@ No new Microsoft Graph, Gmail, or Google Directory scopes. Sign-in stays `openid
 - [x] UX spec finalized; Studio design check PASS with required fixes (2027-01-01)
 - [x] Pre-build security and architecture review (this document)
 - [ ] Implementation PR (ordinary PR against `main`, not stacked) with token removal, setup/recovery, login page, docs, tests
-- [ ] Independent post-build security and architecture review; no open High or security findings
+- [x] Independent post-build security and architecture review; no open High or security findings (Pass on PR #76)
 - [ ] CI green, including upgrade tests; live sign-in with Microsoft and Google test tenants before release cut
 - [ ] Screenshots attached to the implementation PR (light + dark desktop states + 320px mobile)
 - [ ] High-risk merge approval per security guardrails; Darren cuts the release — **agents never merge or tag**

@@ -13,11 +13,13 @@ In plain language:
 
 The rest of this page is the detailed click path.
 
-**Current release:** public **v0.4.0** (Visual Signature Designer + advisory Deliverability Check,
-multi-brand kits, Outlook internal vs. external rules). Those console features need no extra
-env vars; see [setup.md](setup.md) and [architecture.md](architecture.md). Docker installs pull
-`ghcr.io/darrenbell09/signops:latest` by default (`docker compose pull && docker compose up -d`
-to upgrade; pin a tag such as `:0.4.0` if you prefer).
+**Current tag:** public **v0.4.0**. **v0.6.0** is next (v0.5.0 skipped) and includes IT sign-in
+only, Easy setup, console UI v6, and shared-mailbox auto-sync — see
+[releases/v0.6.0.md](releases/v0.6.0.md). Visual Signature Designer, multi-brand kits, and Outlook
+internal vs. external rules need no extra env vars; see [setup.md](setup.md) and
+[architecture.md](architecture.md). Docker installs pull `ghcr.io/darrenbell09/signops:latest` by
+default (`docker compose pull && docker compose up -d` to upgrade; pin a tag such as `:0.6.0`
+once published).
 
 Phase 2a is **read-only**. It reads licensed users (name, title, department, office, phones,
 email, company) plus group/OU membership so IT can assign locked templates later. It does not

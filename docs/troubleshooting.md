@@ -241,4 +241,5 @@ This address is public and never returns secrets:
 
 `http://127.0.0.1:8742/api/health`
 
-`admin_token_configured` should be `true` after setup.
+After setup, `sso_enabled` should be `true` and `setup_required` should be `false`. There is no
+`admin_token_configured` field (removed with the shared admin token in v0.6.0).

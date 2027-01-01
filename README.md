@@ -17,6 +17,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 | [Outlook add-in](docs/phase2d-outlook-addin.md) | Add-in design, client support, settings and setup |
 | [Google Workspace setup](docs/google-setup.md) | Keyless Google connection |
 | [Project plan](docs/PROJECT_PLAN.md) | Phases, status and decisions |
+| [v0.6.0 release notes](docs/releases/v0.6.0.md) | Draft notes and upgrade guide since v0.4.0 (v0.5.0 skipped) |
 | [UI redesign plan](docs/plans/ui-redesign.md) | Admin console redesign: IA, PR sequence, screen inventory, pre-build security review |
 
 ## Features
@@ -31,7 +32,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 - HTML + plain-text render (table-based, email-safe)
 - Delivery: bulk HTML export, Gmail signature push (preview + confirm), the Outlook add-in (inserts each person's signature on compose, including IT-authorized shared and delegated user mailboxes), a generated Exchange Online mail flow rule that adds the legal notice server-side, and a Google Workspace Content compliance / Append footer runbook (same dedup marker; zero extra Google permissions on SignOps)
 - Optional `scripts/sync-m365-delegates.ps1` to preview (`-WhatIf`) and sync Exchange Online `Send As` / `Send on Behalf` into SignOps — interactive admin sign-in; zero Exchange permissions on the SignOps server
-- IT sign-in for the console with Microsoft Entra ID or Google (optional; the admin token works otherwise)
+- IT sign-in for the console with Microsoft Entra ID or Google only (no shared admin token)
 - Audit log of admin actions
 
 ## Admin console
@@ -117,12 +118,12 @@ Core rules: render only consumes normalized people + email-safe absolute image U
 
 Connect Microsoft 365 or Google Workspace at `/#connect` (Overview checklist **Connect directory**
 opens that page under Setup): choose a provider, prepare the script or Cloud Shell command, save
-the IDs, validate, then Sync on `/#sync`. Directory sync uses the same authenticated admin
-session as the rest of the console (IT sign-in or first-admin email and password) and still accepts
-the admin token when the server allows it. You also need your own Entra app registration and/or
-Google service account; see [docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no
-directory writes, no mailbox access. Serverless hosts with temporary SQLite need a durable
-`DATABASE_URL` and certificate storage first —
+the IDs, validate, then Sync on `/#sync`. Directory sync uses the same signed-in IT admin
+session as the rest of the console (Microsoft or Google). You also need your own Entra app
+registration and/or Google service account; see
+[docs/self-hosted-setup.md](docs/self-hosted-setup.md). Read-only: no directory writes, no
+mailbox access. Serverless hosts with temporary SQLite need a durable `DATABASE_URL` and
+certificate storage first —
 [troubleshooting](docs/troubleshooting.md#directory-connect-goes-in-circles).
 
 **Shared mailboxes (Microsoft 365).** Directory sync can auto-create disabled, unlicensed Entra members

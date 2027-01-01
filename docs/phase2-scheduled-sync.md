@@ -99,19 +99,18 @@ rolls back Graph on Exchange failure). Scheduled runs still use `allow_deactivat
 ```
 DIRECTORY_SYNC_SCHEDULE_MINUTES=360          # cadence; clamped to 15..10080 (1 week)
 DIRECTORY_SYNC_SCHEDULE_PROVIDERS=google     # comma-separated: google, m365
-SSO_PROVIDERS=entra  or  SIGNOPS_ADMIN_TOKEN=…   # a guard for the directory data
+SSO_PROVIDERS=entra                          # IT sign-in must guard directory data (Phase 6)
 ```
 
-The guard is IT sign-in (slice 2e) or the admin token. With sign-in on, the scheduler doesn't
-need the break-glass token: it runs in process and never authenticates, and the console that
-shows its results is behind sign-in. The token stays refused unless `SSO_ALLOW_ADMIN_TOKEN=true`.
-`GET /api/directory/status` reports the guard as `admin_guard`: `token`, `sso` or `sso+token`.
+The guard is IT sign-in only (Phase 6). The shared admin token is gone. The scheduler runs in
+process and never authenticates; the console that shows its results stays behind sign-in.
+`GET /api/directory/status` reports the guard as `admin_guard`: `sso` or `closed`.
 
 Partial configuration does not start the scheduler. It logs a warning and the reason is
 shown in `GET /api/directory/status` → `schedule.disabled_reason`.
 
 Settings are read once at startup. **Changing any schedule or lease setting
-(`DIRECTORY_SYNC_SCHEDULE_*`, `LOCK_LEASE_TTL_SECONDS`, the admin token) needs a restart of
+(`DIRECTORY_SYNC_SCHEDULE_*`, `LOCK_LEASE_TTL_SECONDS`, or `SSO_PROVIDERS`) needs a restart of
 every worker.**
 
 **How it runs:**
