@@ -168,6 +168,7 @@ def _resolve_cert_path(settings: Settings) -> tuple[str, str | None]:
     if not pem_path.is_file():
         raise ExchangeSyncError("unavailable", "certificate path is not a readable file")
     try:
+        from cryptography import x509
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.serialization import pkcs12
     except ImportError as exc:
@@ -181,7 +182,7 @@ def _resolve_cert_path(settings: Settings) -> tuple[str, str | None]:
     pem_bytes = pem_path.read_bytes()
     try:
         key = serialization.load_pem_private_key(pem_bytes, password=password)
-        cert = serialization.load_pem_x509_certificate(pem_bytes)
+        cert = x509.load_pem_x509_certificate(pem_bytes)
     except (ValueError, TypeError):
         raise ExchangeSyncError("unavailable", "M365_CLIENT_CERT_PATH must be PEM with key and certificate") from None
 
@@ -325,7 +326,11 @@ def apply_delegate_snapshot(
     *,
     skipped_unknown_external: int = 0,
 ) -> int:
-    """Apply a successful Exchange JSON snapshot to SignOps. Returns skipped-unknown-delegate count."""
+    """Apply a successful Exchange JSON snapshot to SignOps. Returns skipped-unknown-delegate count.
+
+    Plans every mailbox first, then writes under a savepoint so a mid-apply failure
+    leaves existing delegates unchanged (no partial replace).
+    """
     if not payload.get("ok") or (payload.get("errors") or []):
         raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
     mailboxes = payload.get("mailboxes") or []
@@ -340,6 +345,7 @@ def apply_delegate_snapshot(
     by_email = {e.email.lower(): e for e in employees}
     skipped = int(payload.get("skipped_unknown_delegates") or 0) + skipped_unknown_external
 
+    planned: list[tuple[models.Employee, str, list[int]]] = []
     for mb in mailboxes:
         if not isinstance(mb, dict):
             continue
@@ -365,23 +371,34 @@ def apply_delegate_snapshot(
                 skipped += 1
                 continue
             delegate_ids.append(delegate.id)
+        planned.append((emp, rtype, delegate_ids))
 
-        mode = _shared_sync_mode(emp)
-        if rtype == "SharedMailbox" and mode != "exclude":
-            if not emp.is_shared_mailbox:
-                emp.is_shared_mailbox = True
-                services.audit(
-                    db,
-                    org.id,
-                    "shared_mailbox_flag_changed",
-                    f"email={emp.email} is_shared_mailbox=False->True source=exchange_sync delegates_preserved=false",
-                )
-
-        try:
-            services.replace_shared_mailbox_delegates(db, org, emp, delegate_ids)
-        except ValueError as exc:
-            log.warning("exchange delegate replace skipped for %s: %s", smtp, exc)
-            raise ExchangeSyncError("unavailable", f"delegate replace failed for {smtp}") from exc
+    try:
+        with db.begin_nested():
+            for emp, rtype, delegate_ids in planned:
+                mode = _shared_sync_mode(emp)
+                if rtype == "SharedMailbox" and mode != "exclude":
+                    if not emp.is_shared_mailbox:
+                        emp.is_shared_mailbox = True
+                        services.audit(
+                            db,
+                            org.id,
+                            "shared_mailbox_flag_changed",
+                            f"email={emp.email} is_shared_mailbox=False->True source=exchange_sync "
+                            "delegates_preserved=false",
+                        )
+                try:
+                    services.replace_shared_mailbox_delegates(db, org, emp, delegate_ids)
+                except ValueError as exc:
+                    log.warning("exchange delegate replace failed for %s: %s", emp.email, exc)
+                    raise ExchangeSyncError(
+                        "unavailable", f"delegate replace failed for {emp.email}"
+                    ) from exc
+    except ExchangeSyncError:
+        raise
+    except Exception as exc:
+        log.warning("exchange delegate apply rolled back: %s", type(exc).__name__)
+        raise ExchangeSyncError("unavailable", "delegate apply failed; no delegates changed") from exc
     return skipped
 
 

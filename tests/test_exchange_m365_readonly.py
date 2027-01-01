@@ -227,6 +227,91 @@ def test_apply_shared_mailbox_and_user_mailbox_delegates(client, admin_env):
         db.close()
 
 
+def test_resolve_cert_path_accepts_combined_pem(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+
+    from tests.directory_fixtures import key_pem, make_key, self_signed_cert
+
+    key = make_key()
+    cert = self_signed_cert(key)
+    pem = key_pem(key) + cert.public_bytes(serialization.Encoding.PEM)
+    path = tmp_path / "m365.pem"
+    path.write_bytes(pem)
+    from app.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        m365_client_cert_path=str(path),
+        m365_exchange_delegate_sync=True,
+        m365_exchange_organization="example.onmicrosoft.com",
+        m365_tenant_id="11111111-1111-1111-1111-111111111111",
+        m365_client_id="22222222-2222-2222-2222-222222222222",
+    )
+    pfx_path, env_name = exo._resolve_cert_path(settings)
+    try:
+        assert Path(pfx_path).is_file()
+        assert env_name == exo.CERT_PASSWORD_ENV
+        assert env_name in __import__("os").environ
+        assert Path(pfx_path).stat().st_mode & 0o777 == 0o600
+    finally:
+        Path(pfx_path).unlink(missing_ok=True)
+        __import__("os").environ.pop(exo.CERT_PASSWORD_ENV, None)
+
+
+def test_apply_delegate_snapshot_rolls_back_partial(client, admin_env, monkeypatch):
+    from app import models, services
+    from app.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        shared = models.Employee(
+            organization_id=org.id, email="board@example.com", active=True, is_shared_mailbox=True,
+            source="m365", external_id="b1",
+        )
+        user = models.Employee(
+            organization_id=org.id, email="ceo@example.com", active=True, is_shared_mailbox=False,
+            source="m365", external_id="c1",
+        )
+        delegate = models.Employee(
+            organization_id=org.id, email="ea@example.com", active=True, source="m365", external_id="e1",
+        )
+        db.add_all([shared, user, delegate])
+        db.commit()
+        services.replace_shared_mailbox_delegates(db, org, shared, [])
+        db.commit()
+
+        calls = {"n": 0}
+        real = services.replace_shared_mailbox_delegates
+
+        def flaky(db_s, org_s, emp, ids):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise ValueError("boom")
+            return real(db_s, org_s, emp, ids)
+
+        monkeypatch.setattr(services, "replace_shared_mailbox_delegates", flaky)
+        monkeypatch.setattr(exo.services, "replace_shared_mailbox_delegates", flaky)
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {"smtp": "board@example.com", "recipient_type": "SharedMailbox", "delegates": ["ea@example.com"]},
+                {"smtp": "ceo@example.com", "recipient_type": "UserMailbox", "delegates": ["ea@example.com"]},
+            ],
+        }
+        with pytest.raises(exo.ExchangeSyncError):
+            exo.apply_delegate_snapshot(db, org, payload)
+        db.rollback()
+        board_d = services.list_shared_mailbox_delegates(db, org, shared)
+        ceo_d = services.list_shared_mailbox_delegates(db, org, user)
+        assert board_d == []
+        assert ceo_d == []
+    finally:
+        db.close()
+
+
 def test_fetch_ok_false_raises_missing_permission(monkeypatch, tmp_path):
     monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
     monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
