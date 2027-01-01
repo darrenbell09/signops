@@ -13,6 +13,7 @@ import { clearAccess, initAccess, showAccess } from "./access.js";
 import { closeInspector, inspectEmployee } from "./inspector.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
+import { renderConnectPanel } from "./directory-connect.js";
 
 const SAMPLE_VALUE = "__sample__";
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -39,10 +40,29 @@ let auditReady = false;
 let templatePreviewTimer = null;
 const SCREENS = { dashboard: showDashboard, setup: showGuide, signatures: showSignatures, access: showAccess };
 
+async function showConnect() {
+  const root = $("#connectPanel");
+  if (!root) return;
+  try {
+    await renderConnectPanel(root, {
+      api,
+      setStatus,
+      go: activateTab,
+      onConnected: async () => {
+        state.dirStatus = await api("/api/directory/status");
+      },
+    });
+  } catch (err) {
+    root.replaceChildren(el("h1", "Connect a directory"), el("p", err.message || "Connect failed to load.", "status err"));
+    setStatus(err.message, "err");
+  }
+}
+
 function activateTab(name, { load = true } = {}) {
   showRoute(name);
   if (!load || !state.org || !state.sessionUnlocked) return;
   SCREENS[name]?.();
+  if (name === "connect") showConnect();
   if (name === "rules") showRules();
   if (name === "audit") {
     if (!auditReady) {

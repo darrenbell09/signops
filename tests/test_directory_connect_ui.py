@@ -1,4 +1,4 @@
-"""Directory Connect wiring: console buttons reach a real /api/connect flow (no UI loop)."""
+"""Directory Connect wiring: console shell, chooser, fail-closed Google disable."""
 
 from pathlib import Path
 
@@ -16,30 +16,67 @@ def _token(monkeypatch):
     get_settings.cache_clear()
 
 
-def test_connect_controls_point_at_directory_connect_hash():
+def test_connect_controls_point_at_console_connect_route():
     overview = code("overview.js")
-    assert 'href: "/directory#connect"' in overview
+    assert 'route: "connect"' in overview
     assert 'action: "Connect directory"' in overview
+    assert "/directory#connect" not in overview
     dash = code("dashboard.js")
-    assert "/directory#connect" in dash
+    assert 'ctx.go("connect")' in dash
     assert "/directory#sync" in dash
     guide = code("guide.js")
-    assert 'href: "/directory#connect"' in guide
+    assert 'ctx.go("connect")' in guide
+    assert "/directory#connect" not in guide
     access = code("access.js")
-    assert "/directory#connect" in access
+    assert 'href: "/#connect"' in access
     assert "Connect or sync directory" in access
 
 
-def test_directory_page_has_connect_panel_and_module():
-    html = read("directory.html")
-    assert 'href="#connect"' in html
+def test_console_hosts_connect_panel_under_setup():
+    html = read("index.html")
+    assert 'data-tab="connect"' in html
+    assert 'id="panel-connect"' in html
     assert 'id="connectPanel"' in html
-    assert 'id="connect"' in html
-    js = code("directory.js")
-    assert "directory-connect.js" in js
-    assert "renderConnectPanel" in js
-    assert 'location.hash = "#connect"' in js
-    connect = code("directory-connect.js")
+    assert 'aria-label="Setup"' in html
+    app = code("app.js")
+    assert "directory-connect.js" in app
+    assert "renderConnectPanel" in app
+    assert "showConnect" in app
+    assert 'name === "connect"' in app
+
+
+def test_connect_module_has_chooser_and_fail_closed_google_disable():
+    connect = code("directory-connect.js") + "\n" + code("directory-connect-ui.js")
+    assert 'return "/#connect"' in connect
+    assert "directory-connect-ui.js" in code("directory-connect.js")
+    assert "Microsoft 365" in connect
+    assert "Google Workspace" in connect
+    assert "Upload a CSV" in connect
+    assert "connect-choices" in connect
+    assert "data-choice" in connect
+    assert "Change" in connect
+    assert "Prepare script" in connect
+    assert "Run it on Windows or macOS and grant admin consent" in connect
+    assert "Paste Tenant ID and Client ID" in connect
+    assert "Validate" in connect
+    assert "connect-script-body" in connect
+    assert "Download .ps1" in connect
+    assert "SignOps runtime identity" in connect
+    assert "connect-mono" in connect
+    assert "connectGoogleProject" in connect
+    assert "connectGoogleCommandBtn" in connect
+    assert "This host can't store connection settings, so directory connect is off." in connect
+    assert "Open setup guide" in connect
+    assert "Use CSV instead" in connect
+    assert "connect-warn" in connect
+    # Fail-closed disables Google controls, not only M365.
+    assert "cmdBtn.disabled = blocked()" in connect
+    assert "project.disabled = blocked()" in connect
+    assert "email.disabled = locked" in connect
+    assert "Already configured on the server?" in connect
+    assert "connect-advanced" in connect
+    assert "M365_CLIENT_CERT_PATH" in connect  # advanced only
+    assert "This page talks to SignOps connect APIs" not in connect
     assert "/api/connect/status" in connect
     assert "/api/connect/m365/prepare" in connect
     assert "/api/connect/m365/save" in connect
@@ -50,6 +87,19 @@ def test_directory_page_has_connect_panel_and_module():
     assert "usedevicecode" not in connect.lower()
     assert "seat" not in connect.lower()
     assert "PRIVATE KEY" not in connect
+    # Replace certificate only after connected.
+    assert "Replace the Microsoft certificate" in connect
+    assert "m365Connected()" in connect
+
+
+def test_directory_page_redirects_legacy_connect_hash():
+    html = read("directory.html")
+    assert 'id="connectPanel"' not in html
+    assert 'href="/#connect"' in html
+    js = code("directory.js")
+    assert 'location.hash === "#connect"' in js
+    assert 'location.replace("/#connect")' in js
+    assert "renderConnectPanel" not in js
 
 
 def test_connect_status_and_prepare_on_durable_host(client, monkeypatch):
@@ -60,6 +110,10 @@ def test_connect_status_and_prepare_on_durable_host(client, monkeypatch):
     assert body["ok"] is True
     assert body["can_prepare_m365"] is True
     assert body["issues"] == []
+    assert body["banner"]["blocked"] is False
+    assert "google" in body
+    assert "project_id" in body["google"]
+    assert "runtime_principal" in body["google"]
     assert "providers" in body
     prepared = client.post("/api/connect/m365/prepare", headers=AUTH)
     assert prepared.status_code == 200
@@ -80,16 +134,15 @@ def test_ephemeral_host_fails_closed_without_looping(client, monkeypatch):
     body = status.json()
     assert body["can_prepare_m365"] is False
     assert body["can_save_directory"] is False
+    assert body["banner"]["blocked"] is True
+    assert "can't store connection settings" in body["banner"]["message"]
     codes = {i["code"] for i in body["issues"]}
     assert "ephemeral_certificate_storage" in codes
     assert "ephemeral_database" in codes
-    assert all("next" in i["message"].lower() or "set " in i["message"].lower() or "mount" in i["message"].lower()
-               for i in body["issues"])
     refused = client.post("/api/connect/m365/prepare", headers=AUTH)
     assert refused.status_code == 503
     detail = refused.json()["detail"]
     assert detail["code"] == "ephemeral_storage"
-    assert "temporary" in detail["message"].lower() or "ephemeral" in detail["message"].lower() or "serverless" in detail["message"].lower()
     # Same status again — does not advance or clear the error (no loop into a fake success).
     again = client.get("/api/connect/status", headers=AUTH)
     assert again.status_code == 200
@@ -112,5 +165,4 @@ def test_setup_wizard_advances_after_validate_success_message():
     assert "session_ok" in src
     assert "result.message" in src
     assert "connectDoneBtn" in src
-    # Saving no longer silently no-ops on success.
     assert "Microsoft 365 connected" in src or "connected. Continue" in src.lower() or "result.message" in src

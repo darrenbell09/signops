@@ -35,7 +35,7 @@ function showSection() {
     if (on) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  const home = (current === "sync" || current === "connect") ? "/#people" : "/#rollout";
+  const home = current === "sync" ? "/#people" : "/#rollout";
   for (const a of $$(".console-nav a")) a.classList.toggle("active", a.getAttribute("href") === home);
   nav.hidden = false;
   moveIndicator(nav);

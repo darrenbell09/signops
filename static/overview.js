@@ -106,7 +106,7 @@ export function checklist({ state, dirStatus, channels }) {
   return [
     { id: "brand", title: "Add your brand and logo", done: !!state.org?.logo_asset_id, route: "assets", action: "Add logo" },
     { id: "people", title: "Add licensed users", done: active > 0, route: "people", action: "Add users" },
-    { id: "directory", title: "Connect a directory", done: directoryConnected(dirStatus), href: "/directory#connect", action: "Connect directory" },
+    { id: "directory", title: "Connect a directory", done: directoryConnected(dirStatus), route: "connect", action: "Connect directory" },
     { id: "template", title: "Choose a default signature", done: state.templates.some((t) => t.is_default), route: "signatures", action: "Open signatures" },
     { id: "legal", title: "Publish a legal notice", done: state.legal.some((n) => n.is_active), route: "legal", action: "Open legal notices" },
     { id: "deliver", title: "Enable a delivery channel", done: deliveryChannels(channels).live > 0, route: "rollout", action: "Open deploy" },

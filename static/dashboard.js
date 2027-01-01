@@ -90,7 +90,7 @@ function coverageEmpty() {
   const row = el("div", "", "ov-cov-empty-row");
   row.append(
     el("p", "Connect a directory to see coverage", "meta"),
-    button("Connect directory", "btn", () => { location.href = "/directory#connect"; }),
+    button("Connect directory", "btn", () => ctx.go("connect")),
   );
   panel.append(row);
   return panel;

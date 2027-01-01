@@ -14,7 +14,7 @@ Start here: [Getting started](getting-started.md). That page lets you choose whe
 1. Enter the setup code.
 2. Create the first admin.
 3. Confirm the public address.
-4. Add licensed users from a CSV, or connect the directory from **Directory → Connect** (`/directory#connect`) — Prepare the Microsoft script or Google command, save the IDs, validate, then Sync.
+4. Add licensed users from a CSV, or connect the directory from **Setup → Connect directory** (`/#connect`) — choose Microsoft 365, Google Workspace, or CSV, then Prepare / save / validate. Sync lives on `/directory#sync`.
 5. Preview a signature.
 6. Switch to Microsoft or Google IT sign-in.
 

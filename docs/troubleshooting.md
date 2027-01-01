@@ -30,7 +30,7 @@ Start with the host you chose in [Getting started](getting-started.md). Docker C
 
 **What to do.**
 
-1. Open **Directory → Connect** (`/directory#connect`). Use **Prepare Microsoft 365 script** (or the Google Cloud Shell command), save the IDs, then **Validate**. Do not return to Overview until validate succeeds.
+1. Open **Setup → Connect directory** (`/#connect`). Choose a provider, prepare the Microsoft script (or Google Cloud Shell command), save the IDs, then **Validate**. Do not return to Overview until validate succeeds.
 2. If Connect says the host is ephemeral or serverless: set `DATABASE_URL` to PostgreSQL (or SQLite on a mounted volume), mount persistent storage for the Microsoft certificate, and set `M365_TENANT_ID`, `M365_CLIENT_ID`, and `M365_CLIENT_CERT_PATH` (or the Google keyless variables). See [self-hosted-setup.md](self-hosted-setup.md).
 3. CSV import on **Employees** still works without a directory connection.
 

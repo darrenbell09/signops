@@ -23,10 +23,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import setup_wizard
+from app import sso
 from app.config import get_settings
 from app.models import AppMeta
-from app.providers.directory_google import GoogleWorkspaceDirectoryProvider
+from app.providers.directory_google import CUSTOMER_ID_RE, GoogleWorkspaceDirectoryProvider
 from app.providers.directory_m365 import Microsoft365DirectoryProvider
+from app.providers.google_keyless import SERVICE_ACCOUNT_EMAIL_RE
 
 router = APIRouter()
 
@@ -169,16 +171,30 @@ def connect_status_payload() -> dict:
         db.close()
     m365 = Microsoft365DirectoryProvider().status()
     google = GoogleWorkspaceDirectoryProvider().status()
+    project_id, runtime_principal = derived_google_ids()
+    blocked = bool(issues)
     return {
         "ok": True,
         "can_prepare_m365": not any(i["code"] == "ephemeral_certificate_storage" for i in issues),
         "can_save_directory": not any(i["code"] == "ephemeral_database" for i in issues),
         "issues": issues,
+        "banner": {
+            "blocked": blocked,
+            "message": (
+                "This host can't store connection settings, so directory connect is off."
+                if blocked else ""
+            ),
+        },
         "saved": saved,
+        "google": {
+            "project_id": project_id,
+            "runtime_principal": runtime_principal,
+        },
         "providers": [m365, google],
         "permissions": {"m365": list(M365_PERMISSIONS)},
         "next_step": (
-            issues[0]["message"] if issues
+            "This host can't store connection settings, so directory connect is off."
+            if blocked
             else "Prepare the Microsoft 365 script or the Google Cloud Shell command, save the IDs, then validate."
         ),
     }
@@ -381,6 +397,20 @@ def _require_admin_or_setup(request: Request) -> None:
     if setup_wizard.wizard_active():
         if not setup_wizard._setup_session_ok(request):
             raise _plain("setup_locked", "Enter the setup code first.", 401)
+        # Setup cookie alone is not enough for mutating connect calls: refuse
+        # cross-site browser requests and mismatched Origin the same way sessions do.
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            if not sso._fetch_site_ok(request):
+                raise HTTPException(
+                    403,
+                    {"code": "cross_site", "message": "Request refused: it came from another site."},
+                )
+            origin = request.headers.get("origin")
+            if origin is not None and origin.lower() != sso.public_origin():
+                raise HTTPException(
+                    403,
+                    {"code": "csrf", "message": "Request refused (CSRF check). Reload the page."},
+                )
         return
     auth = getattr(request.state, "console_auth", None)
     if auth is None:
@@ -466,7 +496,11 @@ def rotate_m365(body: M365RotateBody, request: Request):
 @router.post("/api/connect/m365/save")
 def save_m365(body: M365SaveBody, request: Request):
     _require_admin_or_setup(request)
-    db_block = next((i for i in persistence_issues() if i["code"] == "ephemeral_database"), None)
+    issues = persistence_issues()
+    cert_block = next((i for i in issues if i["code"] == "ephemeral_certificate_storage"), None)
+    if cert_block:
+        raise _plain("ephemeral_storage", cert_block["message"], 503)
+    db_block = next((i for i in issues if i["code"] == "ephemeral_database"), None)
     if db_block:
         raise _plain("ephemeral_storage", db_block["message"], 503)
     pem, _ = cert_paths()
@@ -555,13 +589,19 @@ def save_google(body: GoogleSaveBody, request: Request):
     db_block = next((i for i in persistence_issues() if i["code"] == "ephemeral_database"), None)
     if db_block:
         raise _plain("ephemeral_storage", db_block["message"], 503)
+    email = body.service_account_email.strip()
     customer = body.customer_id.strip()
-    if customer == "my_customer" or not customer.startswith("C"):
+    if not SERVICE_ACCOUNT_EMAIL_RE.fullmatch(email):
+        raise _plain(
+            "bad_service_account",
+            "Enter the Google service account email (ends with .iam.gserviceaccount.com).",
+        )
+    if customer == "my_customer" or not CUSTOMER_ID_RE.fullmatch(customer):
         raise _plain("bad_customer", "Enter the Customer ID from Google Admin → Account → Account settings.")
     db = dbmod.SessionLocal()
     try:
         _set_meta(db, META_GOOGLE_MODE, "keyless")
-        _set_meta(db, META_GOOGLE_EMAIL, body.service_account_email.strip())
+        _set_meta(db, META_GOOGLE_EMAIL, email)
         _set_meta(db, META_GOOGLE_CUSTOMER, customer)
         db.commit()
     finally:
