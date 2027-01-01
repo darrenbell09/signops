@@ -77,6 +77,7 @@ def test_directory_provider_card_is_compact_and_single_tenant():
     assert "provider-card" in js and "provider-card" in css
     assert "Technical details" in js
     assert "connect-advanced-chevron" in js
+    assert ".provider-tech[open] .connect-advanced-chevron" in css
     assert "Safety limits" in js
     assert "provider-limits-row" in css
     assert "provider-sync-reason" in js
