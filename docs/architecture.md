@@ -70,7 +70,7 @@ docs/                 Setup, architecture, troubleshooting and design documents
    under **Assets**. Employees never edit signatures.
 2. **IT builds the roster.** People come from a CSV import (**People** tab, see
    [`static/sample-employees.csv`](../static/sample-employees.csv)) or from read-only directory
-   sync with Microsoft 365 or Google Workspace (`/directory`). Sync also mirrors groups and OUs.
+   sync with Microsoft 365 or Google Workspace (`/#sync`). Sync also mirrors groups and OUs.
    People removed or disabled in the directory are deactivated, not deleted.
 3. **Assignment rules choose the template.** On **Assignment rules**, IT maps groups and OUs to
    templates and can pin or override individuals. Precedence, first match wins: override >
