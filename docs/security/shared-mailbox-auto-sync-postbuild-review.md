@@ -25,7 +25,7 @@ Owner decisions **O1–O3** and Medium items **M3–M13** (plus **O4** on `sync-
 | ID | Resolution |
 |---|---|
 | O1 | Exchange may set `is_shared_mailbox` only for a row matched by `source=m365` + `external_id`; email-only `UserMailbox` rows refresh delegates without promotion. Design invariant 3 amended. |
-| O2 | First Exchange apply requires `confirm_exchange_delegates=1` after a preview run (`exchange_status=preview`). Delegate removals are capped (`directory_sync_max_delegate_remove_pct`, default 10%) unless `allow_delegate_removals=1`. |
+| O2 | First successful Exchange read always previews (`exchange_status=preview`, add/remove counts in the run error and audit), even if confirm is set on that run. Apply requires a later sync with `confirm_exchange_delegates=1`. Delegate removals are capped (`directory_sync_max_delegate_remove_pct`, default 10%, floor 5) unless `allow_delegate_removals` is at least the removal count. |
 | O3 | Admin `POST /api/employees/{id}/link-m365` sets `source=m365`, lower-case `external_id`, and `shared_mailbox_flag_source=manual` for CSV shared rows. People UI: **Link to Microsoft 365**. |
 | M3 | Graph commit audited before Exchange; Exchange errors stored on `run.error` with `exchange:` prefix; unfinished runs finalized on the next sync. |
 | M4 | Shared heuristic requires present `assignedLicenses` as an empty list; disabled users without the key stay in the effective set as non-shared; missing `accountEnabled` is unknown (no badge clear). |

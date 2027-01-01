@@ -93,7 +93,7 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 
 ### Apply vs type
 
-- `RecipientTypeDetails = SharedMailbox` → may set/keep `is_shared_mailbox` (unless `exclude`) **only when the SignOps row is matched by `source=m365` and `external_id`** (O1). Then replace delegates (after preview/confirm and removal guard; see O2).
+- `RecipientTypeDetails = SharedMailbox` → may set/keep `is_shared_mailbox` (unless `exclude`) **only when the SignOps row is matched by `source=m365` and `external_id`** (O1). Then replace delegates only after a first-run preview (`exchange_status=preview`) and a later confirm (`confirm_exchange_delegates=1`), subject to the delegate-removal guard (`allow_delegate_removals`; see O2). Checking confirm on the first run still only previews.
 - `UserMailbox` → refresh delegates only for a matched row; never set shared flag. Email-only matches on an existing row do not promote.
 - Room/Equipment → no flag, no delegates from Exchange step.
 - Completeness: script must return `ok: true` and `errors: []` or Python applies **nothing**.

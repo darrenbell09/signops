@@ -198,7 +198,8 @@ export function renderConnectPanel(root, {
           "On a Windows PC with Entra and Exchange admin rights, run scripts/grant-m365-exchange-read.ps1 "
           + `using your Client ID. Then set ${ex.env_enable || "M365_EXCHANGE_DELEGATE_SYNC=1"} and `
           + `${ex.env_organization || "M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com"} on the SignOps host `
-          + "(primary *.onmicrosoft.com domain). Install pwsh and ExchangeOnlineManagement if this server runs sync.",
+          + "(primary *.onmicrosoft.com domain). Install pwsh and ExchangeOnlineManagement if this server runs sync. "
+          + "The first Exchange pass is a preview; confirm it on Directory sync before delegates change.",
         ),
       );
     }

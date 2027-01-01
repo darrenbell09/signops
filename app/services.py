@@ -28,10 +28,18 @@ from app.signature_html import sanitize_signature
 from app.visual_assets import reject_cross_org_refs as _reject_cross_org_refs
 
 
-def audit(db: Session, org_id: int, action: str, detail: str = "", *, plan_id: int | None = None) -> None:
+def audit(
+    db: Session,
+    org_id: int,
+    action: str,
+    detail: str = "",
+    *,
+    plan_id: int | None = None,
+    actor: str = "it-admin",
+) -> None:
     db.add(
         models.AuditEvent(
-            organization_id=org_id, actor="it-admin", action=action, detail=detail, plan_id=plan_id
+            organization_id=org_id, actor=actor, action=action, detail=detail, plan_id=plan_id
         )
     )
 
@@ -830,6 +838,7 @@ def replace_shared_mailbox_delegates(
         "shared_mailbox_delegates_set",
         f"mailbox={shared.email} is_shared_mailbox={bool(shared.is_shared_mailbox)} "
         f"delegates={len(delegates)} actor={actor}",
+        actor=actor,
     )
     return delegates
 

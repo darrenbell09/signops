@@ -698,8 +698,6 @@ def create_shared_mailbox_employee(
     db: Session = Depends(get_db),
 ) -> models.Employee:
     """Create a shared mailbox employee row tied to a Microsoft 365 object id."""
-    from app import directory_sync, rules
-
     org = _org(db)
     email = str(payload.email).strip().lower()
     external_id = payload.external_id.strip().lower()
@@ -773,8 +771,6 @@ def link_employee_to_m365(
     db: Session = Depends(get_db),
 ) -> models.Employee:
     """Attach a CSV/email-only row to Microsoft 365 by object id (shared mailboxes imported before auto-sync)."""
-    from app import rules
-
     org = _org(db)
     emp = db.get(models.Employee, employee_id)
     if not emp or emp.organization_id != org.id:
@@ -801,6 +797,8 @@ def link_employee_to_m365(
         with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
             emp.source = "m365"
             emp.external_id = external_id
+            if emp.is_shared_mailbox:
+                emp.shared_mailbox_flag_source = "manual"
             services.audit(
                 db,
                 org.id,

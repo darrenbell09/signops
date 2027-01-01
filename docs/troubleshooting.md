@@ -227,15 +227,15 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What it means.** Graph and Exchange matching require `source=m365` and a lower-case Entra object id on the employee. CSV-only rows are not linked to directory objects until you attach one.
 
-**What to do.** On **People**, open the employee and use **Link to Microsoft 365** with the Entra object id (same id as in the Microsoft 365 admin portal). Or recreate the row with `POST /api/employees/shared-mailbox` so SignOps stores `source=m365` and `external_id` from the start.
+**What to do.** On **People**, use **Link to Microsoft 365** on that shared row and paste the Entra object id (same id as in the Microsoft 365 admin portal). Or recreate the row with `POST /api/employees/shared-mailbox` so SignOps stores `source=m365` and `external_id` from the start.
 
 ## Exchange delegate sync waiting for confirmation (preview)
 
 **What you see.** `exchange_status` is `preview` after a successful M365 directory sync.
 
-**What it means.** The first read-only Exchange pass listed delegate changes but did not apply them until an admin confirms. This limits accidental mass removal on the first (B) run.
+**What it means.** The first read-only Exchange pass listed delegate changes but did not apply them. Checking confirm on that same first run still only previews. This limits accidental mass removal on the first (B) run.
 
-**What to do.** Review the planned changes on **Directory → Sync** (and the latest run details). Re-run M365 directory sync with **Confirm Exchange delegates** enabled. Large delegate removals also need **Allow delegate removals** unless you raise `directory_sync_max_delegate_remove_pct` in the environment (default 10% cap, same pattern as deactivation guard).
+**What to do.** Review the add/remove counts on the latest Directory sync run. Re-run M365 directory sync with **Confirm Exchange delegate changes after reviewing a preview**. Large delegate removals also need **Allow Exchange delegate removals above the limit** unless you raise `directory_sync_max_delegate_remove_pct` in the environment (default 10% cap, same pattern as deactivation guard).
 
 ## Exchange delegate sync stuck on missing permission or unavailable
 

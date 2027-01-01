@@ -1007,13 +1007,19 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
    + Exchange admin; refuses Cloud Shell / WSL / Linux / device code).
 3. On the SignOps host set `M365_EXCHANGE_DELEGATE_SYNC=1` and `M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com`
    (primary `*.onmicrosoft.com` domain only).
-4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync (not in
-   the default Docker image).
+4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync.
+   The Docker image copies `scripts/`; add `pwsh` and the Exchange module if this container runs (B).
+5. The first successful Exchange read is always a **preview** (`exchange_status=preview`) and does
+   not change delegates, even if the confirm box is checked on that run. Review the add/remove
+   counts on Directory sync, then re-run with **Confirm Exchange delegate changes after reviewing a
+   preview**. Large removals also need **Allow Exchange delegate removals above the limit**.
+6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
+   People (`POST /api/employees/{id}/link-m365`) with the Entra object id.
 
 **Blast radius:** the same certificate used for Graph is reused for Exchange. Host compromise
 exposes Graph read plus recipient-permission read. RBAC is stripped to Get-style cmdlets only;
 see [security/shared-mailbox-auto-sync-prebuild-review.md](security/shared-mailbox-auto-sync-prebuild-review.md).
 
-Directory sync runs record `exchange_status` (`off`, `connected`, `missing_permission`,
-`unavailable`). Graph success with Exchange failure leaves Graph data saved and does not clear
-delegates. Connect → Microsoft 365 shows the optional Exchange step and status.
+Directory sync runs record `exchange_status` (`off`, `preview`, `connected`, `missing_permission`,
+`unavailable`, `error`). Graph success with Exchange failure leaves Graph data saved and does not
+clear delegates. Connect → Microsoft 365 shows the optional Exchange step and status.

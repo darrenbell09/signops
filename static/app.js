@@ -1053,7 +1053,7 @@ function renderEmployees() {
     }
     const csvLike = !emp.source || emp.source === "csv";
     if (csvLike && emp.is_shared_mailbox) {
-      actions.append(button("Link to M365", "btn ghost small", () => linkEmployeeM365(emp), {
+      actions.append(button("Link to Microsoft 365", "btn ghost small", () => linkEmployeeM365(emp), {
         "aria-label": `Link ${emp.email} to Microsoft 365`,
       }));
     }

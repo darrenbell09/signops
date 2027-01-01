@@ -116,7 +116,7 @@ function renderProviders(status) {
     const confirmExLabel = el("label", "", "check meta");
     confirmExLabel.append(
       confirmEx,
-      document.createTextNode(" Apply Exchange delegate changes (confirm first run preview)"),
+      document.createTextNode(" Confirm Exchange delegate changes after reviewing a preview"),
     );
     card.append(confirmExLabel);
     const btn = el("button", "Sync now", "btn primary");

@@ -124,6 +124,7 @@ def test_fetch_pages_users_and_groups_with_minimal_select():
     assert (alex.phone, alex.mobile, alex.company) == ("+1 555 0100", "+1 555 0101", "Acme")
     # Missing attributes come back as empty strings, not None.
     assert (jordan.first_name, jordan.phone, jordan.mobile, jordan.office) == ("", "", "", "")
+    assert jordan.account_enabled is None
     assert snap.skipped == 2  # guest, no mailbox
     old = snap.people[2]
     assert (old.is_shared_mailbox, old.account_enabled) == (False, False)
@@ -303,6 +304,37 @@ def test_retry_wait_cannot_exceed_overall_deadline():
     with pytest.raises(DirectoryError, match="time limit"):
         p.fetch()
     assert sleeps == []  # gave up instead of sleeping past the deadline
+
+
+def test_null_account_enabled_and_null_licenses_are_unknown():
+    graph = Graph()
+    graph.users_pages = [
+        {
+            "value": [
+                {
+                    "id": "u-null-ae",
+                    "mail": "unknown@acme.example",
+                    "accountEnabled": None,
+                    "assignedLicenses": [{"skuId": "x"}],
+                    "userType": "Member",
+                },
+                {
+                    "id": "u-null-lic",
+                    "mail": "nolic@acme.example",
+                    "accountEnabled": False,
+                    "assignedLicenses": None,
+                    "userType": "Member",
+                },
+            ]
+        }
+    ]
+    people = {p.email: p for p in provider(graph).fetch().people}
+    unknown = people["unknown@acme.example"]
+    assert unknown.account_enabled is None
+    assert unknown.is_shared_mailbox is False
+    nolic = people["nolic@acme.example"]
+    assert nolic.account_enabled is False
+    assert nolic.is_shared_mailbox is False
 
 
 def test_retry_wait_within_deadline_still_retries():

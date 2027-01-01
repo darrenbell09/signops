@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from sqlalchemy.orm import Session
 
-from app import leases, models
+from app import leases, models, rules, services
 from app.config import get_settings
 from app.models import utcnow
 from app.providers.base import DirectorySnapshot, DirectorySyncProvider
@@ -129,8 +129,6 @@ def _apply_shared_mailbox_flags(
     db: Session, org_id: int, emp: models.Employee, person
 ) -> bool:
     """Adjust is_shared_mailbox per sync policy; returns True if the flag changed."""
-    from app import services
-
     before = bool(emp.is_shared_mailbox)
     mode = _shared_sync_mode(emp)
     if person.account_enabled is True:
@@ -339,8 +337,6 @@ def run_sync(
             db.refresh(run)
             if run.status == "success":
                 # Pending drift for IT review (never applied here). Failures are logged, not raised.
-                from app import rules
-
                 rules.record_drift_after_sync(db, org.id, run.id)
                 db.refresh(run)
             return run
@@ -519,8 +515,6 @@ def apply_snapshot(
     db.flush()
     # S1: joiners get their rule-resolved template in this same transaction, after group and
     # OU membership is written. Existing users who moved are left for IT review (drift).
-    from app import rules
-
     rules.assign_joiners(db, org.id, joiners)
 
 

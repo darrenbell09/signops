@@ -1,7 +1,5 @@
 """O1–O3 and related medium fixes (shared mailbox auto-sync post-build review)."""
 
-import re
-
 import pytest
 
 from app import models, services
@@ -151,15 +149,26 @@ def test_o2_preview_then_confirm(monkeypatch, client, admin_env):
     db = dbmod.SessionLocal()
     try:
         org = db.query(models.Organization).first()
-        row = db.get(models.AppMeta, exo.EXCHANGE_DELEGATES_CONFIRMED_KEY)
-        if row:
-            db.delete(row)
-            db.commit()
+        for key in (exo.EXCHANGE_DELEGATES_CONFIRMED_KEY, exo.EXCHANGE_DELEGATES_PREVIEWED_KEY):
+            row = db.get(models.AppMeta, key)
+            if row:
+                db.delete(row)
+        db.commit()
+        status_skip, _ss, err_skip = exo.run_exchange_delegate_step(
+            db,
+            org,
+            lease=type("L", (), {})(),
+            lease_ttl=300,
+            confirm_exchange_delegates=True,
+        )
+        assert status_skip == "preview"
+        assert err_skip and "preview" in err_skip
         status, _s, err = exo.run_exchange_delegate_step(
             db, org, lease=type("L", (), {})(), lease_ttl=300
         )
         assert status == "preview"
         assert err and "preview" in err
+        assert "delegate_adds=" in err and "delegate_removes=" in err
         status2, _s2, _e2 = exo.run_exchange_delegate_step(
             db,
             org,
@@ -225,6 +234,108 @@ def test_o2_delegate_removal_limit_blocks(client, admin_env):
         db.close()
 
 
+def test_o2_delegate_removal_limit_blocks_apply(monkeypatch, client, admin_env):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    get_settings.cache_clear()
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board_ext = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id=board_ext,
+        )
+        delegates = []
+        for i in range(6):
+            e = models.Employee(
+                organization_id=org.id,
+                email=f"d{i}@example.com",
+                active=True,
+                source="m365",
+                external_id=f"{i:08d}-0000-0000-0000-00000000000{i}",
+            )
+            delegates.append(e)
+        db.add(board)
+        db.add_all(delegates)
+        db.commit()
+        services.replace_shared_mailbox_delegates(db, org, board, [d.id for d in delegates])
+        db.commit()
+        monkeypatch.setattr(
+            exo,
+            "fetch_delegates",
+            lambda: {
+                "ok": True,
+                "errors": [],
+                "skipped_unknown_delegates": 0,
+                "mailboxes": [
+                    {
+                        "smtp": "board@example.com",
+                        "external_id": board_ext,
+                        "recipient_type": "SharedMailbox",
+                        "delegates": [],
+                    }
+                ],
+            },
+        )
+        monkeypatch.setattr(exo.leases, "assert_held_in", lambda *a, **k: None)
+        monkeypatch.setattr(
+            exo,
+            "status",
+            lambda **k: exo.ExchangeStatus(
+                state="unavailable",
+                enabled=True,
+                configured=True,
+                missing=(),
+                reason="",
+                organization="example.onmicrosoft.com",
+            ),
+        )
+        for key in (exo.EXCHANGE_DELEGATES_CONFIRMED_KEY, exo.EXCHANGE_DELEGATES_PREVIEWED_KEY):
+            row = db.get(models.AppMeta, key)
+            if row:
+                db.delete(row)
+        db.commit()
+        preview_status, _ps, _pe = exo.run_exchange_delegate_step(
+            db, org, lease=type("L", (), {})(), lease_ttl=300
+        )
+        db.commit()
+        assert preview_status == "preview"
+        status, _s, err = exo.run_exchange_delegate_step(
+            db,
+            org,
+            lease=type("L", (), {})(),
+            lease_ttl=300,
+            confirm_exchange_delegates=True,
+        )
+        db.commit()
+        db.refresh(board)
+        assert status == "error"
+        assert err and "would remove 6" in err
+        assert len(services.list_shared_mailbox_delegates(db, org, board)) == 6
+        status2, _s2, err2 = exo.run_exchange_delegate_step(
+            db,
+            org,
+            lease=type("L", (), {})(),
+            lease_ttl=300,
+            confirm_exchange_delegates=True,
+            allow_delegate_removals=6,
+        )
+        db.commit()
+        assert status2 == "connected"
+        assert err2 is None
+        assert services.list_shared_mailbox_delegates(db, org, board) == []
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_o3_link_m365_endpoint(client, admin_env):
     from tests.test_directory_sync import AUTH
 
@@ -252,6 +363,8 @@ def test_o3_link_m365_endpoint(client, admin_env):
     body = linked.json()
     assert body["source"] == "m365"
     assert body["external_id"] == guid.lower()
+    assert body["shared_mailbox_flag_source"] == "manual"
+    assert body["is_shared_mailbox"] is True
 
 
 def test_m12_replace_skips_unchanged_delegates(client, admin_env):
@@ -278,8 +391,18 @@ def test_m12_replace_skips_unchanged_delegates(client, admin_env):
         db.add_all([board, ea])
         db.commit()
         services.replace_shared_mailbox_delegates(db, org, board, [ea.id], actor="scheduler")
+        db.flush()
+        event = (
+            db.query(models.AuditEvent)
+            .filter(models.AuditEvent.action == "shared_mailbox_delegates_set")
+            .order_by(models.AuditEvent.id.desc())
+            .first()
+        )
+        assert event is not None
+        assert event.actor == "scheduler"
         before = db.query(models.AuditEvent).count()
         services.replace_shared_mailbox_delegates(db, org, board, [ea.id], actor="scheduler")
+        db.flush()
         after = db.query(models.AuditEvent).count()
         assert after == before
     finally:

@@ -43,6 +43,7 @@ _SECRET_SCRUB = re.compile(
 _JWT_SCRUB = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
 
 EXCHANGE_DELEGATES_CONFIRMED_KEY = "exchange:delegates_confirmed"
+EXCHANGE_DELEGATES_PREVIEWED_KEY = "exchange:delegates_previewed"
 
 
 @dataclass(frozen=True)
@@ -97,17 +98,33 @@ def _norm_external_id(ext: str) -> str:
     return (ext or "").strip().lower()
 
 
-def _delegates_confirmed(db: Session) -> bool:
-    row = db.get(models.AppMeta, EXCHANGE_DELEGATES_CONFIRMED_KEY)
+def _meta_flag(db: Session, key: str) -> bool:
+    row = db.get(models.AppMeta, key)
     return row is not None and bool((row.value or "").strip())
 
 
-def _set_delegates_confirmed(db: Session) -> None:
-    row = db.get(models.AppMeta, EXCHANGE_DELEGATES_CONFIRMED_KEY)
+def _set_meta_flag(db: Session, key: str) -> None:
+    row = db.get(models.AppMeta, key)
     if row is None:
-        db.add(models.AppMeta(key=EXCHANGE_DELEGATES_CONFIRMED_KEY, value="1"))
+        db.add(models.AppMeta(key=key, value="1"))
     else:
         row.value = "1"
+
+
+def _delegates_confirmed(db: Session) -> bool:
+    return _meta_flag(db, EXCHANGE_DELEGATES_CONFIRMED_KEY)
+
+
+def _set_delegates_confirmed(db: Session) -> None:
+    _set_meta_flag(db, EXCHANGE_DELEGATES_CONFIRMED_KEY)
+
+
+def _delegates_previewed(db: Session) -> bool:
+    return _meta_flag(db, EXCHANGE_DELEGATES_PREVIEWED_KEY)
+
+
+def _set_delegates_previewed(db: Session) -> None:
+    _set_meta_flag(db, EXCHANGE_DELEGATES_PREVIEWED_KEY)
 
 
 def _auth_method(settings: Settings) -> str | None:
@@ -648,26 +665,31 @@ def run_exchange_delegate_step(
     try:
         leases.assert_held_in(db, lease, ttl=lease_ttl)
         db.commit()
-        if confirm_exchange_delegates:
-            _set_delegates_confirmed(db)
-            db.commit()
         payload = fetch_delegates()
         leases.assert_held_in(db, lease, ttl=lease_ttl)
         planned, preview, skipped_script = plan_exchange_delegate_apply(db, org, payload)
-        confirmed = _delegates_confirmed(db) or confirm_exchange_delegates
-        if not confirmed:
-            services.audit(
-                db,
-                org.id,
-                "exchange_delegate_preview",
-                "mailboxes={mb} delegate_adds={adds} delegate_removes={removes}".format(
-                    mb=preview["mailboxes"],
-                    adds=preview["delegate_adds"],
-                    removes=preview["delegate_removes"],
-                ),
+        already_confirmed = _delegates_confirmed(db)
+        # First successful Exchange read is always a preview, even if confirm is set on that run.
+        may_apply = already_confirmed or (
+            confirm_exchange_delegates and _delegates_previewed(db)
+        )
+        if not may_apply:
+            preview_detail = (
+                f"mailboxes={preview['mailboxes']} delegate_adds={preview['delegate_adds']} "
+                f"delegate_removes={preview['delegate_removes']}"
             )
+            services.audit(db, org.id, "exchange_delegate_preview", preview_detail)
+            log.info("exchange delegate preview pending confirmation: %s", preview_detail)
+            _set_delegates_previewed(db)
             db.flush()
-            return "preview", skipped_script, "exchange: preview pending confirmation"
+            return (
+                "preview",
+                skipped_script,
+                f"exchange: preview pending confirmation ({preview_detail})",
+            )
+        if confirm_exchange_delegates and not already_confirmed:
+            _set_delegates_confirmed(db)
+            db.commit()
         removals = _count_delegate_removals(db, org, planned)
         active_synced = (
             db.query(models.Employee)
