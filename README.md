@@ -17,7 +17,7 @@ Employees do not design signatures. IT owns templates, brand kit, legal notices,
 | [Outlook add-in](docs/phase2d-outlook-addin.md) | Add-in design, client support, settings and setup |
 | [Google Workspace setup](docs/google-setup.md) | Keyless Google connection |
 | [Project plan](docs/PROJECT_PLAN.md) | Phases, status and decisions |
-| [v0.6.0 release notes](docs/releases/v0.6.0.md) | Draft notes and upgrade guide since v0.4.0 (v0.5.0 skipped) |
+| [v0.6.0 release notes](docs/releases/v0.6.0.md) | Release notes and upgrade guide since v0.4.0 (v0.5.0 skipped) |
 | [UI redesign plan](docs/plans/ui-redesign.md) | Admin console redesign: IA, PR sequence, screen inventory, pre-build security review |
 
 ## Features
