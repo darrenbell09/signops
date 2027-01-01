@@ -638,6 +638,60 @@ def plan_exchange_delegate_apply(
     return planned, preview, skipped
 
 
+def preview_exchange_delegate_changes(
+    db: Session,
+    org: models.Organization,
+    payload: dict,
+) -> dict:
+    """Mailbox/delegate emails for a Review dialog. Read-only; does not mutate AppMeta."""
+    employees = (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id, models.Employee.active.is_(True))
+        .all()
+    )
+    by_id = {emp.id: emp for emp in employees}
+    planned, preview, skipped = plan_exchange_delegate_apply(db, org, payload)
+    organization = (get_settings().m365_exchange_organization or "").strip().lower()
+    fingerprint = _preview_fingerprint(db, org, organization, planned, payload)
+    adds: list[dict[str, str]] = []
+    removes: list[dict[str, str]] = []
+    for emp, delegate_ids in planned:
+        current = {
+            row.delegate_employee_id
+            for row in db.query(models.SharedMailboxDelegate)
+            .filter(
+                models.SharedMailboxDelegate.organization_id == org.id,
+                models.SharedMailboxDelegate.shared_employee_id == emp.id,
+            )
+            .all()
+        }
+        planned_set = set(delegate_ids)
+        for did in sorted(planned_set - current):
+            delegate = by_id.get(did)
+            if delegate is None:
+                continue
+            adds.append({"mailbox_email": emp.email, "delegate_email": delegate.email})
+        for did in sorted(current - planned_set):
+            delegate = by_id.get(did)
+            if delegate is None:
+                continue
+            removes.append({"mailbox_email": emp.email, "delegate_email": delegate.email})
+    preview_matches = (
+        _delegates_previewed(db)
+        and _meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) == fingerprint
+    )
+    return {
+        "ok": True,
+        "state": "preview",
+        "preview": preview,
+        "adds": adds,
+        "removes": removes,
+        "skipped_unknown_delegates": skipped,
+        "fingerprint_matches_stored_preview": preview_matches,
+        "confirm_available": preview_matches,
+    }
+
+
 def apply_delegate_snapshot(
     db: Session,
     org: models.Organization,

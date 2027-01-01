@@ -1374,6 +1374,27 @@ def directory_runs(db: Session = Depends(get_db)) -> list[models.DirectorySyncRu
 
 
 @app.get(
+    "/api/directory/exchange/preview",
+    dependencies=[Depends(require_admin)],
+)
+def directory_exchange_preview(db: Session = Depends(get_db)) -> dict:
+    """Live Exchange delegate preview for Review delegates. Does not apply changes."""
+    from app.providers import exchange_m365_readonly as exo
+
+    org = _org(db)
+    st = exo.status()
+    if not st.enabled:
+        raise HTTPException(400, "Exchange delegate sync is disabled (M365_EXCHANGE_DELEGATE_SYNC=0).")
+    if not st.configured:
+        raise HTTPException(400, "Exchange delegate sync is not configured.")
+    try:
+        payload = exo.fetch_delegates()
+        return exo.preview_exchange_delegate_changes(db, org, payload)
+    except exo.ExchangeSyncError as exc:
+        raise HTTPException(400, f"exchange: {exc}") from exc
+
+
+@app.get(
     "/api/directory/groups",
     response_model=list[schemas.DirectoryGroupOut],
     dependencies=[Depends(require_admin)],

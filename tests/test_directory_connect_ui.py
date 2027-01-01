@@ -105,11 +105,20 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "m365Connected()" in connect
     assert "confirmAction" in connect
     assert "window.confirm" not in connect
-    # Exchange opt-in explainer is visible before Microsoft 365 is connected.
-    assert "connect-exchange-section" in connect
-    assert "connect Microsoft 365 first" in connect
-    assert "The first Exchange pass is a preview" in connect
-    assert "connect-exchange-section.is-disabled" in css
+    # Exchange: locked one-liner before M365; full-width optional card after connect.
+    assert "available after you connect Microsoft 365" in connect
+    assert "connect-exchange-locked" in connect
+    assert "connect-exchange-card" in connect
+    assert "Exchange delegates" in connect
+    assert "Show setup steps" in connect
+    assert "/api/connect/m365/exchange-grant-script" in connect
+    assert "Read-only, never changes mailboxes, permissions or mail flow." in connect
+    assert "Open Directory sync" in connect
+    assert "Connected" in connect
+    assert "statusPill" in connect
+    assert "m365Step = 5" in connect
+    assert "connect-exchange-card" in css
+    assert "connect-connected-actions" in css
     # Stepper states: no opacity; done = hard accent fill (basecoat remaps --accent).
     connect_css = css[css.index("/* Directory connect"):]
     assert "opacity" not in connect_css
@@ -119,6 +128,18 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "var(--so-ink-2)" in css or "var(--ink-2)" in css
     assert "border-radius: 10px" in css
     assert "width: 100%" in connect_css  # script header/body edge-to-edge
+
+
+def test_directory_review_delegates_uses_existing_confirm_path():
+    js = code("directory.js")
+    html = read("directory.html")
+    assert "Review delegates" in js
+    assert "/api/directory/exchange/preview" in js
+    assert "confirm_exchange_delegates=1" in js
+    assert "fingerprint_matches_stored_preview" in js or "confirm_available" in js
+    assert "X-CSRF-Token" in js
+    assert "historical run count" in html or "still stores" in html
+    assert "Actions" in html
 
 
 def test_people_actions_use_secondary_buttons_not_ghost():

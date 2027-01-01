@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app import setup_wizard
 from app import sso
-from app.config import get_settings
+from app.config import ROOT, get_settings
 from app.models import AppMeta, DirectorySyncRun, Organization
 from app.providers.directory_google import CUSTOMER_ID_RE, GoogleWorkspaceDirectoryProvider
 from app.providers.directory_m365 import Microsoft365DirectoryProvider
@@ -475,6 +475,23 @@ def _assert_safe_script(script: str) -> None:
 def connect_status(request: Request):
     _require_admin_or_setup(request)
     return connect_status_payload()
+
+
+@router.get("/api/connect/m365/exchange-grant-script")
+def exchange_grant_script(request: Request):
+    """Serve the grant script as text for the Connect UI Copy block. No secrets."""
+    _require_admin_or_setup(request)
+    path = ROOT / "scripts" / "grant-m365-exchange-read.ps1"
+    if not path.is_file():
+        raise _plain("missing_script", "The Exchange grant script is missing from this install.", 500)
+    text = path.read_text(encoding="utf-8")
+    if "PRIVATE KEY" in text or "BEGIN RSA" in text:
+        raise _plain("unsafe_script", "The Exchange grant script failed a safety check.", 500)
+    return {
+        "ok": True,
+        "path": "scripts/grant-m365-exchange-read.ps1",
+        "script": text,
+    }
 
 
 @router.post("/api/connect/m365/prepare")

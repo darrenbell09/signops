@@ -1017,13 +1017,13 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
 4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync.
    The Docker image copies `scripts/`; add `pwsh` and the Exchange module if this container runs (B).
 5. The first successful Exchange read is always a **preview** (`exchange_status=preview`) and does
-   not change delegates, even if the confirm box is checked on that run. Review the add/remove
-   counts on Directory sync, then re-run with **Confirm Exchange delegate changes after reviewing a
-   preview**. Confirm applies only when the plan, current SignOps mappings, and projected shared
-   flags still match that preview. A blocked removal does not consume confirm. Large removals also
-   need **Allow Exchange delegate removals above the limit** (limit is based on mappings for
-   mailboxes in the Exchange plan; removing every mapping on those mailboxes always needs the
-   override).
+   not change delegates, even if the confirm box is checked on that run. On Directory sync, open
+   **Review delegates** on the preview run (or re-run with **Confirm Exchange delegate changes after
+   reviewing a preview**). Confirm applies only when the plan, current SignOps mappings, and
+   projected shared flags still match that preview. A blocked removal does not consume confirm.
+   Large removals also need **Allow Exchange delegate removals above the limit** (limit is based on
+   mappings for mailboxes in the Exchange plan; removing every mapping on those mailboxes always
+   needs the override).
 6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
    People (`POST /api/employees/{id}/link-m365`) with the Entra object id. When Microsoft 365 is
    connected, SignOps looks the id up in Graph before saving.
@@ -1034,4 +1034,7 @@ see [security/shared-mailbox-auto-sync-prebuild-review.md](security/shared-mailb
 
 Directory sync runs record `exchange_status` (`off`, `preview`, `connected`, `missing_permission`,
 `unavailable`, `error`). Graph success with Exchange failure leaves Graph data saved and does not
-clear delegates. Connect → Microsoft 365 shows the optional Exchange step and status.
+clear delegates. Connect → Microsoft 365 shows a locked Exchange line until Graph is connected,
+then a full-width optional Exchange delegates card (Off/On, setup steps, Advanced env notes).
+The Groups column on a run is that run’s count; the Groups and OUs table is what SignOps still
+stores from the latest successful sync.

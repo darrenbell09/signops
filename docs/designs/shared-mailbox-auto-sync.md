@@ -115,7 +115,7 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 
 ## Connect UI
 
-- Optional Exchange step after Graph validate: plain-English read-only copy, link to grant script, status from env + last `exchange_status`.
+- Optional Exchange step after Graph validate: locked one-liner until M365 is connected; then a full-width optional card (Off/On, setup disclosure with grant script + Copy, Advanced for env/pwsh). Directory sync preview runs expose **Review delegates** → live adds/removes → Confirm on the existing `confirm_exchange_delegates=1` path (admin, Origin/CSRF, fingerprint).
 - Graph prepare script **unchanged** (two Graph roles only).
 
 ## Fail-closed invariants

@@ -317,21 +317,24 @@ button.connect-choice[aria-disabled="true"]:hover {
 }
 .connect-choice strong { margin: 0; color: inherit; }
 .connect-choice .meta { margin: 0; color: inherit; }
-.connect-card { border-radius: var(--so-radius-card); display: grid; gap: var(--space-4); justify-items: start; }
+.connect-card { border-radius: var(--so-radius-card); display: grid; gap: var(--space-4); justify-items: start; width: 100%; }
 .connect-card > .meta { margin: 0; }
-.connect-exchange-section {
-  display: grid; gap: var(--space-3); width: 100%; max-width: 52ch;
-  padding-top: var(--space-2); border-top: 1px solid var(--line);
+.connect-exchange-locked { margin: 0; color: var(--so-faint); }
+.connect-exchange-card { width: 100%; max-width: none; }
+.connect-exchange-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-3); width: 100%;
 }
-.connect-exchange-section > .meta,
-.connect-exchange-section > p { margin: 0; }
-.connect-exchange-section.is-disabled,
-.connect-exchange-section.is-disabled > .meta,
-.connect-exchange-section.is-disabled > p {
-  color: var(--so-muted);
-}
+.connect-exchange-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.connect-exchange-title { margin: 0; font-size: var(--text-md); font-weight: 700; }
+.connect-optional-label { background: var(--so-surface-2); color: var(--so-ink-2); }
+.connect-exchange-setup-details,
+.connect-exchange-advanced { margin-top: 0; max-width: none; width: 100%; }
+.connect-exchange-setup { display: grid; gap: var(--space-3); width: 100%; }
 .connect-flow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-4); }
 .connect-flow-head h2 { margin: 0; }
+.connect-flow-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.connect-connected-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .connect-progress {
   list-style: none; margin: 0 0 var(--space-4); padding: 0;
   display: grid; gap: var(--space-2); max-width: 52ch;
@@ -406,3 +409,13 @@ button.connect-choice[aria-disabled="true"]:hover {
 @media (max-width: 900px) {
   .connect-choices { grid-template-columns: 1fr; }
 }
+
+/* Directory sync: Exchange delegate preview dialog */
+dialog.modal.exchange-preview-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+.exchange-preview-h { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
+.exchange-preview-ul { margin: 0; padding-left: 1.2em; font-size: var(--text-sm); }
+.exchange-preview-list .meta { margin: 0; }

@@ -57,10 +57,22 @@ async function api(path, options = {}) {
   return data;
 }
 
-function el(tag, text = "", className = "") {
+function el(tag, text = "", className = "", attrs = {}) {
   const node = document.createElement(tag);
   if (text !== "") node.textContent = String(text);
   if (className) node.className = className;
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === "disabled") {
+      node.disabled = Boolean(v);
+      continue;
+    }
+    if (k === "checked") {
+      node.checked = Boolean(v);
+      continue;
+    }
+    node.setAttribute(k, v === true ? "" : String(v));
+  }
   return node;
 }
 
@@ -117,6 +129,7 @@ function renderProviders(status) {
       allowDelLabel.append(allowDelegateRem);
       card.append(allowDelLabel);
       confirmEx = el("input", "", "", { type: "checkbox" });
+      confirmEx.type = "checkbox";
       const confirmExLabel = el("label", "", "check meta");
       confirmExLabel.append(
         confirmEx,
@@ -148,9 +161,100 @@ function renderRuns(runs) {
       r.skipped, r.conflicts, r.groups, r.shared_created ?? 0, r.exchange_status || "off",
       r.skipped_unknown_delegates ?? 0, fmt(r.finished_at), r.error,
     ]) tr.append(el("td", v ?? ""));
+    const actions = el("td", "", "actions");
+    if (r.provider === "m365" && r.exchange_status === "preview") {
+      const review = el("button", "Review delegates", "btn small");
+      review.type = "button";
+      review.addEventListener("click", () => openExchangePreview(r));
+      actions.append(review);
+    }
+    tr.append(actions);
     body.append(tr);
   }
   if (!runs.length) emptyRow(body, "No sync runs yet.");
+}
+
+function listPairs(items, emptyLabel) {
+  const wrap = el("div", "", "exchange-preview-list");
+  if (!items.length) {
+    wrap.append(el("p", emptyLabel, "meta"));
+    return wrap;
+  }
+  const ul = el("ul", "", "exchange-preview-ul");
+  for (const item of items) {
+    ul.append(el("li", `${item.mailbox_email} ← ${item.delegate_email}`));
+  }
+  wrap.append(ul);
+  return wrap;
+}
+
+async function openExchangePreview(_run) {
+  setStatus("Loading Exchange delegate preview…");
+  let data;
+  try {
+    data = await api("/api/directory/exchange/preview");
+  } catch (err) {
+    setStatus(err.message, "err");
+    return;
+  }
+  setStatus("");
+  const dlg = el("dialog", "", "modal exchange-preview-dialog", {
+    "aria-labelledby": "exchangePreviewTitle",
+  });
+  const preview = data.preview || {};
+  dlg.append(el("h2", "Review Exchange delegates", "", { id: "exchangePreviewTitle" }));
+  dlg.append(el(
+    "p",
+    `Planned: ${preview.delegate_adds ?? 0} add(s), ${preview.delegate_removes ?? 0} remove(s)`
+      + (data.skipped_unknown_delegates ? `, ${data.skipped_unknown_delegates} unknown skipped` : "")
+      + ".",
+    "meta",
+  ));
+  dlg.append(el("h3", "Adds", "exchange-preview-h"));
+  dlg.append(listPairs(data.adds || [], "No adds."));
+  dlg.append(el("h3", "Removes", "exchange-preview-h"));
+  dlg.append(listPairs(data.removes || [], "No removes."));
+  if (!data.confirm_available) {
+    dlg.append(el(
+      "p",
+      data.fingerprint_matches_stored_preview
+        ? "Confirm is not available for this preview."
+        : "This live plan no longer matches the stored preview. Run Sync now again to refresh the preview, then confirm.",
+      "meta",
+    ));
+  }
+  const foot = el("div", "", "modal-foot");
+  const cancel = el("button", "Cancel", "btn");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => dlg.close());
+  const confirm = el("button", "Confirm", "btn primary");
+  confirm.type = "button";
+  confirm.disabled = !data.confirm_available;
+  confirm.addEventListener("click", async () => {
+    confirm.disabled = true;
+    cancel.disabled = true;
+    try {
+      // Existing confirm path: same Origin/CSRF as other POSTs via api().
+      const run = await api("/api/directory/sync/m365?confirm_exchange_delegates=1", { method: "POST" });
+      dlg.close();
+      setStatus(
+        run.status === "success"
+          ? `Sync complete: Exchange ${run.exchange_status || "—"}.`
+          : `Sync failed: ${run.error}`,
+        run.status === "success" ? "ok" : "err",
+      );
+      await refresh();
+    } catch (err) {
+      setStatus(err.message, "err");
+      confirm.disabled = !data.confirm_available;
+      cancel.disabled = false;
+    }
+  });
+  foot.append(cancel, confirm);
+  dlg.append(foot);
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 function renderGroups(groups) {
