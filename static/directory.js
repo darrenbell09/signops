@@ -247,14 +247,28 @@ async function openExchangePreview(_run) {
     cancel.disabled = true;
     try {
       // Existing confirm path: same Origin/CSRF as other POSTs via api().
-      const run = await api("/api/directory/sync/m365?confirm_exchange_delegates=1", { method: "POST" });
+      const fp = (data.preview_fingerprint || "").trim();
+      const params = new URLSearchParams({ confirm_exchange_delegates: "1" });
+      if (fp) params.set("exchange_preview_fingerprint", fp);
+      const run = await api(`/api/directory/sync/m365?${params.toString()}`, { method: "POST" });
       dlg.close();
-      setStatus(
-        run.status === "success"
-          ? `Sync complete: Exchange ${run.exchange_status || "—"}.`
-          : `Sync failed: ${run.error}`,
-        run.status === "success" ? "ok" : "err",
-      );
+      let msg;
+      let level = "ok";
+      if (run.status !== "success") {
+        msg = `Sync failed: ${run.error || "unknown error"}`;
+        level = "err";
+      } else if (run.exchange_status === "error" && run.error) {
+        msg = `Exchange blocked: ${run.error}`;
+        level = "err";
+      } else if (run.exchange_status === "preview") {
+        msg = run.error
+          ? `Exchange preview refreshed: ${run.error}`
+          : "Exchange preview refreshed; review again before confirming.";
+        level = "warn";
+      } else {
+        msg = `Sync complete: Exchange ${run.exchange_status || "—"}.`;
+      }
+      setStatus(msg, level);
       await refresh();
     } catch (err) {
       setStatus(err.message, "err");

@@ -197,6 +197,7 @@ def run_sync(
     allow_shared_creates: int = 0,
     allow_delegate_removals: int = 0,
     confirm_exchange_delegates: bool = False,
+    exchange_preview_fingerprint: str | None = None,
     trigger: str = "manual",
     due: Callable[[Session], bool] | None = None,
 ) -> models.DirectorySyncRun | None:
@@ -267,6 +268,7 @@ def run_sync(
                                     actor=actor,
                                     allow_delegate_removals=allow_delegate_removals,
                                     confirm_exchange_delegates=confirm_exchange_delegates,
+                                    exchange_preview_fingerprint=exchange_preview_fingerprint,
                                 )
                             )
                             run.skipped_unknown_delegates = skipped_unknown

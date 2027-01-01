@@ -233,6 +233,80 @@ def test_wipe_of_planned_mappings_ignores_unrelated_csv_mapping(
         get_settings.cache_clear()
 
 
+def test_confirm_with_stale_dialog_fingerprint_repreviews(monkeypatch, client, admin_env):
+    """M1: Confirm must match the fingerprint the admin reviewed, not only the latest stored hash."""
+    import app.db as dbmod
+
+    mailbox_state: list[dict] = []
+
+    def fetch():
+        return _payload([mailbox_state[0]])
+
+    _enable_exchange(monkeypatch, fetch)
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        alice = models.Employee(
+            organization_id=org.id,
+            email="alice@example.com",
+            active=True,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        bob = models.Employee(
+            organization_id=org.id,
+            email="bob@example.com",
+            active=True,
+            source="m365",
+            external_id="cccccccc-cccc-cccc-cccc-cccccccccccc",
+        )
+        db.add_all([board, alice, bob])
+        db.commit()
+        _clear_exchange_meta(db)
+        mailbox_state.append(
+            _mailbox("board@example.com", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ["alice@example.com"])
+        )
+        assert _step(db, org)[0] == "preview"
+        dialog_fp = exo._meta_value(db, exo.EXCHANGE_DELEGATES_PREVIEW_HASH_KEY)
+
+        mailbox_state[0] = _mailbox(
+            "board@example.com", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ["bob@example.com"]
+        )
+        assert _step(db, org)[0] == "preview"
+        assert services.list_shared_mailbox_delegates(db, org, board) == []
+
+        status, _skipped, _err = _step(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=dialog_fp,
+        )
+        assert status == "preview"
+        assert services.list_shared_mailbox_delegates(db, org, board) == []
+
+        current_fp = exo._meta_value(db, exo.EXCHANGE_DELEGATES_PREVIEW_HASH_KEY)
+        status, _skipped, _err = _step(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=current_fp,
+        )
+        assert status == "connected"
+        bob_ids = [d.id for d in services.list_shared_mailbox_delegates(db, org, board)]
+        assert bob_ids == [bob.id]
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_confirm_repreviews_when_current_delegates_changed(
     monkeypatch, client, admin_env
 ):

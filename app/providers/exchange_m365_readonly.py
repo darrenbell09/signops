@@ -6,6 +6,7 @@ Shells out to scripts/exchange-readonly-delegates.ps1 with argv only. Never muta
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -740,9 +741,25 @@ def preview_exchange_delegate_changes(
         "adds": adds,
         "removes": removes,
         "skipped_unknown_delegates": skipped,
+        "fingerprint": fingerprint,
         "fingerprint_matches_stored_preview": preview_matches,
         "confirm_available": preview_matches,
+        "preview_fingerprint": fingerprint,
     }
+
+
+def stored_preview_fingerprint(db: Session) -> str:
+    return (_meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) or "").strip().lower()
+
+
+def reviewed_fingerprint_matches_stored(db: Session, reviewed: str | None) -> bool:
+    """True when the admin's reviewed fingerprint still equals the stored preview hash."""
+    if not reviewed:
+        return False
+    stored = stored_preview_fingerprint(db)
+    if not stored:
+        return False
+    return hmac.compare_digest(reviewed.strip().lower(), stored)
 
 
 def apply_delegate_snapshot(
@@ -846,6 +863,7 @@ def run_exchange_delegate_step(
     actor: str = "it-admin",
     allow_delegate_removals: int = 0,
     confirm_exchange_delegates: bool = False,
+    exchange_preview_fingerprint: str | None = None,
 ) -> tuple[str, int, str | None]:
     """After Graph directory sync committed: fetch Exchange delegates and apply. Never rolls back Graph."""
     st = status()
@@ -868,6 +886,9 @@ def run_exchange_delegate_step(
             _delegates_previewed(db)
             and _meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) == fingerprint
         )
+        reviewed_fingerprint = (exchange_preview_fingerprint or "").strip()
+        if confirm_exchange_delegates and reviewed_fingerprint:
+            preview_matches = preview_matches and reviewed_fingerprint == fingerprint
         # First successful Exchange read is always a preview, even if confirm is set on that run.
         may_apply = already_confirmed or (confirm_exchange_delegates and preview_matches)
         if not may_apply:

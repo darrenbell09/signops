@@ -28,7 +28,13 @@ from app import (
     server_rule,
     services,
 )
-from app.auth import admin_gate, admin_required, configured_admin_token, require_admin
+from app.auth import (
+    admin_gate,
+    admin_required,
+    configured_admin_token,
+    require_admin,
+    require_session_admin_role,
+)
 from app.config import ASSETS_DIR, get_settings
 import app.db as dbmod
 from app.db import get_db, init_db
@@ -1336,6 +1342,7 @@ def directory_sync_now(
     allow_shared_creates: int = Query(0, ge=0, le=100000),
     allow_delegate_removals: int = Query(0, ge=0, le=100000),
     confirm_exchange_delegates: int = Query(0, ge=0, le=1),
+    exchange_preview_fingerprint: str | None = Query(None, max_length=128),
     db: Session = Depends(get_db),
 ) -> models.DirectorySyncRun:
     org = _org(db)
@@ -1352,6 +1359,7 @@ def directory_sync_now(
             allow_shared_creates=allow_shared_creates,
             allow_delegate_removals=allow_delegate_removals,
             confirm_exchange_delegates=bool(confirm_exchange_delegates),
+            exchange_preview_fingerprint=exchange_preview_fingerprint,
         )
     except directory_sync.SyncInProgress as exc:
         raise HTTPException(409, str(exc)) from exc

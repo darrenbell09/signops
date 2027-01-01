@@ -137,6 +137,7 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "Review delegates" in js
     assert "/api/directory/exchange/preview" in js
     assert "confirm_exchange_delegates=1" in js
+    assert "exchange_preview_fingerprint" in js
     assert "fingerprint_matches_stored_preview" in js or "confirm_available" in js
     assert "X-CSRF-Token" in js
     assert "historical run count" in html or "still stores" in html
