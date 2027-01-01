@@ -351,6 +351,19 @@ def _classify_failure(returncode: int, stderr: str, data: dict | None) -> str:
     return "unavailable"
 
 
+def _format_exchange_script_error(stderr: str, data: dict | None) -> str:
+    """Prefer scrubbed JSON errors over a generic failure when the script printed ok=false."""
+    parts: list[str] = []
+    if data and isinstance(data.get("errors"), list):
+        joined = "; ".join(str(e) for e in data["errors"] if str(e).strip())
+        if joined:
+            parts.append(scrub_exchange_stderr(joined)[:500])
+    if stderr:
+        parts.append(stderr[:500])
+    message = " | ".join(p for p in parts if p).strip()
+    return message[:500] if message else "Exchange script failed"
+
+
 def fetch_delegates(settings: Settings | None = None) -> dict:
     """Run the read-only Exchange script; return parsed JSON or raise ExchangeSyncError."""
     s = settings or get_settings()
@@ -429,22 +442,22 @@ def fetch_delegates(settings: Settings | None = None) -> dict:
         except ExchangeSyncError:
             data = None
 
+        if data is not None and data.get("ok") is not True:
+            status_name = _classify_failure(completed.returncode or 1, stderr, data)
+            raise ExchangeSyncError(status_name, _format_exchange_script_error(stderr, data))
+
         if completed.returncode != 0 or data is None:
             status_name = _classify_failure(completed.returncode, stderr, data)
-            raise ExchangeSyncError(status_name, stderr or "Exchange script failed")
+            raise ExchangeSyncError(status_name, _format_exchange_script_error(stderr, data))
 
-        if data.get("ok") is not True:
-            status_name = _classify_failure(1, stderr, data)
-            raise ExchangeSyncError(
-                status_name,
-                "; ".join(str(e) for e in (data.get("errors") or []))[:500] or "Exchange script reported errors",
-            )
         errors_field = data.get("errors")
         if not isinstance(errors_field, list) or errors_field:
             status_name = _classify_failure(1, stderr, data)
             raise ExchangeSyncError(
                 status_name,
-                "; ".join(str(e) for e in (errors_field or []))[:500] or "Exchange script reported errors",
+                _format_exchange_script_error(stderr, data)
+                if errors_field
+                else "Exchange script reported errors",
             )
         mailboxes = data.get("mailboxes")
         if not isinstance(mailboxes, list):

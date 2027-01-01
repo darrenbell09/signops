@@ -173,17 +173,26 @@ def test_grant_script_parses():
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_grant_script_refuses_linux_host_patterns():
+def test_grant_script_refuses_non_browser_hosts():
     text = GRANT_SCRIPT.read_text(encoding="utf-8")
     assert "WSL" in text
     assert "Cloud Shell" in text
     assert "UserInteractive" in text
     assert "UseDeviceCode" not in text
+    assert "Assert-InteractiveAdminHost" in text
     assert "Assert-ExchangeInteractiveBrowserSignIn" in text
     assert "Get-ConnectionInformation" in text
     assert "Connect-ExchangeOnline -ShowBanner:$false" in text
     assert "never passes -Device" in text
     assert "cannot tell a device-code user session from a browser session" in text
+    assert "EnableOrganizationCustomization" in text
+    assert "IsDehydrated" in text
+    assert "StripCustomRoleEntries" in text
+    assert 'Remove-ManagementRoleEntry -Identity "$RoleName\\$($_.Name)"' in text
+    assert re.search(r"New-RoleGroup[^\n]*-Id\b", text) is None
+    assert "Test-RefusedTokenCredentialType" in text
+    assert "macOS" in text or "Mac" in text
+    assert "Linux" in text
 
 
 def test_grant_script_enforces_exact_role_group_and_sp_assignments():
@@ -691,6 +700,35 @@ def test_fetch_ok_false_raises_missing_permission(monkeypatch, tmp_path):
     assert exc.value.status == "missing_permission"
 
 
+def test_fetch_ok_false_surfaces_json_errors_when_stderr_empty(monkeypatch, tmp_path):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    pem = tmp_path / "m365.pem"
+    pem.write_bytes(b"placeholder")
+    monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
+
+    detail = "Get-EXORecipientPermission failed for in-scope mailbox 'board@example.com'"
+    out = json.dumps({"ok": False, "errors": [detail], "mailboxes": []})
+
+    class _P:
+        pid = 1
+        returncode = 1
+
+        def communicate(self, timeout=None):
+            return (out, "")
+
+    monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
+    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", exo.CERT_PASSWORD_ENV, "x"))
+    monkeypatch.setattr(exo.subprocess, "Popen", lambda *a, **k: _P())
+    with pytest.raises(exo.ExchangeSyncError) as exc:
+        exo.fetch_delegates()
+    assert exc.value.status == "unavailable"
+    assert detail in str(exc.value)
+    assert "Exchange script failed" not in str(exc.value)
+
+
 @pytest.fixture()
 def admin_env(monkeypatch):
     monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
@@ -732,32 +770,73 @@ function global:Get-EXOMailbox {{
       DistinguishedName = 'CN=Board,OU=x'
       RecipientTypeDetails = 'SharedMailbox'
       GrantSendOnBehalfTo = @('delegate@contoso.example')
+    }},
+    [pscustomobject]@{{
+      PrimarySmtpAddress = 'ceo@contoso.example'
+      UserPrincipalName = 'ceo@contoso.example'
+      Guid = '22222222-2222-2222-2222-222222222222'
+      ExternalDirectoryObjectId = 'bbbbbbbb-1111-2222-3333-444444444444'
+      DistinguishedName = 'CN=Ceo,OU=x'
+      RecipientTypeDetails = 'UserMailbox'
+      GrantSendOnBehalfTo = @()
     }}
   )
 }}
 
 function global:Get-EXORecipientPermission {{
-    param($ResultSize)
-    @(
-        [pscustomobject]@{{
-            Identity = 'board@contoso.example'
-            Trustee = 'NT AUTHORITY\SELF'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Allow'
-        }},
-        [pscustomobject]@{{
-            Identity = 'board@contoso.example'
-            Trustee = 'delegate@contoso.example'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Allow'
-        }},
-        [pscustomobject]@{{
-            Identity = 'board@contoso.example'
-            Trustee = 'denied@contoso.example'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Deny'
-        }}
-    )
+    param($Identity, $ResultSize)
+    if ($PSBoundParameters.ContainsKey('ResultSize') -and -not $PSBoundParameters.ContainsKey('Identity')) {{
+        throw 'worker must query Send As per mailbox Identity, not ResultSize Unlimited'
+    }}
+    $key = [string]$Identity
+    $rows = @{{
+        'aaaaaaaa-1111-2222-3333-444444444444' = @(
+            [pscustomobject]@{{
+                Identity = 'board@contoso.example'
+                Trustee = 'NT AUTHORITY\SELF'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Allow'
+            }},
+            [pscustomobject]@{{
+                Identity = 'board@contoso.example'
+                Trustee = 'delegate@contoso.example'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Allow'
+            }},
+            [pscustomobject]@{{
+                Identity = 'board@contoso.example'
+                Trustee = 'denied@contoso.example'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Deny'
+            }}
+        )
+        'bbbbbbbb-1111-2222-3333-444444444444' = @(
+            [pscustomobject]@{{
+                Identity = 'ceo@contoso.example'
+                Trustee = 'delegate@contoso.example'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Allow'
+            }}
+        )
+        'board@contoso.example' = @(
+            [pscustomobject]@{{
+                Identity = 'board@contoso.example'
+                Trustee = 'delegate@contoso.example'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Allow'
+            }}
+        )
+        'ceo@contoso.example' = @(
+            [pscustomobject]@{{
+                Identity = 'ceo@contoso.example'
+                Trustee = 'delegate@contoso.example'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Allow'
+            }}
+        )
+    }}
+    if ($rows.ContainsKey($key)) {{ return $rows[$key] }}
+    return @()
 }}
 
 function global:Get-EXORecipient {{
@@ -821,10 +900,12 @@ def test_exchange_readonly_script_mock_success(tmp_path):
     payload = json.loads(data["json"])
     assert payload["ok"] is True
     assert payload["errors"] == []
-    assert len(payload["mailboxes"]) == 1
-    delegates = payload["mailboxes"][0]["delegates"]
-    assert "delegate@contoso.example" in delegates
-    assert "denied@contoso.example" not in delegates
+    assert len(payload["mailboxes"]) == 2
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    assert "delegate@contoso.example" in by_smtp["board@contoso.example"]["delegates"]
+    assert "denied@contoso.example" not in by_smtp["board@contoso.example"]["delegates"]
+    assert "delegate@contoso.example" in by_smtp["ceo@contoso.example"]["delegates"]
+    assert by_smtp["ceo@contoso.example"]["recipient_type"] == "UserMailbox"
 
 
 @needs_pwsh
@@ -834,18 +915,85 @@ def test_exchange_readonly_script_fails_on_zero_permissions(tmp_path):
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = re.sub(
         r"function global:Get-EXORecipientPermission \{.*?^\}",
-        "function global:Get-EXORecipientPermission { param($ResultSize) @() }",
+        "function global:Get-EXORecipientPermission { param($Identity, $ResultSize) @() }",
         base,
         count=1,
         flags=re.MULTILINE | re.DOTALL,
     )
-    assert "param($ResultSize) @()" in runner
+    assert "param($Identity, $ResultSize) @()" in runner
     out = _pwsh_file(runner, tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads(out.stdout.strip().splitlines()[-1])
     assert data["exitCode"] != 0
     payload = json.loads(data["json"])
     assert payload["ok"] is False
+
+
+@needs_pwsh
+def test_exchange_readonly_script_ignores_system_recipient_rows(tmp_path):
+    """System ExchangeOnline-* Identities must not fail R4 or the run when unused."""
+    import re
+
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    # Unlimited dump returning system rows must not be used; per-mailbox stubs already
+    # omit them. Add a poisoned unlimited-only path that would fail if called.
+    assert "ResultSize Unlimited" not in EXCHANGE_SCRIPT.read_text(encoding="utf-8") or (
+        "Get-EXORecipientPermission -ResultSize Unlimited" not in EXCHANGE_SCRIPT.read_text(encoding="utf-8")
+    )
+    runner = re.sub(
+        r"function global:Get-EXORecipientPermission \{.*?^\}",
+        textwrap.dedent(
+            """\
+            function global:Get-EXORecipientPermission {
+                param($Identity, $ResultSize)
+                if ($PSBoundParameters.ContainsKey('ResultSize') -and -not $PSBoundParameters.ContainsKey('Identity')) {
+                    return @(
+                        [pscustomobject]@{
+                            Identity = 'ExchangeOnline-11111111-1111-1111-1111-111111111111'
+                            Trustee = 'ExchangeOnlineDeskless-22222222-2222-2222-2222-222222222222'
+                            AccessRights = @('SendAs')
+                            AccessControlType = 'Allow'
+                        }
+                    )
+                }
+                $key = [string]$Identity
+                if ($key -eq 'aaaaaaaa-1111-2222-3333-444444444444' -or $key -eq 'board@contoso.example') {
+                    return @(
+                        [pscustomobject]@{
+                            Identity = 'board@contoso.example'
+                            Trustee = 'delegate@contoso.example'
+                            AccessRights = @('SendAs')
+                            AccessControlType = 'Allow'
+                        }
+                    )
+                }
+                if ($key -eq 'bbbbbbbb-1111-2222-3333-444444444444' -or $key -eq 'ceo@contoso.example') {
+                    return @(
+                        [pscustomobject]@{
+                            Identity = 'ceo@contoso.example'
+                            Trustee = 'delegate@contoso.example'
+                            AccessRights = @('SendAs')
+                            AccessControlType = 'Allow'
+                        }
+                    )
+                }
+                return @()
+            }
+            """
+        ),
+        base,
+        count=1,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True
+    assert payload["errors"] == []
+    assert not any("ExchangeOnline" in err for err in payload["errors"])
+    assert not any("refusing to guess" in err.lower() for err in payload["errors"])
 
 
 @needs_pwsh
@@ -880,11 +1028,12 @@ def test_r4_worker_refuses_display_name_trustee(tmp_path):
 def test_r6_worker_skips_missing_access_control_type(tmp_path):
     base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
     runner = base.replace(
-        """            Trustee = 'delegate@contoso.example'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Allow'""",
-        """            Trustee = 'delegate@contoso.example'
-            AccessRights = @('SendAs')""",
+        """                Trustee = 'delegate@contoso.example'
+                AccessRights = @('SendAs')
+                AccessControlType = 'Allow'""",
+        """                Trustee = 'delegate@contoso.example'
+                AccessRights = @('SendAs')""",
+        1,
     ).replace(
         "GrantSendOnBehalfTo = @('delegate@contoso.example')",
         "GrantSendOnBehalfTo = @()",
@@ -894,7 +1043,10 @@ def test_r6_worker_skips_missing_access_control_type(tmp_path):
     data = json.loads(out.stdout.strip().splitlines()[-1])
     payload = json.loads(data["json"])
     assert payload["ok"] is True
-    assert "delegate@contoso.example" not in payload["mailboxes"][0]["delegates"]
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    assert "delegate@contoso.example" not in by_smtp["board@contoso.example"]["delegates"]
+    # Other in-scope mailboxes still keep their Allow Send As rows.
+    assert "delegate@contoso.example" in by_smtp["ceo@contoso.example"]["delegates"]
 
 
 @needs_pwsh
@@ -903,6 +1055,10 @@ def test_r8_grant_script_refuses_device_code_exchange_sign_in(tmp_path):
         f"""
         $ErrorActionPreference = 'Stop'
         $src = Get-Content -LiteralPath '{GRANT_SCRIPT.as_posix()}' -Raw
+        if ($src -notmatch '(?ms)^function Test-RefusedTokenCredentialType \\{{.*?^\\}}') {{
+            throw 'Test-RefusedTokenCredentialType not found'
+        }}
+        Invoke-Expression $Matches[0]
         if ($src -notmatch '(?ms)^function Assert-ExchangeInteractiveBrowserSignIn \\{{.*?^\\}}') {{
             throw 'Assert-ExchangeInteractiveBrowserSignIn not found'
         }}
@@ -924,9 +1080,19 @@ def test_r8_grant_script_refuses_device_code_exchange_sign_in(tmp_path):
             Assert-ExchangeInteractiveBrowserSignIn
         }} catch {{
             $deviceFailed = $true
-            if ($_.Exception.Message -notmatch 'Device code|browser') {{ throw }}
+            if ($_.Exception.Message -notmatch 'Device code|DeviceCode|not allowed') {{ throw }}
         }}
         if (-not $deviceFailed) {{ throw 'DeviceCode TokenCredentialType must be refused' }}
+
+        function global:Get-ConnectionInformation {{
+            [pscustomobject]@{{
+                State = 'Connected'
+                TokenStatus = 'Active'
+                CertificateAuthentication = $false
+                TokenCredentialType = 'AuthorizationCode'
+            }}
+        }}
+        Assert-ExchangeInteractiveBrowserSignIn
 
         function global:Get-ConnectionInformation {{
             [pscustomobject]@{{
@@ -942,3 +1108,35 @@ def test_r8_grant_script_refuses_device_code_exchange_sign_in(tmp_path):
     out = _pwsh_file(harness, tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "ok" in out.stdout
+
+
+@needs_pwsh
+def test_grant_script_graph_credential_type_allows_non_device(tmp_path):
+    harness = textwrap.dedent(
+        f"""
+        $ErrorActionPreference = 'Stop'
+        $src = Get-Content -LiteralPath '{GRANT_SCRIPT.as_posix()}' -Raw
+        if ($src -notmatch '(?ms)^function Test-RefusedTokenCredentialType \\{{.*?^\\}}') {{
+            throw 'Test-RefusedTokenCredentialType not found'
+        }}
+        Invoke-Expression $Matches[0]
+        if (Test-RefusedTokenCredentialType -Kind 'DeviceCode') {{ }} else {{ throw 'DeviceCode must refuse' }}
+        if (Test-RefusedTokenCredentialType -Kind 'ClientSecret') {{ }} else {{ throw 'ClientSecret must refuse' }}
+        if (Test-RefusedTokenCredentialType -Kind 'InteractiveBrowser') {{ throw 'InteractiveBrowser must allow' }}
+        if (Test-RefusedTokenCredentialType -Kind 'AuthorizationCode') {{ throw 'AuthorizationCode must allow' }}
+        if (Test-RefusedTokenCredentialType -Kind '') {{ throw 'empty must allow' }}
+        Write-Output 'ok'
+        """
+    )
+    out = _pwsh_file(harness, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "ok" in out.stdout
+
+
+@needs_pwsh
+def test_grant_script_remove_role_entry_uses_role_name_slash_cmdlet(tmp_path):
+    text = GRANT_SCRIPT.read_text(encoding="utf-8")
+    assert 'Remove-ManagementRoleEntry -Identity "$RoleName\\$($_.Name)"' in text
+    assert 'Remove-ManagementRoleEntry -Identity "$($_.Identity)"' not in text
+    assert "Enable-OrganizationCustomization" in text
+    assert "-EnableOrganizationCustomization" in text

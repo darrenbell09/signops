@@ -243,66 +243,74 @@ if ($errors.Count -gt 0) {
     exit 1
 }
 
+# Query Send As per in-scope mailbox (UserMailbox + SharedMailbox). An unlimited
+# dump also returns system/service recipients (ExchangeOnline-<guid>, etc.); those
+# Identities are not unique SMTP/object id/DN and must not enter R4 resolution.
 $sendAsByMailbox = @{}
-try {
-    $perms = @(Get-EXORecipientPermission -ResultSize Unlimited -ErrorAction Stop)
-} catch {
-    $errors.Add('Get-EXORecipientPermission -ResultSize Unlimited failed; refusing partial dump.')
-    Write-JsonResult @{
-        ok                        = $false
-        errors                    = @($errors)
-        mailboxes                 = @()
-        skipped_unknown_delegates = 0
+$permissionRows = 0
+foreach ($mb in $mailboxes) {
+    $mbSmtp = Get-PrimarySmtp $mb
+    if (-not $mbSmtp) { continue }
+    if (-not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    $lookupId = ''
+    if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
+        $lookupId = [string]$mb.ExternalDirectoryObjectId
     }
-    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
-    exit 1
+    if ([string]::IsNullOrWhiteSpace($lookupId)) {
+        $lookupId = $mbSmtp
+    }
+    try {
+        $perms = @(Get-EXORecipientPermission -Identity $lookupId -ErrorAction Stop)
+    } catch {
+        $errors.Add("Get-EXORecipientPermission failed for in-scope mailbox '$mbSmtp'; refusing partial dump.")
+        Write-JsonResult @{
+            ok                        = $false
+            errors                    = @($errors)
+            mailboxes                 = @()
+            skipped_unknown_delegates = $skippedUnknown
+        }
+        try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+        exit 1
+    }
+    $permissionRows += $perms.Count
+    foreach ($p in $perms) {
+        $act = ''
+        if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
+            $act = [string]$p.AccessControlType
+        }
+        if ($act -notmatch '(?i)^Allow$') { continue }
+        $rights = @($p.AccessRights)
+        $hasSendAs = $false
+        foreach ($r in $rights) {
+            if ([string]$r -match '(?i)SendAs') { $hasSendAs = $true; break }
+        }
+        if (-not $hasSendAs) { continue }
+        $trustee = [string]$p.Trustee
+        if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
+        # Rows are already scoped to this mailbox; do not resolve Identity via R4.
+        $errBefore = $errors.Count
+        $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey -ErrorList $errors
+        if (-not $delegateSmtp) {
+            if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
+            continue
+        }
+        if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
+            $sendAsByMailbox[$mbSmtp] = New-Object 'System.Collections.Generic.HashSet[string]'
+        }
+        [void]$sendAsByMailbox[$mbSmtp].Add($delegateSmtp)
+    }
 }
 
-if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
+if ($mailboxes.Count -gt 0 -and $permissionRows -eq 0) {
     $errors.Add('Get-EXORecipientPermission returned no rows but mailboxes were found; refusing empty permission dump.')
     Write-JsonResult @{
         ok                        = $false
         errors                    = @($errors)
         mailboxes                 = @()
-        skipped_unknown_delegates = 0
+        skipped_unknown_delegates = $skippedUnknown
     }
     try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
     exit 1
-}
-
-foreach ($p in $perms) {
-    $act = ''
-    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
-        $act = [string]$p.AccessControlType
-    }
-    if ($act -notmatch '(?i)^Allow$') { continue }
-    $rights = @($p.AccessRights)
-    $hasSendAs = $false
-    foreach ($r in $rights) {
-        if ([string]$r -match '(?i)SendAs') { $hasSendAs = $true; break }
-    }
-    if (-not $hasSendAs) { continue }
-    $trustee = [string]$p.Trustee
-    if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
-    $mbSmtp = ''
-    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
-        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey -ErrorList $errors
-    }
-    if (-not $mbSmtp) {
-        $errors.Add("Unresolved mailbox Identity on Send As permission: " + [string]$p.Identity)
-        continue
-    }
-    if (-not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
-    $errBefore = $errors.Count
-    $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey -ErrorList $errors
-    if (-not $delegateSmtp) {
-        if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
-        continue
-    }
-    if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
-        $sendAsByMailbox[$mbSmtp] = New-Object 'System.Collections.Generic.HashSet[string]'
-    }
-    [void]$sendAsByMailbox[$mbSmtp].Add($delegateSmtp)
 }
 
 $outMailboxes = New-Object 'System.Collections.Generic.List[object]'

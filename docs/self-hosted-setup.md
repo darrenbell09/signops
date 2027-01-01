@@ -1007,11 +1007,17 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
 **SignOps host** (`pwsh` + `ExchangeOnlineManagement`). It **never writes** to Exchange.
 
 1. Complete Graph directory connect (certificate on the server).
-2. On Windows, run `scripts/grant-m365-exchange-read.ps1 -AppId <your client id>` (interactive Entra
-   + Exchange admin; refuses Cloud Shell / WSL / Linux / non-interactive hosts). The script never
-   passes `-Device`. Documented `Get-ConnectionInformation` output cannot tell device-code sign-in
-   from a browser session; after connect the script refuses a certificate or disconnected Exchange
-   session. Use a browser window on that Windows PC.
+2. On Windows, macOS, or Linux with a **desktop browser**, run
+   `scripts/grant-m365-exchange-read.ps1 -AppId <your client id>` (interactive Entra + Exchange
+   admin). It refuses Cloud Shell, WSL without a browser, and non-interactive hosts. It never
+   passes `-Device`. Documented `Get-ConnectionInformation` output cannot tell every interactive
+   flow from device-code; after connect the script refuses certificate, disconnected, device-code,
+   and other non-interactive Exchange sessions. Graph sign-in refuses device-code / non-interactive
+   credential types and otherwise proceeds (it logs `TokenCredentialType`).
+   If Exchange reports `IsDehydrated=True`, `New-ManagementRole` needs a one-time irreversible
+   `Enable-OrganizationCustomization`. Pass `-EnableOrganizationCustomization` or confirm
+   interactively; the script polls until the org is ready (can take several minutes).
+   Permission assignments can take a few minutes to propagate before SignOps can read delegates.
 3. On the SignOps host set `M365_EXCHANGE_DELEGATE_SYNC=1` and `M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com`
    (primary `*.onmicrosoft.com` domain only).
 4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync.
@@ -1025,7 +1031,8 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
    removal-limit guard. A blocked removal does not consume confirm.
    Large removals also need **Allow Exchange delegate removals above the limit** (limit is based on
    mappings for mailboxes in the Exchange plan; removing every mapping on those mailboxes always
-   needs the override).
+   needs the override). Exchange sync covers **mailbox delegates, user and shared** (Send As and
+   Send on Behalf on every in-scope `UserMailbox` and `SharedMailbox`).
 6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
    People (`POST /api/employees/{id}/link-m365`) with the Entra object id. When Microsoft 365 is
    connected, SignOps looks the id up in Graph before saving.

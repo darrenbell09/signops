@@ -128,11 +128,13 @@ directory writes, no mailbox access. Serverless hosts with temporary SQLite need
 **Shared mailboxes (Microsoft 365).** Directory sync can auto-create disabled, unlicensed Entra members
 with mail as shared mailbox employees (Graph-only heuristic; see
 [docs/designs/shared-mailbox-auto-sync.md](docs/designs/shared-mailbox-auto-sync.md)). Optional
-**Exchange delegate sync** (`M365_EXCHANGE_DELEGATE_SYNC=1`) refreshes Send As / Send on Behalf after
-each successful M365 sync using read-only Exchange Online PowerShell — it never writes to Exchange.
-Grant access with `scripts/grant-m365-exchange-read.ps1` on Windows; set
-`M365_EXCHANGE_ORGANIZATION` to your primary `example.onmicrosoft.com` domain. Manual IT path:
-`scripts/sync-m365-delegates.ps1` (can create missing shared rows via `POST /api/employees/shared-mailbox`).
+**Exchange delegate sync** (`M365_EXCHANGE_DELEGATE_SYNC=1`) refreshes mailbox delegates (user and
+shared) for Send As / Send on Behalf after each successful M365 sync using read-only Exchange Online
+PowerShell — it never writes to Exchange. Grant access with `scripts/grant-m365-exchange-read.ps1`
+on Windows, macOS, or Linux with a desktop browser (permissions can take a few minutes to
+propagate); set `M365_EXCHANGE_ORGANIZATION` to your primary `example.onmicrosoft.com` domain.
+Manual IT path: `scripts/sync-m365-delegates.ps1` (can create missing shared rows via
+`POST /api/employees/shared-mailbox`).
 
 ## Gmail signature push
 
