@@ -50,5 +50,7 @@ def test_redirecting_css_keeps_single_row_spinner_and_dim_others_only():
     assert '.idp-btn[aria-busy="true"]' in LOGIN_CSS
     assert "opacity: 1" in LOGIN_CSS
     assert '.idp-btn[aria-disabled="true"]:not([aria-busy="true"])' in LOGIN_CSS
-    assert "padding-top: max(32px, 42vh)" in LOGIN_CSS
+    assert "min-height: 100dvh" in LOGIN_CSS
+    assert "align-content: safe center" in LOGIN_CSS
+    assert "padding: 24px 16px 16vh" in LOGIN_CSS
     assert "label.login-field" in LOGIN_CSS

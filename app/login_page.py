@@ -50,13 +50,12 @@ LOGIN_CSS = """
 html, body { margin: 0; min-height: 100%; background: var(--login-bg); color: var(--login-ink);
   font-family: var(--login-font); }
 body {
-  display: flex; justify-content: center; align-items: flex-start;
-  min-height: 100vh; padding: 0 16px;
+  /* Midpoint of the column near 42–45% (padding-bottom shifts the grid center up). */
+  min-height: 100dvh; display: grid; justify-items: center; align-content: safe center;
+  padding: 24px 16px 16vh;
 }
 .login-main {
-  width: 100%; max-width: 360px; margin: 0 auto 48px;
-  /* Top of the column near 40–45% of the viewport (Studio). */
-  padding-top: max(32px, 42vh);
+  width: 100%; max-width: 360px; margin: 0;
 }
 .login-logo {
   width: 40px; height: 40px; display: block;
