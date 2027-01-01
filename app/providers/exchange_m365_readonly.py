@@ -550,7 +550,7 @@ def _projected_shared_flag(plan: _MailboxPlan) -> bool:
     if (
         plan.recipient_type == "UserMailbox"
         and plan.match_kind == "m365_ext"
-        and mode != "force"
+        and mode not in ("force", "exclude")
     ):
         if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
             return False
@@ -691,7 +691,7 @@ def apply_delegate_snapshot(
                 elif (
                     plan.recipient_type == "UserMailbox"
                     and plan.match_kind == "m365_ext"
-                    and mode != "force"
+                    and mode not in ("force", "exclude")
                 ):
                     if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
                         emp.is_shared_mailbox = False

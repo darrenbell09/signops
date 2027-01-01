@@ -179,6 +179,9 @@ def test_grant_script_refuses_linux_host_patterns():
     assert "Cloud Shell" in text
     assert "UserInteractive" in text
     assert "UseDeviceCode" not in text
+    assert "Assert-ExchangeInteractiveBrowserSignIn" in text
+    assert "Get-ConnectionInformation" in text
+    assert "Connect-ExchangeOnline -ShowBanner:$false" in text
 
 
 def test_grant_script_enforces_exact_role_group_and_sp_assignments():
@@ -568,6 +571,48 @@ def test_apply_delegate_snapshot_sets_shared_flags_before_delegate_checks(client
         db.close()
 
 
+def test_apply_user_mailbox_does_not_clear_exclude_shared_badge(client, admin_env):
+    from app import models
+    from app.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        ceo_ext = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        ceo = models.Employee(
+            organization_id=org.id,
+            email="ceo@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            shared_mailbox_sync="exclude",
+            shared_mailbox_flag_source="sync",
+            source="m365",
+            external_id=ceo_ext,
+        )
+        db.add(ceo)
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "ceo@example.com",
+                    "external_id": ceo_ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": [],
+                },
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(ceo)
+        assert ceo.is_shared_mailbox is True
+        assert ceo.shared_mailbox_sync == "exclude"
+    finally:
+        db.close()
+
+
 def test_run_exchange_delegate_step_commits_before_fetch(monkeypatch):
     from unittest.mock import MagicMock
 
@@ -799,3 +844,99 @@ def test_exchange_readonly_script_fails_on_zero_permissions(tmp_path):
     assert data["exitCode"] != 0
     payload = json.loads(data["json"])
     assert payload["ok"] is False
+
+
+@needs_pwsh
+def test_r4_worker_refuses_display_name_trustee(tmp_path):
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    runner = base.replace(
+        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @('Alex Rivera')",
+    ).replace(
+        """function global:Get-EXORecipient {
+    param([string]$Identity)
+    if ($Identity -eq 'delegate@contoso.example') {
+        return [pscustomobject]@{ PrimarySmtpAddress = 'delegate@contoso.example' }
+    }
+    throw "not found: $Identity"
+}""",
+        """function global:Get-EXORecipient {
+    param([string]$Identity)
+    return [pscustomobject]@{ PrimarySmtpAddress = 'other@example.com' }
+}""",
+    )
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    payload = json.loads(data["json"])
+    assert payload["ok"] is False
+    assert any("refusing to guess" in err.lower() for err in payload["errors"])
+    assert payload["mailboxes"] == []
+
+
+@needs_pwsh
+def test_r6_worker_skips_missing_access_control_type(tmp_path):
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    runner = base.replace(
+        """            Trustee = 'delegate@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'""",
+        """            Trustee = 'delegate@contoso.example'
+            AccessRights = @('SendAs')""",
+    ).replace(
+        "GrantSendOnBehalfTo = @('delegate@contoso.example')",
+        "GrantSendOnBehalfTo = @()",
+    )
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True
+    assert "delegate@contoso.example" not in payload["mailboxes"][0]["delegates"]
+
+
+@needs_pwsh
+def test_r8_grant_script_refuses_device_code_exchange_sign_in(tmp_path):
+    harness = textwrap.dedent(
+        f"""
+        $ErrorActionPreference = 'Stop'
+        $src = Get-Content -LiteralPath '{GRANT_SCRIPT.as_posix()}' -Raw
+        if ($src -notmatch '(?ms)^function Assert-ExchangeInteractiveBrowserSignIn \\{{.*?^\\}}') {{
+            throw 'Assert-ExchangeInteractiveBrowserSignIn not found'
+        }}
+        Invoke-Expression $Matches[0]
+        if ($src -match 'Connect-ExchangeOnline[^\\n]*-Device') {{
+            throw 'grant script must not pass -Device'
+        }}
+
+        function global:Get-ConnectionInformation {{
+            [pscustomobject]@{{
+                State = 'Connected'
+                TokenStatus = 'Active'
+                CertificateAuthentication = $false
+                TokenCredentialType = 'DeviceCode'
+            }}
+        }}
+        $deviceFailed = $false
+        try {{
+            Assert-ExchangeInteractiveBrowserSignIn
+        }} catch {{
+            $deviceFailed = $true
+            if ($_.Exception.Message -notmatch 'Device code|browser') {{ throw }}
+        }}
+        if (-not $deviceFailed) {{ throw 'DeviceCode TokenCredentialType must be refused' }}
+
+        function global:Get-ConnectionInformation {{
+            [pscustomobject]@{{
+                State = 'Connected'
+                TokenStatus = 'Active'
+                CertificateAuthentication = $false
+            }}
+        }}
+        Assert-ExchangeInteractiveBrowserSignIn
+        Write-Output 'ok'
+        """
+    )
+    out = _pwsh_file(harness, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "ok" in out.stdout

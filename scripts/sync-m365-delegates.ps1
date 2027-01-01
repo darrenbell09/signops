@@ -172,6 +172,18 @@ function Test-RecipientNotFound {
     return $false
 }
 
+function Test-UniqueTrusteeIdentity {
+    param([string]$Identity)
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
+    $raw = $Identity.Trim()
+    $key = Normalize-Email $raw
+    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
+    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
+    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
+    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
+    return $false
+}
+
 function Resolve-TrusteeSmtp {
     param(
         [string]$Identity,
@@ -184,13 +196,19 @@ function Resolve-TrusteeSmtp {
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
     # Already an SMTP address (delegate may be a licensed user not in this mailbox query).
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
-    # Display name / DN / alias: ask Exchange when available.
+    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
+    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
+        throw ("Trustee '{0}' is not a unique SMTP, object id, or distinguished name. Refusing to guess." -f $raw)
+    }
     try {
-        $rec = Get-EXORecipient -Identity $raw -ErrorAction Stop
-        $smtp = Get-PrimarySmtp $rec
+        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        if ($found.Count -ne 1) {
+            throw ("Get-EXORecipient for '{0}' returned {1} recipient(s). Refusing to guess." -f $raw, $found.Count)
+        }
+        $smtp = Get-PrimarySmtp $found[0]
         if ($smtp) { return $smtp }
-        if ($rec.PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $rec.PrimarySmtpAddress) {
-            return Normalize-Email ([string]$rec.PrimarySmtpAddress)
+        if ($found[0].PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $found[0].PrimarySmtpAddress) {
+            return Normalize-Email ([string]$found[0].PrimarySmtpAddress)
         }
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
@@ -243,10 +261,8 @@ foreach ($mb in $mailboxes) {
 Write-SyncInfo 'Reading Send As permissions…'
 $sendAsByMailbox = @{}  # smtp -> set of delegate smtps
 $sendAsReadFailed = @{}
-$usedUnlimitedSendAsDump = $false
 try {
     $perms = @(Get-EXORecipientPermission -ResultSize Unlimited)
-    $usedUnlimitedSendAsDump = $true
 } catch {
     # Some tenants/modules require per-mailbox; fall back.
     Write-SyncWarn 'Get-EXORecipientPermission -ResultSize Unlimited failed; scanning per mailbox.'
@@ -263,19 +279,17 @@ try {
     }
 }
 
-if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0 -and $usedUnlimitedSendAsDump) {
-    throw (
-        'Get-EXORecipientPermission -ResultSize Unlimited returned no permission rows while '
-        + "$($mailboxes.Count) mailbox(es) were found. Refusing to treat this as no Send As "
-        + 'permissions; re-run when Exchange read access is healthy.'
-    )
+if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
+    $sendAsDumpError = 'Get-EXORecipientPermission returned no permission rows while {0} mailbox(es) were found. Refusing to treat this as no Send As permissions; re-run when Exchange read access is healthy. Clearing delegate lists needs an explicit override in SignOps, not an empty dump.' -f $mailboxes.Count
+    throw $sendAsDumpError
 }
 
 foreach ($p in $perms) {
-    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $p.AccessControlType) {
+    $act = ''
+    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
         $act = [string]$p.AccessControlType
-        if ($act -and $act -notmatch '(?i)^Allow$') { continue }
     }
+    if ($act -notmatch '(?i)^Allow$') { continue }
     $rights = @($p.AccessRights)
     $hasSendAs = $false
     foreach ($r in $rights) {

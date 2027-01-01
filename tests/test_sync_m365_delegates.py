@@ -40,6 +40,8 @@ def test_sync_m365_delegates_fails_closed_on_lookup_and_collision():
     assert "Test-RecipientNotFound" in text
     assert "ErrorCategory]::ObjectNotFound" in text
     assert "Refusing to treat this as no Send As" in text
+    assert "Test-UniqueTrusteeIdentity" in text
+    assert "not found|couldn.t be found|ManagementObjectNotFound" not in text
 
 
 @needs_pwsh
@@ -78,7 +80,7 @@ function global:Get-EXOMailbox {{
             Guid = '11111111-1111-1111-1111-111111111111'
             ExternalDirectoryObjectId = 'aaaaaaaa-1111-2222-3333-444444444444'
             RecipientTypeDetails = 'SharedMailbox'
-            GrantSendOnBehalfTo = @('Casey Executive')
+            GrantSendOnBehalfTo = @('ceo@contoso.example')
         }},
         [pscustomobject]@{{
             PrimarySmtpAddress = 'ceo@contoso.example'
@@ -102,16 +104,19 @@ function global:Get-EXORecipientPermission {{
             Identity = 'board@contoso.example'
             Trustee = 'NT AUTHORITY\SELF'
             AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
         }},
         [pscustomobject]@{{
             Identity = 'board@contoso.example'
             Trustee = 'ceo@contoso.example'
             AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
         }},
         [pscustomobject]@{{
             Identity = 'ceo@contoso.example'
             Trustee = 'ea@contoso.example'
             AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
         }}
     )
 }}
@@ -253,6 +258,25 @@ def test_sync_m365_delegates_skip_create_missing(tmp_path):
 
 
 @needs_pwsh
+def test_sync_m365_delegates_refuses_empty_unlimited_send_as_dump(tmp_path):
+    runner_base = MOCK_AND_RUN.format(script=SCRIPT.as_posix(), extra_args="")
+    perm_fn = "function global:Get-EXORecipientPermission"
+    start = runner_base.index(perm_fn)
+    end = runner_base.index("function global:Get-EXORecipient {", start + len(perm_fn))
+    runner = (
+        runner_base[:start]
+        + "function global:Get-EXORecipientPermission { param($ResultSize, $Identity) @() }\n\n"
+        + runner_base[end:]
+    )
+    out = _pwsh(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is not None
+    assert "Refusing to treat this as no Send As" in data["error"] or "no permission rows" in data["error"]
+    assert not any(c["Method"].upper() == "PUT" for c in data["calls"])
+
+
+@needs_pwsh
 def test_sync_m365_delegates_rejects_non_local_http(tmp_path):
     wrapper = (
         "$ErrorActionPreference='Stop'\n"
@@ -270,3 +294,74 @@ def test_sync_m365_delegates_rejects_non_local_http(tmp_path):
     )
     r = _pwsh(wrapper, tmp_path, "urlcheck.ps1")
     assert r.returncode == 2, r.stdout + r.stderr
+
+
+@needs_pwsh
+def test_r2_manual_script_throttle_not_found_fails_closed(tmp_path):
+    runner = MOCK_AND_RUN.replace(
+        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('CN=Casey,OU=missing')",
+    ).replace(
+        """function global:Get-EXORecipient {{
+    param([string]$Identity)
+    if ($Identity -eq 'Casey Executive') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example' }}
+    }}
+    throw "recipient not found: $Identity"
+}}""",
+        """function global:Get-EXORecipient {{
+    param([string]$Identity)
+    $ex = [System.Exception]::new('The server is busy and the object was not found in cache')
+    $rec = [System.Management.Automation.ErrorRecord]::new(
+        $ex,
+        'ExchangeThrottling',
+        [System.Management.Automation.ErrorCategory]::ResourceUnavailable,
+        $Identity
+    )
+    throw $rec
+}}""",
+    )
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is not None
+    assert "not found" in data["error"].lower() or "busy" in data["error"].lower()
+    assert not any(c["Method"].upper() == "PUT" for c in data["calls"])
+
+
+@needs_pwsh
+def test_r4_manual_script_refuses_display_name_trustee(tmp_path):
+    runner = MOCK_AND_RUN.replace(
+        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('Alex Rivera')",
+    )
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is not None
+    assert "Refusing to guess" in data["error"]
+    assert not any(c["Method"].upper() == "PUT" for c in data["calls"])
+
+
+@needs_pwsh
+def test_r6_manual_script_skips_missing_access_control_type(tmp_path):
+    runner = MOCK_AND_RUN.replace(
+        """            Trustee = 'ea@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'""",
+        """            Trustee = 'ea@contoso.example'
+            AccessRights = @('SendAs')""",
+    ).replace(
+        "GrantSendOnBehalfTo = @('ea@contoso.example')",
+        "GrantSendOnBehalfTo = @()",
+    )
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is None, data
+    ceo_puts = [
+        c
+        for c in data["calls"]
+        if c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/2/shared-mailbox-delegates")
+    ]
+    assert ceo_puts == [] or ceo_puts[0]["Body"]["delegate_ids"] == []
