@@ -35,6 +35,23 @@ export function primaryProvider(dirStatus) {
   return configured[0];
 }
 
+function runStamp(run) {
+  return run?.finished_at || run?.started_at || "";
+}
+
+/** Single-tenant IdP for Directory sync: the configured provider, else newest last run. */
+export function chosenDirectoryProvider(dirStatus) {
+  const primary = primaryProvider(dirStatus);
+  if (primary?.configured) return primary;
+  const providers = dirStatus?.providers || [];
+  const ranked = [...providers].sort((a, b) => {
+    const aTs = Date.parse(runStamp(a.last_run) || "") || 0;
+    const bTs = Date.parse(runStamp(b.last_run) || "") || 0;
+    return bTs - aTs;
+  });
+  return ranked.find((p) => p.last_run) || ranked[0] || null;
+}
+
 export function providerLabel(dirStatus) {
   const p = primaryProvider(dirStatus);
   if (!p) return directoryConnected(dirStatus) ? "Directory" : "No directory";

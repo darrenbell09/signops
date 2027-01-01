@@ -1,9 +1,11 @@
 // Directory sync, Gmail push, and server-side notice in the console shell.
 // Directory data is rendered with textContent (never innerHTML).
-import { $, api, el, rawFetch, sandboxFrame, setStatus } from "./common.js";
+import { $, api, el, fmtAudit, rawFetch, sandboxFrame, setStatus } from "./common.js";
 import { confirmAction } from "./confirm.js";
+import { statusPill } from "./directory-connect-ui.js";
 import { emptyRow } from "./directory-nav.js";
 import { moveIndicator } from "./shell.js";
+import { chosenDirectoryProvider } from "./overview.js";
 
 export async function syncServerRuleNav() {
   await refreshServerRule();
@@ -18,78 +20,138 @@ export async function loadDirectory() {
 }
 
 function fmt(ts) {
-  if (!ts) return "—";
-  const stamped = /[zZ]|[+-]\d\d:?\d\d$/.test(ts) ? ts : `${ts}Z`;
-  const d = new Date(stamped);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return fmtAudit(ts);
+}
+
+function runStamp(run) {
+  return run?.finished_at || run?.started_at || "";
+}
+
+function permissionSummary(provider, permissions) {
+  if (!permissions?.length) return "—";
+  if (provider === "google") return "Read-only Admin SDK scopes";
+  return permissions.join(", ");
+}
+
+function scopeUrls(permissions) {
+  return (permissions || []).filter((p) => /^https?:\/\//i.test(p));
+}
+
+function limitInput(title) {
+  const input = el("input", "", "", { type: "number", min: "0", value: "0", title });
+  return input;
 }
 
 function renderProviders(status) {
   const root = $("#providers");
   root.replaceChildren();
-  for (const p of status.providers) {
-    const card = el("div", "", "card");
-    card.append(el("strong", `${p.label} — ${p.configured ? "configured" : "not configured"}`));
-    card.append(el("div", `Auth: ${p.auth_method || "—"}`, "meta"));
-    card.append(el("div", `Read-only permissions: ${p.permissions.join(", ")}`, "meta"));
-    if (p.missing.length) card.append(el("div", `Missing env vars: ${p.missing.join(", ")}`, "meta"));
-    for (const w of p.warnings) card.append(el("div", `Warning: ${w}`, "meta"));
-    if (p.last_run) {
-      const r = p.last_run;
-      card.append(
-        el("div", `Last run: ${r.status} at ${fmt(r.finished_at || r.started_at)}`, "meta"),
-      );
-    }
-    const allow = el("input");
-    allow.type = "number";
-    allow.min = "0";
-    allow.value = "0";
-    allow.title = "Only raise this after confirming the removals are real.";
-    const allowLabel = el("label", "Allow deactivations above the safety limit: ", "meta");
-    allowLabel.append(allow);
-    card.append(allowLabel);
-    let allowShared = null;
-    let allowDelegateRem = null;
-    let confirmEx = null;
-    if (p.provider === "m365") {
-      allowShared = el("input");
-      allowShared.type = "number";
-      allowShared.min = "0";
-      allowShared.value = "0";
-      allowShared.title = "Raise when a first sync would create many new shared mailboxes.";
-      const allowSharedLabel = el("label", "Allow shared mailbox creates above the limit: ", "meta");
-      allowSharedLabel.append(allowShared);
-      card.append(allowSharedLabel);
-      allowDelegateRem = el("input");
-      allowDelegateRem.type = "number";
-      allowDelegateRem.min = "0";
-      allowDelegateRem.value = "0";
-      allowDelegateRem.title = "Raise when Exchange would remove many delegate mappings.";
-      const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit: ", "meta");
-      allowDelLabel.append(allowDelegateRem);
-      card.append(allowDelLabel);
-      confirmEx = el("input", "", "", { type: "checkbox" });
-      confirmEx.type = "checkbox";
-      const confirmExLabel = el("label", "", "check meta");
-      confirmExLabel.append(
-        confirmEx,
-        document.createTextNode(" Confirm Exchange delegate changes after reviewing a preview"),
-      );
-      card.append(confirmExLabel);
-    }
-    const btn = el("button", "Sync now", "btn primary");
-    btn.type = "button";
-    btn.disabled = !p.configured;
-    btn.addEventListener("click", () => syncNow(p.provider, btn, {
-      allowDeactivations: Number(allow.value) || 0,
-      allowSharedCreates: Number(allowShared?.value) || 0,
-      allowDelegateRemovals: Number(allowDelegateRem?.value) || 0,
-      confirmExchangeDelegates: Boolean(confirmEx?.checked),
-    }));
-    card.append(btn);
-    root.append(card);
+  const p = chosenDirectoryProvider(status);
+  if (!p) {
+    root.append(el(
+      "p",
+      "Connect Microsoft 365 or Google Workspace on Setup → Connect, then return here to sync.",
+      "meta",
+    ));
+    return;
   }
+
+  const card = el("div", "", "provider-card");
+  const head = el("div", "", "provider-card-head");
+  head.append(
+    el("h2", p.label || runProviderLabel(p.provider)),
+    statusPill(p.configured ? "Configured" : "Not configured", p.configured ? "ok" : ""),
+  );
+  card.append(head);
+
+  const facts = el("dl", "", "provider-facts");
+  const last = p.configured && p.last_run
+    ? `${p.last_run.status} at ${fmt(runStamp(p.last_run))}`
+    : "—";
+  facts.append(
+    el("dt", "Auth"), el("dd", p.auth_method || "—"),
+    el("dt", "Permissions"), el("dd", permissionSummary(p.provider, p.permissions)),
+    el("dt", "Last run"), el("dd", last),
+  );
+  card.append(facts);
+
+  const urls = scopeUrls(p.permissions);
+  const hasTech = p.missing.length || urls.length || p.warnings.length
+    || (!p.configured && p.last_run);
+  if (hasTech) {
+    const tech = el("details", "", "provider-tech");
+    tech.append(el("summary", "Technical details"));
+    const body = el("div", "", "provider-tech-body");
+    if (p.missing.length) {
+      body.append(el("div", "Missing env vars", "meta"));
+      const list = el("ul");
+      for (const item of p.missing) list.append(el("li", item));
+      body.append(list);
+    }
+    if (urls.length) {
+      body.append(el("div", "Scope URLs", "meta"));
+      const list = el("ul");
+      for (const item of urls) list.append(el("li", item));
+      body.append(list);
+    }
+    for (const w of p.warnings) body.append(el("div", `Warning: ${w}`));
+    if (!p.configured && p.last_run) {
+      body.append(el(
+        "div",
+        `Previous run while credentials were present: ${p.last_run.status} at ${fmt(runStamp(p.last_run))}`,
+      ));
+    }
+    tech.append(body);
+    card.append(tech);
+  }
+
+  const limits = el("div", "", "provider-limits");
+  limits.append(el("p", "Safety limits", "meta"));
+  const row = el("div", "", "provider-limits-row");
+  const allow = limitInput("Only raise this after confirming the removals are real.");
+  const allowLabel = el("label", "Allow deactivations above the safety limit");
+  allowLabel.append(allow);
+  row.append(allowLabel);
+  let allowShared = null;
+  let allowDelegateRem = null;
+  let confirmEx = null;
+  if (p.provider === "m365") {
+    allowShared = limitInput("Raise when a first sync would create many new shared mailboxes.");
+    const allowSharedLabel = el("label", "Allow shared mailbox creates above the limit");
+    allowSharedLabel.append(allowShared);
+    row.append(allowSharedLabel);
+    allowDelegateRem = limitInput("Raise when Exchange would remove many delegate mappings.");
+    const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit");
+    allowDelLabel.append(allowDelegateRem);
+    row.append(allowDelLabel);
+  }
+  limits.append(row);
+  if (p.provider === "m365") {
+    confirmEx = el("input", "", "", { type: "checkbox" });
+    const confirmExLabel = el("label", "", "check");
+    confirmExLabel.append(
+      confirmEx,
+      document.createTextNode(" Confirm Exchange delegate changes after reviewing a preview"),
+    );
+    limits.append(confirmExLabel);
+  }
+  card.append(limits);
+
+  const syncRow = el("div", "", "provider-sync");
+  const btn = el("button", "Sync now", "btn primary");
+  btn.type = "button";
+  btn.disabled = !p.configured;
+  if (!p.configured) {
+    syncRow.append(el("p", "Connect this directory on Setup → Connect before syncing.", "provider-sync-reason"));
+  }
+  btn.addEventListener("click", () => syncNow(p.provider, btn, {
+    allowDeactivations: Number(allow.value) || 0,
+    allowSharedCreates: Number(allowShared?.value) || 0,
+    allowDelegateRemovals: Number(allowDelegateRem?.value) || 0,
+    confirmExchangeDelegates: Boolean(confirmEx?.checked),
+  }));
+  syncRow.append(btn);
+  card.append(syncRow);
+  root.append(card);
 }
 
 const RUN_FIELDS = [

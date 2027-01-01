@@ -150,11 +150,14 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "to add ·" in js
     assert "unknown skipped" in js
     assert "exchange-preview-dialog" in css
-    assert "width: min(520px" in css
-    assert "margin: auto" in css
     assert "exchange-preview-summary" in css
     preview_css = css[css.index("exchange-preview-summary") :]
     assert "var(--muted)" in preview_css
+    modal = read("styles.css")
+    assert "dialog.modal" in modal
+    assert "width: min(520px" in modal
+    assert "margin: auto" in modal
+    assert "dialog.modal > *" in modal
     assert "←" not in js
     # L1: Confirm shows real Exchange outcome, not a false Sync complete.
     assert "Exchange ${run.exchange_status}" in js or 'Exchange ${run.exchange_status}' in js

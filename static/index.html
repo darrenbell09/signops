@@ -644,9 +644,11 @@
               <input type="datetime-local" name="expiry" />
             </label>
             <label class="check"><input type="checkbox" name="clear_expiry" /> Clear the expiry (full org)</label>
-            <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+            <label class="check"><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
               carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
-            <button type="submit" class="btn primary">Generate scripts</button>
+            <div class="form-actions">
+              <button type="submit" class="btn primary">Generate scripts</button>
+            </div>
           </form>
           <ul id="serverRuleFiles" class="card-list"></ul>
         </div>
@@ -678,10 +680,12 @@
               <input type="text" name="pilot_ou" maxlength="256" spellcheck="false"
                      placeholder="/Pilot or leave blank for org root" />
             </label>
-            <label><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
+            <label class="check"><input type="checkbox" name="legacy_marker_exception" checked /> Also skip messages that
               carry the legacy SIGNOPS-LEGAL marker (keep on until every signature is redeployed)</label>
-            <button type="submit" class="btn primary">Refresh Google preview</button>
-            <button type="button" class="btn" id="serverRuleGoogleBundle">Download Markdown runbook</button>
+            <div class="form-actions">
+              <button type="submit" class="btn primary">Refresh Google preview</button>
+              <button type="button" class="btn" id="serverRuleGoogleBundle">Download Markdown runbook</button>
+            </div>
           </form>
           <div id="serverRuleGoogleConfig" class="card-list"></div>
         </div>
