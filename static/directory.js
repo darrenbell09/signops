@@ -57,10 +57,22 @@ async function api(path, options = {}) {
   return data;
 }
 
-function el(tag, text = "", className = "") {
+function el(tag, text = "", className = "", attrs = {}) {
   const node = document.createElement(tag);
   if (text !== "") node.textContent = String(text);
   if (className) node.className = className;
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === "disabled") {
+      node.disabled = Boolean(v);
+      continue;
+    }
+    if (k === "checked") {
+      node.checked = Boolean(v);
+      continue;
+    }
+    node.setAttribute(k, v === true ? "" : String(v));
+  }
   return node;
 }
 
@@ -96,10 +108,44 @@ function renderProviders(status) {
     const allowLabel = el("label", "Allow deactivations above the safety limit: ", "meta");
     allowLabel.append(allow);
     card.append(allowLabel);
+    let allowShared = null;
+    let allowDelegateRem = null;
+    let confirmEx = null;
+    if (p.provider === "m365") {
+      allowShared = el("input");
+      allowShared.type = "number";
+      allowShared.min = "0";
+      allowShared.value = "0";
+      allowShared.title = "Raise when a first sync would create many new shared mailboxes.";
+      const allowSharedLabel = el("label", "Allow shared mailbox creates above the limit: ", "meta");
+      allowSharedLabel.append(allowShared);
+      card.append(allowSharedLabel);
+      allowDelegateRem = el("input");
+      allowDelegateRem.type = "number";
+      allowDelegateRem.min = "0";
+      allowDelegateRem.value = "0";
+      allowDelegateRem.title = "Raise when Exchange would remove many delegate mappings.";
+      const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit: ", "meta");
+      allowDelLabel.append(allowDelegateRem);
+      card.append(allowDelLabel);
+      confirmEx = el("input", "", "", { type: "checkbox" });
+      confirmEx.type = "checkbox";
+      const confirmExLabel = el("label", "", "check meta");
+      confirmExLabel.append(
+        confirmEx,
+        document.createTextNode(" Confirm Exchange delegate changes after reviewing a preview"),
+      );
+      card.append(confirmExLabel);
+    }
     const btn = el("button", "Sync now", "btn primary");
     btn.type = "button";
     btn.disabled = !p.configured;
-    btn.addEventListener("click", () => syncNow(p.provider, btn, Number(allow.value) || 0));
+    btn.addEventListener("click", () => syncNow(p.provider, btn, {
+      allowDeactivations: Number(allow.value) || 0,
+      allowSharedCreates: Number(allowShared?.value) || 0,
+      allowDelegateRemovals: Number(allowDelegateRem?.value) || 0,
+      confirmExchangeDelegates: Boolean(confirmEx?.checked),
+    }));
     card.append(btn);
     root.append(card);
   }
@@ -112,11 +158,140 @@ function renderRuns(runs) {
     const tr = el("tr");
     for (const v of [
       r.provider, r.status, r.created, r.updated, r.unchanged, r.deactivated,
-      r.skipped, r.conflicts, r.groups, fmt(r.finished_at), r.error,
+      r.skipped, r.conflicts, r.groups, r.shared_created ?? 0, r.exchange_status || "off",
+      r.skipped_unknown_delegates ?? 0, fmt(r.finished_at), r.error,
     ]) tr.append(el("td", v ?? ""));
+    const actions = el("td", "", "actions");
+    if (r.provider === "m365" && r.exchange_status === "preview") {
+      const review = el("button", "Review delegates", "btn small");
+      review.type = "button";
+      review.addEventListener("click", () => openExchangePreview(r));
+      actions.append(review);
+    }
+    tr.append(actions);
     body.append(tr);
   }
   if (!runs.length) emptyRow(body, "No sync runs yet.");
+}
+
+function permissionPill(raw) {
+  const label = String(raw || "Send As");
+  const kind = /behalf/i.test(label) ? "Send on Behalf" : "Send As";
+  return el("span", kind, "badge exchange-preview-perm");
+}
+
+function listPairs(items, emptyLabel) {
+  const wrap = el("div", "", "exchange-preview-list");
+  if (!items.length) {
+    wrap.append(el("p", emptyLabel, "exchange-preview-empty"));
+    return wrap;
+  }
+  const ul = el("ul", "", "exchange-preview-ul");
+  for (const item of items) {
+    const li = el("li", "", "exchange-preview-row");
+    const line = el("span", "", "exchange-preview-line");
+    // textContent only — emails come from directory/Exchange.
+    line.textContent = `${item.delegate_email} can send as ${item.mailbox_email}`;
+    li.append(line, permissionPill(item.permission));
+    ul.append(li);
+  }
+  wrap.append(ul);
+  return wrap;
+}
+
+function previewSummary(preview, skipped) {
+  const adds = Number(preview?.delegate_adds) || 0;
+  const removes = Number(preview?.delegate_removes) || 0;
+  const unknown = Number(skipped) || 0;
+  return `${adds} to add · ${removes} to remove · ${unknown} unknown skipped`;
+}
+
+async function openExchangePreview(_run) {
+  setStatus("Loading Exchange delegate preview…");
+  let data;
+  try {
+    data = await api("/api/directory/exchange/preview");
+  } catch (err) {
+    setStatus(err.message, "err");
+    return;
+  }
+  setStatus("");
+  const dlg = el("dialog", "", "modal exchange-preview-dialog", {
+    "aria-labelledby": "exchangePreviewTitle",
+  });
+  const preview = data.preview || {};
+  dlg.append(el("h2", "Review Exchange delegates", "", { id: "exchangePreviewTitle" }));
+  dlg.append(el("p", previewSummary(preview, data.skipped_unknown_delegates), "exchange-preview-summary"));
+  dlg.append(el("h3", "Adds", "exchange-preview-h"));
+  dlg.append(listPairs(data.adds || [], "No adds."));
+  dlg.append(el("h3", "Removes", "exchange-preview-h"));
+  dlg.append(listPairs(data.removes || [], "No removes."));
+  if (!data.confirm_available) {
+    dlg.append(el(
+      "p",
+      data.fingerprint_matches_stored_preview
+        ? "Confirm is not available for this preview."
+        : "This live plan no longer matches the stored preview. Run Sync now again to refresh the preview, then confirm.",
+      "exchange-preview-summary",
+    ));
+  }
+  const foot = el("div", "", "modal-foot");
+  const cancel = el("button", "Cancel", "btn");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => dlg.close());
+  const confirm = el("button", "Confirm", "btn primary");
+  confirm.type = "button";
+  confirm.disabled = !data.confirm_available;
+  confirm.addEventListener("click", async () => {
+    confirm.disabled = true;
+    cancel.disabled = true;
+    try {
+      // Existing confirm path: same Origin/CSRF as other POSTs via api().
+      const fp = (data.preview_fingerprint || "").trim();
+      if (!fp) throw new Error("Missing preview fingerprint; reload Review delegates.");
+      const params = new URLSearchParams({
+        confirm_exchange_delegates: "1",
+        exchange_preview_fingerprint: fp,
+      });
+      const run = await api(`/api/directory/sync/m365?${params.toString()}`, { method: "POST" });
+      dlg.close();
+      let msg;
+      let level = "ok";
+      if (run.status !== "success") {
+        msg = `Sync failed: ${run.error || "unknown error"}`;
+        level = "err";
+      } else if (
+        run.exchange_status === "error"
+        || run.exchange_status === "blocked"
+        || run.exchange_status === "unavailable"
+      ) {
+        msg = run.error
+          ? `Exchange ${run.exchange_status}: ${run.error}`
+          : `Exchange ${run.exchange_status}.`;
+        level = "err";
+      } else if (run.exchange_status === "preview") {
+        msg = run.error
+          ? `Exchange preview refreshed: ${run.error}`
+          : "Exchange preview refreshed; review again before confirming.";
+        level = "err";
+      } else if (run.exchange_status === "connected") {
+        msg = "Sync complete: Exchange connected.";
+      } else {
+        msg = `Sync complete: Exchange ${run.exchange_status || "—"}.`;
+      }
+      setStatus(msg, level);
+      await refresh();
+    } catch (err) {
+      setStatus(err.message, "err");
+      confirm.disabled = !data.confirm_available;
+      cancel.disabled = false;
+    }
+  });
+  foot.append(cancel, confirm);
+  dlg.append(foot);
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 function renderGroups(groups) {
@@ -314,15 +489,39 @@ $("#gmailPushForm").addEventListener("submit", async (event) => {
   }
 });
 
-async function syncNow(provider, btn, allowDeactivations = 0) {
+async function syncNow(provider, btn, opts = {}) {
+  const {
+    allowDeactivations = 0,
+    allowSharedCreates = 0,
+    allowDelegateRemovals = 0,
+    confirmExchangeDelegates = false,
+  } = opts;
   btn.disabled = true;
   setStatus(`Syncing ${provider}…`);
   try {
-    const qs = allowDeactivations > 0 ? `?allow_deactivations=${allowDeactivations}` : "";
+    const params = new URLSearchParams();
+    if (allowDeactivations > 0) params.set("allow_deactivations", String(allowDeactivations));
+    if (allowSharedCreates > 0) params.set("allow_shared_creates", String(allowSharedCreates));
+    if (allowDelegateRemovals > 0) params.set("allow_delegate_removals", String(allowDelegateRemovals));
+    if (confirmExchangeDelegates) {
+      params.set("confirm_exchange_delegates", "1");
+      try {
+        const preview = await api("/api/directory/exchange/preview");
+        const fp = (preview.preview_fingerprint || "").trim();
+        if (fp) params.set("exchange_preview_fingerprint", fp);
+      } catch {
+        /* sync POST will fail closed if fingerprint is missing */
+      }
+    }
+    const qs = params.toString() ? `?${params.toString()}` : "";
     const run = await api(`/api/directory/sync/${encodeURIComponent(provider)}${qs}`, { method: "POST" });
+    const exLine = run.exchange_status && run.exchange_status !== "off"
+      ? ` Exchange: ${run.exchange_status}.`
+      : "";
     setStatus(
       run.status === "success"
-        ? `Sync complete: ${run.created} created, ${run.updated} updated, ${run.deactivated} deactivated.`
+        ? `Sync complete: ${run.created} created, ${run.updated} updated, ${run.deactivated} deactivated, `
+          + `${run.shared_created ?? 0} shared created.${exLine}`
         : `Sync failed: ${run.error}`,
       run.status === "success" ? "ok" : "err",
     );

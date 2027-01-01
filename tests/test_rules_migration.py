@@ -133,7 +133,7 @@ def test_marker_makes_the_backfill_run_once(upgrade):
     upgrade()  # second start: marker present, backfill skipped
     assert state(upgrade.path)["sales@a.example"] == (11, "rule")
     con = sqlite3.connect(upgrade.path)
-    assert con.execute("SELECT count(*) FROM app_meta").fetchone()[0] == 1
+    assert con.execute("SELECT count(*) FROM app_meta").fetchone()[0] == 2
     con.close()
 
 
@@ -187,6 +187,41 @@ def test_backup_is_written_once_owner_only(upgrade):
     assert len([p for p in os.listdir(upgrade.path.parent) if ".pre-2c-" in p]) == 1
 
 
+def test_shared_flag_source_backfill_marks_existing_shared_rows_manual(tmp_path, monkeypatch):
+    import app.db as dbmod
+    from app import models
+
+    path = tmp_path / "shared-flag.db"
+    eng = create_engine(f"sqlite:///{path}")
+    monkeypatch.setattr(dbmod, "engine", eng)
+    dbmod.init_db()
+    db = sessionmaker(bind=eng)()
+    db.add(models.Organization(id=1, name="Acme"))
+    db.flush()
+    db.add(
+        models.Employee(
+            organization_id=1,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="csv",
+            shared_mailbox_flag_source="sync",
+        )
+    )
+    db.commit()
+    db.close()
+    con = sqlite3.connect(path)
+    con.execute("DELETE FROM app_meta WHERE key = 'migration:shared_mailbox_flag_source'")
+    con.commit()
+    con.close()
+    dbmod.migrate(eng)
+    con = sqlite3.connect(path)
+    assert con.execute(
+        "SELECT shared_mailbox_flag_source FROM employees WHERE email = 'board@example.com'"
+    ).fetchone() == ("manual",)
+    con.close()
+
+
 def test_no_backup_for_a_fresh_database(tmp_path, monkeypatch):
     import app.db as dbmod
 
@@ -196,5 +231,7 @@ def test_no_backup_for_a_fresh_database(tmp_path, monkeypatch):
     dbmod.init_db()
     assert not [p for p in os.listdir(tmp_path) if ".pre-2c-" in p]
     con = sqlite3.connect(path)
-    assert con.execute("SELECT key FROM app_meta").fetchall() == [("migration:2c_assignment_rules",)]
+    keys = {row[0] for row in con.execute("SELECT key FROM app_meta").fetchall()}
+    assert "migration:2c_assignment_rules" in keys
+    assert "migration:shared_mailbox_flag_source" in keys
     con.close()

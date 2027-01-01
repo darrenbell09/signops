@@ -21,10 +21,10 @@ export function copyText(text, setStatus, label = "Copied.") {
   );
 }
 
-export function downloadPs1(script) {
+export function downloadPs1(script, filename = "signops-m365-connect.ps1") {
   const blob = new Blob([script], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
-  const a = el("a", "", "", { href: url, download: "signops-m365-connect.ps1" });
+  const a = el("a", "", "", { href: url, download: filename });
   document.body.append(a);
   a.click();
   a.remove();
@@ -48,14 +48,20 @@ export function progress(steps, current) {
   return list;
 }
 
-export function scriptBlock(script, setStatus) {
+export function scriptBlock(script, setStatus, opts = {}) {
+  const title = opts.title || "PowerShell script";
+  const filename = opts.filename || "signops-m365-connect.ps1";
   const wrap = el("div", "", "connect-script");
   const head = el("div", "", "connect-script-head");
   head.append(
-    el("span", "PowerShell script", "connect-script-title"),
+    el("span", title, "connect-script-title"),
     button("Copy", "btn ghost small connect-script-btn", () => copyText(script, setStatus, "Script copied.")),
-    button("Download .ps1", "btn ghost small connect-script-btn", () => downloadPs1(script)),
   );
+  if (opts.download !== false) {
+    head.append(
+      button("Download .ps1", "btn ghost small connect-script-btn", () => downloadPs1(script, filename)),
+    );
+  }
   wrap.append(head, el("pre", script, "connect-script-body"));
   return wrap;
 }
@@ -96,19 +102,28 @@ export function failClosedBanner(go) {
   return banner;
 }
 
-export function advancedDisclosure() {
-  const details = el("details", "", "connect-advanced");
+export function disclosure(label, bodyNodes, className = "connect-advanced") {
+  const details = el("details", "", className);
   const summary = el("summary", "", "connect-advanced-summary");
-  summary.append(el("span", "Advanced", "connect-advanced-label"), el("span", "", "connect-advanced-chevron", { "aria-hidden": "true" }));
+  summary.append(el("span", label, "connect-advanced-label"), el("span", "", "connect-advanced-chevron", { "aria-hidden": "true" }));
   details.append(summary);
   const body = el("div", "", "connect-advanced-body");
-  body.append(
+  for (const node of bodyNodes) body.append(node);
+  details.append(body);
+  return details;
+}
+
+export function advancedDisclosure() {
+  return disclosure("Advanced", [
     el("strong", "Already configured on the server?"),
     para(
       "Set M365_TENANT_ID, M365_CLIENT_ID and M365_CLIENT_CERT_PATH (or the Google keyless variables) in the environment on a durable host. See docs/self-hosted-setup.md and docs/troubleshooting.md.",
     ),
     para("Ephemeral or serverless hosts need DATABASE_URL on durable storage before Connect can finish."),
-  );
-  details.append(body);
-  return details;
+  ]);
+}
+
+export function statusPill(label, kind = "") {
+  const cls = kind ? `badge status-badge ${kind}` : "badge status-badge";
+  return el("span", label, cls);
 }

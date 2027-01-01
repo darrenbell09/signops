@@ -76,13 +76,15 @@
         <div id="providers" class="card-list"></div>
 
         <h2>Recent runs</h2>
+        <p class="meta">The Groups column is how many groups that run saw. The table below is what SignOps still stores from the latest successful sync.</p>
         <div class="table-wrap">
           <table id="runsTable">
             <thead>
               <tr>
                 <th>Provider</th><th>Status</th><th>Created</th><th>Updated</th>
                 <th>Unchanged</th><th>Deactivated</th><th>Skipped</th><th>Conflicts</th>
-                <th>Groups</th><th>Finished</th><th>Error</th>
+                <th>Groups</th><th>Shared+</th><th>Exchange</th><th>Unk. delegates</th>
+                <th>Finished</th><th>Error</th><th>Actions</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -90,6 +92,7 @@
         </div>
 
         <h2>Groups and OUs</h2>
+        <p class="meta">Currently stored groups and OUs from directory sync (not a historical run count).</p>
         <div class="table-wrap">
           <table id="groupsTable">
             <thead><tr><th>Source</th><th>Kind</th><th>Name</th><th>Email</th><th>Members</th></tr></thead>

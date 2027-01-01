@@ -44,6 +44,13 @@ def _ctx(**overrides) -> RenderContext:
     return RenderContext(**base)
 
 
+def test_shared_mailbox_empty_title_and_phone_still_renders():
+    html = render_signature(_ctx(first_name="", last_name="", phone="", mobile="", job_title="Shared inbox"))
+    assert "Alex Rivera" not in html
+    assert "mailto:alex@acme.example" in html
+    assert "Head of IT" not in html
+
+
 def test_render_includes_name_links_cta_and_legal():
     html = render_signature(_ctx())
     assert "Alex Rivera" in html

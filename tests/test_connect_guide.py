@@ -1,5 +1,6 @@
 """Guided Microsoft 365 and Google connect invariants."""
 
+import json
 from pathlib import Path
 
 from app.connect_guide import cert_paths
@@ -200,6 +201,16 @@ def test_wizard_connect_mutators_require_same_origin(client, monkeypatch):
     )
     assert ok.status_code == 200
     assert "PRIVATE KEY" not in ok.text
+
+
+def test_connect_status_includes_exchange_block(client, monkeypatch):
+    _token(monkeypatch)
+    body = client.get("/api/connect/status", headers=AUTH).json()
+    assert "exchange" in body
+    ex = body["exchange"]
+    assert ex["state"] == "off"
+    assert ex["grant_script_path"] == "scripts/grant-m365-exchange-read.ps1"
+    assert "BEGIN PRIVATE KEY" not in json.dumps(body)
 
 
 def test_connect_requires_admin(client):

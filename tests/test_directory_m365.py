@@ -56,6 +56,13 @@ class Graph:
                     # Missing optional attributes entirely, null phones.
                     {"id": "u2", "mail": "jordan@acme.example", "businessPhones": [], "mobilePhone": None},
                     {"id": "disabled", "mail": "old@acme.example", "accountEnabled": False},
+                    {
+                        "id": "sharedmb",
+                        "mail": "board@acme.example",
+                        "accountEnabled": False,
+                        "assignedLicenses": [],
+                        "displayName": "Board",
+                    },
                     {"id": "nomail", "displayName": "Room 1", "mail": None},
                 ]
             },
@@ -79,6 +86,8 @@ class Graph:
             if "skiptoken" in str(request.url):
                 return httpx.Response(200, json=self.users_pages[1])
             return httpx.Response(200, json=self.users_pages[0])
+        if path == "/v1.0/users/u1":
+            return httpx.Response(200, json={"id": "u1"})
         if path == "/v1.0/groups":
             return httpx.Response(200, json={"value": [{"id": "g1", "displayName": "Sales", "mail": "Sales@acme.example"}]})
         if path == "/v1.0/groups/g1/transitiveMembers/microsoft.graph.user":
@@ -105,14 +114,23 @@ def test_fetch_pages_users_and_groups_with_minimal_select():
     graph = Graph()
     snap = provider(graph).fetch()
 
-    assert [p.email for p in snap.people] == ["alex@acme.example", "jordan@acme.example"]
-    alex, jordan = snap.people
+    assert [p.email for p in snap.people] == [
+        "alex@acme.example",
+        "jordan@acme.example",
+        "old@acme.example",
+        "board@acme.example",
+    ]
+    alex, jordan, old, board = snap.people
     assert (alex.first_name, alex.last_name, alex.display_name) == ("Alex", "Rivera", "Alex Rivera")
     assert (alex.job_title, alex.department, alex.office) == ("Head of IT", "IT", "Chicago")
     assert (alex.phone, alex.mobile, alex.company) == ("+1 555 0100", "+1 555 0101", "Acme")
     # Missing attributes come back as empty strings, not None.
     assert (jordan.first_name, jordan.phone, jordan.mobile, jordan.office) == ("", "", "", "")
-    assert snap.skipped == 3  # guest, disabled, no mailbox
+    assert jordan.account_enabled is None
+    assert snap.skipped == 2  # guest, no mailbox
+    old = snap.people[2]
+    assert (old.is_shared_mailbox, old.account_enabled) == (False, False)
+    assert (board.is_shared_mailbox, board.account_enabled) == (True, False)
 
     assert len(snap.groups) == 1
     assert snap.groups[0].email == "sales@acme.example"
@@ -120,6 +138,7 @@ def test_fetch_pages_users_and_groups_with_minimal_select():
 
     first_users_call = next(c for c in graph.calls if c.url.path == "/v1.0/users")
     assert first_users_call.url.params["$select"] == USER_SELECT
+    assert "assignedLicenses" in first_users_call.url.params["$select"]
     # One token for the whole run, and only GETs against Graph.
     assert len(graph.token_forms) == 1
     assert all(c.method == "GET" for c in graph.calls if c.url.host == "graph.microsoft.com")
@@ -141,7 +160,7 @@ def test_throttling_honors_retry_after(status):
     sleeps: list[float] = []
     snap = provider(graph, sleeps).fetch()
     assert sleeps == [7.0]
-    assert len(snap.people) == 2
+    assert len(snap.people) == 4
 
 
 def test_throttling_gives_up_after_max_retries():
@@ -289,11 +308,54 @@ def test_retry_wait_cannot_exceed_overall_deadline():
     assert sleeps == []  # gave up instead of sleeping past the deadline
 
 
+def test_null_account_enabled_and_null_licenses_are_unknown():
+    graph = Graph()
+    graph.users_pages = [
+        {
+            "value": [
+                {
+                    "id": "u-null-ae",
+                    "mail": "unknown@acme.example",
+                    "accountEnabled": None,
+                    "assignedLicenses": [{"skuId": "x"}],
+                    "userType": "Member",
+                },
+                {
+                    "id": "u-null-lic",
+                    "mail": "nolic@acme.example",
+                    "accountEnabled": False,
+                    "assignedLicenses": None,
+                    "userType": "Member",
+                },
+            ]
+        }
+    ]
+    people = {p.email: p for p in provider(graph).fetch().people}
+    unknown = people["unknown@acme.example"]
+    assert unknown.account_enabled is None
+    assert unknown.is_shared_mailbox is False
+    nolic = people["nolic@acme.example"]
+    assert nolic.account_enabled is False
+    assert nolic.is_shared_mailbox is False
+
+
+def test_lookup_user_returns_mail_or_none_on_404():
+    graph = Graph()
+    found = provider(graph).lookup_user("u1")
+    assert found == {
+        "id": "u1",
+        "mail": "",
+        "user_principal_name": "",
+    }
+    missing = provider(graph).lookup_user("missing-id")
+    assert missing is None
+
+
 def test_retry_wait_within_deadline_still_retries():
     graph = Graph()
     graph.queue["/v1.0/users"] = [httpx.Response(429, headers={"Retry-After": "3"})]
     sleeps: list[float] = []
     p = provider(graph, sleeps, directory_sync_timeout_seconds=10)
     p._clock = lambda: 0.0
-    assert len(p.fetch().people) == 2
+    assert len(p.fetch().people) == 4
     assert sleeps == [3.0]

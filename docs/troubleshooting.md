@@ -212,6 +212,45 @@ Full add-in help: [phase2d-outlook-addin.md](phase2d-outlook-addin.md#10-trouble
 
 **What to do.** Read the warnings. Fix what matters for your mail filters. Save again.
 
+## Shared mailboxes never appear after Microsoft 365 sync
+
+**What you see.** Directory sync imports licensed users but no shared addresses (for example `board@example.com`).
+
+**What it means.** Graph heuristic auto-create only treats **disabled** Entra members with **empty `assignedLicenses`** and mail as shared-mailbox candidates. Rooms, equipment, and enabled users are skipped. Existing licensed rows are never auto-promoted to shared.
+
+**What to do.** Confirm the object in Entra matches the heuristic (design
+[shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)). On **People**, set `shared_mailbox_sync` to `force` or `exclude` as needed. `force` keeps the shared badge even if Exchange later reports a user mailbox. Use **Delegates** or `scripts/sync-m365-delegates.ps1` for Send As mapping. For many new candidates in one run, raise `allow_shared_creates` on manual sync like deactivation overrides. If the manual script reports an empty Send As dump, or permission rows without `AccessControlType` that would clear a mailbox that already has delegates, re-run after Exchange read access is healthy; it will not clear those delegates from that dump.
+
+## Directory sync reports a conflict for a CSV shared mailbox
+
+**What you see.** A shared mailbox you created from CSV keeps showing as a sync conflict, or M365 sync will not adopt the row.
+
+**What it means.** Graph and Exchange matching require `source=m365` and a lower-case Entra object id on the employee. CSV-only rows are not linked to directory objects until you attach one.
+
+**What to do.** On **People**, use **Link to Microsoft 365** on that shared row and paste the Entra object id (same id as in the Microsoft 365 admin portal). When Microsoft 365 is connected, SignOps checks that the object exists, that Graph returned mail or a user principal name, and that it matches the row. You can link the same shared row again if the first id was wrong. Or recreate the row with `POST /api/employees/shared-mailbox` so SignOps stores `source=m365` and `external_id` from the start; when Microsoft 365 is connected, create uses the same Graph check.
+
+## Exchange delegate sync waiting for confirmation (preview)
+
+**What you see.** `exchange_status` is `preview` after a successful M365 directory sync.
+
+**What it means.** The first read-only Exchange pass listed delegate changes but did not apply them. Checking confirm on that same first run still only previews. This limits accidental mass removal on the first (B) run.
+
+**What to do.** On a preview run, use **Review delegates** to open the live add/remove list, then **Confirm** (same `confirm_exchange_delegates=1` path as the Sync now checkbox). Confirm applies only if the planned delegate set, current SignOps mappings, and projected shared flags still match that preview; otherwise SignOps previews again. After the org is confirmed, a dialog Confirm still requires the reviewed fingerprint to match the plan being applied (HTTP 409 and a fresh preview otherwise). Scheduled runs after the first confirm keep applying later Exchange reads under the removal-limit guard. You can still re-run M365 directory sync with **Confirm Exchange delegate changes after reviewing a preview**. A blocked removal does not mark the org confirmed, so a later scheduled run still previews a new plan. Large delegate removals also need **Allow Exchange delegate removals above the limit**. The limit is based on mappings for mailboxes in the Exchange plan (default 10%, floor 5). Removing every mapping on those mailboxes always needs the override.
+
+## Exchange delegate sync stuck on missing permission or unavailable
+
+**What you see.** Directory sync succeeds but `exchange_status` is `missing_permission` or `unavailable`, or Connect shows Exchange delegates as not connected.
+
+**What it means.** `M365_EXCHANGE_DELEGATE_SYNC=1` is set but Exchange app-only auth or host tools are not ready. This step never clears existing delegates when it fails.
+
+**What to do.**
+
+1. Use **certificate** auth for M365 (`M365_CLIENT_CERT_PATH`); client secret alone cannot run Exchange sync.
+2. Set `M365_EXCHANGE_ORGANIZATION` to the primary `example.onmicrosoft.com` domain (not a vanity domain or tenant GUID).
+3. Run `scripts/grant-m365-exchange-read.ps1` on Windows with a browser and confirm `Exchange.ManageAsApp` plus the custom read-only role group (see [phase2-permissions.md](phase2-permissions.md)). The script never passes `-Device`. Documented Exchange connection info cannot prove browser sign-in versus device code; the host checks and the missing `-Device` switch are what keep device code out.
+4. Install `pwsh` and `ExchangeOnlineManagement` on the sync host. Restart SignOps after env changes.
+5. Re-run M365 directory sync and check the latest run’s `exchange_status` on **Directory → Sync**.
+
 ## After you change a setting
 
 SignOps reads settings at startup. Restart it after any change: `docker compose up -d`.

@@ -543,6 +543,15 @@ def test_viewer_is_read_only(sso_client, idp):
     assert sso_client.get("/api/admins").status_code == 403
 
 
+def test_viewer_cannot_get_exchange_preview(sso_client, idp):
+    """L3: GET /api/directory/exchange/preview is admin-only (viewer → 403)."""
+    add_user("viewer@contoso.example", "viewer")
+    assert sign_in(sso_client, idp, preferred_username="viewer@contoso.example", oid="oid-v").status_code == 303
+    res = sso_client.get("/api/directory/exchange/preview")
+    assert res.status_code == 403
+    assert res.json()["detail"]["code"] == "read_only"
+
+
 def test_console_user_management_is_audited(sso_client, idp):
     assert sign_in(sso_client, idp).status_code == 303
     h = csrf(sso_client)

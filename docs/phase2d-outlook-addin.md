@@ -187,9 +187,11 @@ The add-in app registration still has **no** Microsoft Graph permission (`Mail.R
 **IT setup:**
 
 1. Create (or sync) an employee row for the shared or delegated mailbox address and assign it a template like any licensed user.
-2. On **People**, open **Delegates** for that row: optionally turn on "Treat this address as a shared mailbox" (badge only), pick the licensed users who may insert it, Save. Clearing the badge does **not** remove delegates — manage them explicitly in the same drawer (or `PUT /api/employees/{id}/shared-mailbox-delegates`). `PATCH /api/employees/{id}` with `is_shared_mailbox` only updates the flag.
+2. On **People**, open **Delegates** for that row: optionally turn on "Treat this address as a shared mailbox" (badge only), pick the licensed users who may insert it, Save. Clearing the badge does **not** remove delegates — manage them explicitly in the same drawer (or `PUT /api/employees/{id}/shared-mailbox-delegates`). `PATCH /api/employees/{id}` with `is_shared_mailbox` only updates the flag. If the mailbox already exists from CSV, use **Link to Microsoft 365** (`POST /api/employees/{id}/link-m365`) so directory sync can match it by Entra object id.
 3. Optionally set `OUTLOOK_ADDIN_ALLOW_SHARED_MAILBOXES` for a small allowlist without per-delegate rows.
-4. Optionally sync Exchange Online `Send As` / `Send on Behalf` into SignOps with `scripts/sync-m365-delegates.ps1` (preview with `-WhatIf`; interactive browser sign-in to Exchange; zero Exchange permissions on the SignOps server). See [self-hosted-setup.md](self-hosted-setup.md) (Outlook add-in / delegates).
+4. Optionally sync Exchange Online `Send As` / `Send on Behalf` into SignOps:
+   - **Automatic (opt-in):** after each successful M365 directory sync when `M365_EXCHANGE_DELEGATE_SYNC=1` (read-only app-only Exchange on the SignOps host; see [designs/shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)).
+   - **Manual:** `scripts/sync-m365-delegates.ps1` (preview with `-WhatIf`; interactive browser sign-in on an admin PC; zero Exchange permissions on the SignOps server unless you also enable automatic sync). Creates missing shared mailboxes via `POST /api/employees/shared-mailbox` unless `-SkipCreateMissing`. See [self-hosted-setup.md](self-hosted-setup.md) section 8.
 5. Redeploy manifest **1.0.3.0** (section 8, step 6) so clients register `OnMessageFromChanged`, `OnMessageRecipientsChanged`, and `SupportsSharedFolders`.
 
 ### 3.5 CORS and CSP

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from sqlalchemy.orm import Session
 
-from app import leases, models
+from app import leases, models, rules, services
 from app.config import get_settings
 from app.models import utcnow
 from app.providers.base import DirectorySnapshot, DirectorySyncProvider
@@ -94,6 +94,81 @@ def deactivation_limit(active_synced: int) -> int:
     return max(5, math.floor(active_synced * pct / 100))
 
 
+def shared_create_limit(active_synced: int) -> int:
+    """Same formula as deactivation_limit; caps how many new shared rows one run may create."""
+    return deactivation_limit(active_synced)
+
+
+def _shared_sync_mode(emp: models.Employee) -> str:
+    mode = (emp.shared_mailbox_sync or "auto").strip().lower()
+    return mode if mode in ("auto", "exclude", "force") else "auto"
+
+
+def _person_effectively_seen(person, emp: models.Employee | None) -> bool:
+    """Whether this Graph person keeps their synced row active after heuristic / IT policy."""
+    if person.account_enabled is True:
+        return True
+    if person.account_enabled is None and emp is not None:
+        return True  # unknown Graph value: keep the existing row; do not clear badges
+    if emp is None:
+        return bool(person.is_shared_mailbox)
+    mode = _shared_sync_mode(emp)
+    if mode == "force":
+        return True
+    if mode == "exclude":
+        return False
+    if emp.is_shared_mailbox:
+        return True
+    return False
+
+
+def _flag_source(emp: models.Employee) -> str:
+    src = (emp.shared_mailbox_flag_source or "sync").strip().lower()
+    return src if src in ("sync", "manual", "exchange") else "sync"
+
+
+def _apply_shared_mailbox_flags(
+    db: Session, org_id: int, emp: models.Employee, person, *, actor: str = "it-admin"
+) -> bool:
+    """Adjust is_shared_mailbox per sync policy; returns True if the flag changed."""
+    before = bool(emp.is_shared_mailbox)
+    mode = _shared_sync_mode(emp)
+    if person.account_enabled is True:
+        if mode == "auto" and emp.is_shared_mailbox and _flag_source(emp) == "sync":
+            emp.is_shared_mailbox = False
+            emp.shared_mailbox_flag_source = "sync"
+            services.audit(
+                db,
+                org_id,
+                "shared_mailbox_flag_changed",
+                f"email={emp.email} is_shared_mailbox=True->False source=graph_sync "
+                f"flag_source=sync clears_only",
+                actor=actor,
+            )
+    elif mode == "force":
+        if not emp.is_shared_mailbox:
+            emp.is_shared_mailbox = True
+            emp.shared_mailbox_flag_source = "sync"
+    elif mode == "exclude":
+        pass  # never set shared from sync
+    elif not emp.is_shared_mailbox and person.is_shared_mailbox and mode == "auto":
+        pass  # no auto-promote of existing licensed rows
+    elif emp.is_shared_mailbox and person.is_shared_mailbox:
+        pass  # keep badge while effectively seen
+    return bool(emp.is_shared_mailbox) != before
+
+
+def _unique_snapshot_people(snapshot: DirectorySnapshot) -> list:
+    seen: set[str] = set()
+    out = []
+    for person in snapshot.people:
+        if not person.external_id or person.external_id in seen:
+            continue
+        seen.add(person.external_id)
+        out.append(person)
+    return out
+
+
 def _close_abandoned_runs(db: Session, lease: leases.Lease) -> int:
     """Only a directory-lease holder creates "running" rows, so while we hold the lease any
     "running" row belongs to a worker that died. Close them (all orgs), audit, and commit."""
@@ -119,6 +194,10 @@ def run_sync(
     provider: DirectorySyncProvider,
     *,
     allow_deactivations: int = 0,
+    allow_shared_creates: int = 0,
+    allow_delegate_removals: int = 0,
+    confirm_exchange_delegates: bool = False,
+    exchange_preview_fingerprint: str | None = None,
     trigger: str = "manual",
     due: Callable[[Session], bool] | None = None,
 ) -> models.DirectorySyncRun | None:
@@ -132,46 +211,170 @@ def run_sync(
         _close_abandoned_runs(db, lease)
         if due is not None and not due(db):
             return None
-        run = models.DirectorySyncRun(organization_id=org.id, provider=provider.name, status="running",
-                                      trigger=trigger)
+        run = models.DirectorySyncRun(
+            organization_id=org.id,
+            provider=provider.name,
+            status="running",
+            trigger=trigger,
+            exchange_status="off",
+        )
         db.add(run)
         db.commit()
+        run_id = run.id
+        graph_committed = False
         try:
             try:
                 snapshot = provider.fetch()
-                apply_snapshot(db, org, snapshot, run, allow_deactivations=allow_deactivations)
-                run.status = "success"
-                db.flush()  # holds the SQLite write lock from here to COMMIT ...
-                leases.assert_held_in(db, lease, ttl=lease_ttl())  # ... so this check (and renewal) is fenced
+                apply_snapshot(
+                    db,
+                    org,
+                    snapshot,
+                    run,
+                    allow_deactivations=allow_deactivations,
+                    allow_shared_creates=allow_shared_creates,
+                    actor=actor,
+                )
+                db.flush()
+                leases.assert_held_in(db, lease, ttl=lease_ttl())
+                db.commit()
+                graph_committed = True
+                graph_detail = (
+                    f"provider={provider.name} phase=graph status=success created={run.created} "
+                    f"updated={run.updated} deactivated={run.deactivated} groups={run.groups} "
+                    f"shared_created={run.shared_created} sync_run={run.id}"
+                )
+                db.add(
+                    models.AuditEvent(
+                        organization_id=org.id,
+                        actor=actor,
+                        action="directory_sync",
+                        detail=graph_detail,
+                    )
+                )
+                db.commit()
+                if provider.name == "m365":
+                    from app.providers import exchange_m365_readonly as exo
+
+                    if get_settings().m365_exchange_delegate_sync:
+                        exchange_error: str | None = None
+                        try:
+                            run.exchange_status, skipped_unknown, exchange_error = (
+                                exo.run_exchange_delegate_step(
+                                    db,
+                                    org,
+                                    lease,
+                                    lease_ttl=lease_ttl(),
+                                    run=run,
+                                    actor=actor,
+                                    allow_delegate_removals=allow_delegate_removals,
+                                    confirm_exchange_delegates=confirm_exchange_delegates,
+                                    exchange_preview_fingerprint=exchange_preview_fingerprint,
+                                )
+                            )
+                            run.skipped_unknown_delegates = skipped_unknown
+                        except leases.LeaseLost:
+                            db.rollback()
+                            run = db.get(models.DirectorySyncRun, run_id) or run
+                            run.exchange_status = "unavailable"
+                            exchange_error = "exchange: directory lease lost during delegate step"
+                            log.error(
+                                "directory sync for %s: Graph saved but Exchange step lost the lease",
+                                provider.name,
+                            )
+                        except Exception as exc:
+                            db.rollback()
+                            run = db.get(models.DirectorySyncRun, run_id) or run
+                            run.exchange_status = "error"
+                            exchange_error = f"exchange: unexpected error ({type(exc).__name__})"
+                            log.exception(
+                                "directory sync for %s: Graph saved but Exchange step failed unexpectedly",
+                                provider.name,
+                            )
+                        if exchange_error:
+                            run.error = exchange_error[:500]
+                    else:
+                        run.exchange_status = "off"
+                    db.flush()
+                else:
+                    run.exchange_status = "off"
             except leases.LeaseLost:
-                db.rollback()
-                run.status = "failed"
-                run.error = LOST_LOCK_ERROR
-                log.error("directory sync for %s not saved: lost the directory lease", provider.name)
+                if graph_committed:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
+                    run.status = "success"
+                    run.exchange_status = "unavailable"
+                    log.error(
+                        "directory sync for %s: Graph saved but post-commit step lost the lease",
+                        provider.name,
+                    )
+                else:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
+                    run.status = "failed"
+                    run.error = LOST_LOCK_ERROR
+                    log.error("directory sync for %s not saved: lost the directory lease", provider.name)
             except DirectoryError as exc:
-                db.rollback()
-                run.status = "failed"
-                run.error = str(exc)[:500]
-                log.warning("directory sync failed: %s", run.error)
+                if graph_committed:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
+                    run.status = "success"
+                    run.exchange_status = "error"
+                    run.error = f"exchange: {exc}"[:500]
+                    log.warning("directory sync for %s: Graph saved but Exchange failed: %s", provider.name, run.error)
+                else:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
+                    run.status = "failed"
+                    run.error = str(exc)[:500]
+                    log.warning("directory sync failed: %s", run.error)
             except Exception as exc:  # never leak internals (could include request data) to the UI
-                db.rollback()
-                run.status = "failed"
-                run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
-                log.exception("directory sync crashed for %s", provider.name)
+                if graph_committed:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
+                    run.status = "success"
+                    run.exchange_status = "error"
+                    run.error = f"exchange: unexpected error ({type(exc).__name__})"
+                    log.exception(
+                        "directory sync for %s: Graph saved but a later step failed",
+                        provider.name,
+                    )
+                else:
+                    db.rollback()
+                    run = db.get(models.DirectorySyncRun, run_id) or run
+                    run.status = "failed"
+                    run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
+                    log.exception("directory sync crashed for %s", provider.name)
+            else:
+                if graph_committed:
+                    run.status = "success"
             run.finished_at = utcnow()
             detail = (
                 f"provider={provider.name} status={run.status} created={run.created} "
-                f"updated={run.updated} deactivated={run.deactivated} groups={run.groups}"
+                f"updated={run.updated} deactivated={run.deactivated} groups={run.groups} "
+                f"shared_created={run.shared_created} exchange_status={run.exchange_status} "
+                f"skipped_unknown_delegates={run.skipped_unknown_delegates}"
             )
             if trigger != "manual":
                 detail += f" trigger={trigger} sync_run={run.id}"
-            db.add(models.AuditEvent(organization_id=org.id, actor=actor, action="directory_sync", detail=detail))
+            if not graph_committed or provider.name != "m365" or not get_settings().m365_exchange_delegate_sync:
+                db.add(
+                    models.AuditEvent(
+                        organization_id=org.id, actor=actor, action="directory_sync", detail=detail
+                    )
+                )
+            elif graph_committed:
+                db.add(
+                    models.AuditEvent(
+                        organization_id=org.id,
+                        actor=actor,
+                        action="directory_sync",
+                        detail=detail + " phase=finalize",
+                    )
+                )
             db.commit()
             db.refresh(run)
             if run.status == "success":
                 # Pending drift for IT review (never applied here). Failures are logged, not raised.
-                from app import rules
-
                 rules.record_drift_after_sync(db, org.id, run.id)
                 db.refresh(run)
             return run
@@ -191,23 +394,55 @@ def apply_snapshot(
     run: models.DirectorySyncRun,
     *,
     allow_deactivations: int = 0,
+    allow_shared_creates: int = 0,
+    actor: str = "it-admin",
 ) -> None:
     source = snapshot.provider
     employees = db.query(models.Employee).filter(models.Employee.organization_id == org.id).all()
     by_external = {(e.source, e.external_id): e for e in employees if e.external_id}
     by_email = {e.email.lower(): e for e in employees}
 
-    # Mass-deactivation guard, computed before any write. A partial upstream result
-    # (OU-scoped role, narrowed permission, paging bug) must not silently offboard people.
-    returned_ids = {p.external_id for p in snapshot.people if p.external_id}
+    people = _unique_snapshot_people(snapshot)
+    returned_ids = {p.external_id for p in people}
+    effective_seen_ids = {
+        p.external_id
+        for p in people
+        if _person_effectively_seen(p, by_external.get((source, p.external_id)))
+    }
+
     active_synced = [e for e in employees if e.source == source and e.external_id and e.active]
-    pending = [e for e in active_synced if e.external_id not in returned_ids]
+    pending = [e for e in active_synced if e.external_id not in effective_seen_ids]
     limit = deactivation_limit(len(active_synced))
-    if pending and (not returned_ids or len(pending) > limit) and len(pending) > allow_deactivations:
+    # Shared mailboxes must not keep the effective set "non-empty" when every licensed
+    # person would be deactivated (H1 / N2). Raw Graph ids are also not enough.
+    seen_licensed = {
+        p.external_id
+        for p in people
+        if p.external_id in effective_seen_ids and p.account_enabled is True
+    }
+    if pending and (not seen_licensed or len(pending) > limit) and len(pending) > allow_deactivations:
         raise DirectoryError(
             f"{source}: this sync would deactivate {len(pending)} of {len(active_synced)} synced "
             f"people (limit {limit}). Nothing was changed. Check the directory permissions/scope; "
             f"if the removals are expected, re-run with allow_deactivations={len(pending)}."
+        )
+
+    new_shared_creates = sum(
+        1
+        for p in people
+        if p.is_shared_mailbox
+        and by_external.get((source, p.external_id)) is None
+        and p.account_enabled is False
+    )
+    create_limit = shared_create_limit(len(active_synced))
+    if (
+        new_shared_creates > create_limit
+        and new_shared_creates > allow_shared_creates
+    ):
+        raise DirectoryError(
+            f"{source}: this sync would create {new_shared_creates} new shared mailboxes "
+            f"(limit {create_limit}). Nothing was changed. Review rooms and leavers; "
+            f"if expected, re-run with allow_shared_creates={new_shared_creates}."
         )
 
     default_tpl = (
@@ -220,18 +455,26 @@ def apply_snapshot(
         .first()
     )
 
-    seen_ids: set[str] = set()
+    processed_ids: set[str] = set()
     ext_to_employee: dict[str, models.Employee] = {}
     joiners: list[models.Employee] = []  # created by this sync (CSV-adopted rows are not joiners)
     for person in snapshot.people:
-        if not person.external_id or person.external_id in seen_ids:
+        if not person.external_id or person.external_id in processed_ids:
             run.skipped += 1
             continue
-        seen_ids.add(person.external_id)
+        processed_ids.add(person.external_id)
         email = person.email.lower()
         emp = by_external.get((source, person.external_id))
+        effectively_seen = person.external_id in effective_seen_ids
+
         if emp is None:
             candidate = by_email.get(email)
+            if candidate is not None and person.is_shared_mailbox and (
+                candidate.source in ("csv", "")
+                or (candidate.source == source and not candidate.external_id)
+            ):
+                run.conflicts += 1
+                continue
             # Adopt a CSV-imported row with the same email; never steal another sync's row.
             if candidate is not None and (candidate.source in ("csv", "") or (
                 candidate.source == source and not candidate.external_id
@@ -242,6 +485,10 @@ def apply_snapshot(
                 continue
 
         if emp is None:
+            if person.account_enabled is False and not person.is_shared_mailbox:
+                run.skipped += 1
+                continue
+            is_shared = bool(person.is_shared_mailbox)
             emp = models.Employee(
                 organization_id=org.id,
                 email=email,
@@ -251,13 +498,18 @@ def apply_snapshot(
                 template_source="default",
                 template_assigned_at=utcnow(),
                 active=True,
+                is_shared_mailbox=is_shared,
+                shared_mailbox_flag_source="sync" if is_shared else "sync",
                 **{f: getattr(person, f) or "" for f in SYNC_FIELDS},
             )
             db.add(emp)
             joiners.append(emp)
             by_email[email] = emp
+            by_external[(source, person.external_id)] = emp
             run.created += 1
-        else:
+            if is_shared:
+                run.shared_created += 1
+        elif effectively_seen:
             changed = False
             if emp.email.lower() != email:
                 clash = by_email.get(email)
@@ -280,15 +532,25 @@ def apply_snapshot(
             if not emp.active:
                 emp.active = True
                 changed = True
+            if _apply_shared_mailbox_flags(db, org.id, emp, person, actor=actor):
+                changed = True
             if changed:
                 run.updated += 1
             else:
                 run.unchanged += 1
+        else:
+            run.skipped += 1
+            continue
         ext_to_employee[person.external_id] = emp
     run.skipped += snapshot.skipped
 
     for emp in employees:
-        if emp.source == source and emp.external_id and emp.external_id not in seen_ids and emp.active:
+        if (
+            emp.source == source
+            and emp.external_id
+            and emp.external_id not in effective_seen_ids
+            and emp.active
+        ):
             emp.active = False
             run.deactivated += 1
 
@@ -297,8 +559,6 @@ def apply_snapshot(
     db.flush()
     # S1: joiners get their rule-resolved template in this same transaction, after group and
     # OU membership is written. Existing users who moved are left for IT review (drift).
-    from app import rules
-
     rules.assign_joiners(db, org.id, joiners)
 
 

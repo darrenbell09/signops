@@ -24,7 +24,10 @@ param(
     [switch]$SharedMailboxesOnly,
 
     # Leave is_shared_mailbox untouched; only update delegate mappings.
-    [switch]$SkipSharedFlag
+    [switch]$SkipSharedFlag,
+
+    # Do not create missing SharedMailbox rows in SignOps (legacy skip behaviour).
+    [switch]$SkipCreateMissing
 )
 
 Set-StrictMode -Version Latest
@@ -85,6 +88,28 @@ function Normalize-Email([string]$Value) {
     return $Value.Trim().ToLowerInvariant()
 }
 
+function Register-SmtpIndexKey {
+    param(
+        [string]$Key,
+        [string]$Smtp,
+        [hashtable]$Index
+    )
+    if ([string]::IsNullOrWhiteSpace($Key)) { return }
+    $variants = @([string]$Key)
+    $norm = Normalize-Email $Key
+    if ($norm -and $norm -ne $Key) { $variants += $norm }
+    foreach ($v in $variants) {
+        if ([string]::IsNullOrWhiteSpace($v)) { continue }
+        if ($Index.ContainsKey($v)) {
+            if ($Index[$v] -ne $Smtp) {
+                throw ("SMTP index collision: key '{0}' maps to {1} and {2}. Refusing to guess." -f $v, $Index[$v], $Smtp)
+            }
+        } else {
+            $Index[$v] = $Smtp
+        }
+    }
+}
+
 function Get-SignOpsHeaders {
     param([string]$Token)
     return @{
@@ -124,6 +149,41 @@ function Get-PrimarySmtp {
     return ''
 }
 
+function Test-RecipientNotFound {
+    param($ErrorRecord)
+    if ($null -eq $ErrorRecord) { return $false }
+    $category = $null
+    $fqid = ''
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } elseif ($ErrorRecord.PSObject.Properties['CategoryInfo']) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } else {
+        return $false
+    }
+    if ($category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) {
+        return $true
+    }
+    if ($fqid -match '(?i)ManagementObjectNotFound') {
+        return $true
+    }
+    return $false
+}
+
+function Test-UniqueTrusteeIdentity {
+    param([string]$Identity)
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
+    $raw = $Identity.Trim()
+    $key = Normalize-Email $raw
+    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
+    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
+    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
+    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
+    return $false
+}
+
 function Resolve-TrusteeSmtp {
     param(
         [string]$Identity,
@@ -136,16 +196,25 @@ function Resolve-TrusteeSmtp {
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
     # Already an SMTP address (delegate may be a licensed user not in this mailbox query).
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
-    # Display name / DN / alias: ask Exchange when available.
+    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
+    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
+        throw ("Trustee '{0}' is not a unique SMTP, object id, or distinguished name. Refusing to guess." -f $raw)
+    }
     try {
-        $rec = Get-EXORecipient -Identity $raw -ErrorAction Stop
-        $smtp = Get-PrimarySmtp $rec
+        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        if ($found.Count -ne 1) {
+            throw ("Get-EXORecipient for '{0}' returned {1} recipient(s). Refusing to guess." -f $raw, $found.Count)
+        }
+        $smtp = Get-PrimarySmtp $found[0]
         if ($smtp) { return $smtp }
-        if ($rec.PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $rec.PrimarySmtpAddress) {
-            return Normalize-Email ([string]$rec.PrimarySmtpAddress)
+        if ($found[0].PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $found[0].PrimarySmtpAddress) {
+            return Normalize-Email ([string]$found[0].PrimarySmtpAddress)
         }
     } catch {
-        return ''
+        if (Test-RecipientNotFound -ErrorRecord $_) {
+            return ''
+        }
+        throw
     }
     return ''
 }
@@ -170,27 +239,30 @@ if (-not $SkipConnect) {
 }
 
 Write-SyncInfo ("Reading Exchange mailboxes ({0})…" -f ($types -join ', '))
-$mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo)
+$mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo, ExternalDirectoryObjectId)
 Write-SyncInfo ("  {0} mailbox(es)" -f $mailboxes.Count)
 
-# Index for SMTP resolution (email, UPN, alias, display name, distinguished name → primary SMTP).
+# Index for SMTP resolution (unique identifiers only → primary SMTP).
 $smtpByKey = @{}
 $mbBySmtp = @{}
+$indexProps = @('PrimarySmtpAddress', 'UserPrincipalName', 'Guid', 'ExternalDirectoryObjectId', 'DistinguishedName')
 foreach ($mb in $mailboxes) {
     $smtp = Get-PrimarySmtp $mb
     if (-not $smtp) { continue }
     $mbBySmtp[$smtp] = $mb
-    $smtpByKey[$smtp] = $smtp
-    foreach ($prop in @('UserPrincipalName', 'Alias', 'Name', 'DisplayName', 'Identity', 'DistinguishedName', 'Guid')) {
+    Register-SmtpIndexKey -Key $smtp -Smtp $smtp -Index $smtpByKey
+    foreach ($prop in $indexProps) {
         if ($mb.PSObject.Properties.Name -contains $prop -and $mb.$prop) {
-            $smtpByKey[(Normalize-Email ([string]$mb.$prop))] = $smtp
-            $smtpByKey[([string]$mb.$prop)] = $smtp
+            Register-SmtpIndexKey -Key ([string]$mb.$prop) -Smtp $smtp -Index $smtpByKey
         }
     }
 }
 
 Write-SyncInfo 'Reading Send As permissions…'
 $sendAsByMailbox = @{}  # smtp -> set of delegate smtps
+$sendAsReadFailed = @{}
+$missingAccessControlType = @{}  # smtp -> $true when a permission row omitted AccessControlType
+$usableAllowRows = @{}  # smtp -> count of Allow Send As rows
 try {
     $perms = @(Get-EXORecipientPermission -ResultSize Unlimited)
 } catch {
@@ -203,12 +275,34 @@ try {
         try {
             $perms += @(Get-EXORecipientPermission -Identity $smtp -ErrorAction Stop)
         } catch {
+            $sendAsReadFailed[$smtp] = $true
             Write-SyncWarn ("  skipped Send As for {0}: {1}" -f $smtp, $_.Exception.Message)
         }
     }
 }
 
+if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
+    $sendAsDumpError = 'Get-EXORecipientPermission returned no permission rows while {0} mailbox(es) were found. Refusing to treat this as no Send As permissions; re-run when Exchange read access is healthy. Clearing delegate lists needs an explicit override in SignOps, not an empty dump.' -f $mailboxes.Count
+    throw $sendAsDumpError
+}
+
 foreach ($p in $perms) {
+    $mbSmtp = ''
+    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
+        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey
+        if (-not $mbSmtp) { $mbSmtp = Normalize-Email ([string]$p.Identity) }
+    }
+    $act = ''
+    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
+        $act = [string]$p.AccessControlType
+    }
+    if (-not $act) {
+        if ($mbSmtp -and $mbBySmtp.ContainsKey($mbSmtp)) {
+            $missingAccessControlType[$mbSmtp] = $true
+        }
+        continue
+    }
+    if ($act -notmatch '(?i)^Allow$') { continue }
     $rights = @($p.AccessRights)
     $hasSendAs = $false
     foreach ($r in $rights) {
@@ -217,12 +311,9 @@ foreach ($p in $perms) {
     if (-not $hasSendAs) { continue }
     $trustee = [string]$p.Trustee
     if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
-    $mbSmtp = ''
-    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
-        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey
-        if (-not $mbSmtp) { $mbSmtp = Normalize-Email ([string]$p.Identity) }
-    }
     if (-not $mbSmtp -or -not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    if (-not $usableAllowRows.ContainsKey($mbSmtp)) { $usableAllowRows[$mbSmtp] = 0 }
+    $usableAllowRows[$mbSmtp] = [int]$usableAllowRows[$mbSmtp] + 1
     $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey
     if (-not $delegateSmtp) {
         if ($trustee -match '@') {
@@ -271,6 +362,16 @@ foreach ($emp in $employees) {
 }
 Write-SyncInfo ("  {0} employee(s) in SignOps" -f $employees.Count)
 
+# L2: any omitted AccessControlType for a mailbox → never PUT a (possibly shorter) list.
+# Fail closed for that mailbox (same skip pattern as a Send As read failure).
+foreach ($smtp in @($missingAccessControlType.Keys)) {
+    if (-not $desired.ContainsKey($smtp)) { continue }
+    $null = $desired.Remove($smtp)
+    Write-SyncWarn (
+        '  skipping delegate update for {0}: Get-EXORecipientPermission omitted AccessControlType; refusing a partial plan' -f $smtp
+    )
+}
+
 $stats = [ordered]@{
     mailboxes_seen          = $desired.Count
     missing_in_signops      = 0
@@ -283,15 +384,51 @@ $stats = [ordered]@{
 }
 
 foreach ($smtp in ($desired.Keys | Sort-Object)) {
+    $mb = $mbBySmtp[$smtp]
     if (-not $byEmail.ContainsKey($smtp)) {
-        $stats.missing_in_signops++
-        Write-SyncWarn ("  mailbox not in SignOps (skipped): {0}" -f $smtp)
-        continue
+        $isSharedType = $false
+        if ($mb -and $mb.PSObject.Properties.Name -contains 'RecipientTypeDetails') {
+            $isSharedType = ([string]$mb.RecipientTypeDetails -eq 'SharedMailbox')
+        }
+        if ($isSharedType -and -not $SkipCreateMissing) {
+            $extId = ''
+            if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
+                $extId = [string]$mb.ExternalDirectoryObjectId
+            }
+            if ([string]::IsNullOrWhiteSpace($extId)) {
+                $stats.missing_in_signops++
+                Write-SyncWarn ("  shared mailbox not in SignOps (no external id, skipped): {0}" -f $smtp)
+                continue
+            }
+            $display = ''
+            if ($mb.PSObject.Properties.Name -contains 'DisplayName' -and $mb.DisplayName) {
+                $display = [string]$mb.DisplayName
+            }
+            $createBody = @{
+                email        = $smtp
+                external_id  = $extId
+                display_name = $display
+            }
+            $createMsg = "Create shared mailbox employee email=$smtp external_id=$extId"
+            if ($PSCmdlet.ShouldProcess($smtp, $createMsg)) {
+                $created = Invoke-SignOpsJson -Method POST -Url "$baseUrl/api/employees/shared-mailbox" -Headers $headers -Body $createBody
+                $byEmail[$smtp] = $created
+                $employees += @($created)
+                Write-SyncInfo ("  created in SignOps: {0}" -f $smtp)
+            } else {
+                Write-SyncInfo ("  what-if create: {0}" -f $smtp)
+                continue
+            }
+        } else {
+            $stats.missing_in_signops++
+            Write-SyncWarn ("  mailbox not in SignOps (skipped): {0}" -f $smtp)
+            continue
+        }
     }
     $target = $byEmail[$smtp]
     $targetId = [int]$target.id
     $isSharedType = $false
-    $mb = $mbBySmtp[$smtp]
+    if (-not $mb) { $mb = $mbBySmtp[$smtp] }
     if ($mb -and $mb.PSObject.Properties.Name -contains 'RecipientTypeDetails') {
         $isSharedType = ([string]$mb.RecipientTypeDetails -eq 'SharedMailbox')
     }
@@ -317,6 +454,11 @@ foreach ($smtp in ($desired.Keys | Sort-Object)) {
         $delegateIds.Add([int]$delegate.id)
     }
     $delegateIds = @($delegateIds | Select-Object -Unique | Sort-Object)
+
+    if ($sendAsReadFailed.ContainsKey($smtp)) {
+        Write-SyncWarn ("  skipping delegate update for {0}: Send As permissions could not be read" -f $smtp)
+        continue
+    }
 
     $current = Invoke-SignOpsJson -Method GET -Url "$baseUrl/api/employees/$targetId/shared-mailbox-delegates" -Headers $headers
     $currentIds = @(@($current.delegates) | ForEach-Object { [int]$_.employee_id } | Sort-Object)

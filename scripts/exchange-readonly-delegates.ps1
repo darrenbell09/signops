@@ -1,0 +1,374 @@
+# SignOps: read-only Exchange Online dump of SharedMailbox / UserMailbox delegates.
+#
+# Invoked by SignOps (pwsh -File) with app-only certificate auth. Never mutates Exchange.
+# Never prints certificate passwords or access tokens. stdout is one JSON object.
+#
+# Required parameters (argv only):
+#   -AppId              Entra application (client) id (GUID)
+#   -Organization       Primary *.onmicrosoft.com domain
+#   -CertificateFilePath Path to PFX or PEM used for Connect-ExchangeOnline
+#
+# Optional:
+#   -CertificatePasswordEnv  Name of env var holding the cert password (never log it)
+#
+# Output JSON shape:
+#   { "ok": true|false, "errors": [string], "mailboxes": [
+#       { "smtp": "...", "external_id": "...", "recipient_type": "SharedMailbox"|"UserMailbox",
+#         "delegates": ["a@example.com", ...],
+#         "permissions": [{ "email": "a@example.com", "permission": "Send As"|"Send on Behalf" }] }
+#     ], "skipped_unknown_delegates": N }
+#   delegates stays a flat string list for apply/fingerprint; permissions is additive UI metadata.
+#
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')]
+    [string]$AppId,
+
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.onmicrosoft\.com$')]
+    [string]$Organization,
+
+    [Parameter(Mandatory = $true)]
+    [string]$CertificateFilePath,
+
+    [Parameter()]
+    [string]$CertificatePasswordEnv = ''
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Write-JsonResult {
+    param([hashtable]$Payload)
+    $Payload | ConvertTo-Json -Compress -Depth 8
+}
+
+function Fail([string]$Message) {
+    Write-JsonResult @{
+        ok                         = $false
+        errors                     = @($Message)
+        mailboxes                  = @()
+        skipped_unknown_delegates  = 0
+    }
+    exit 1
+}
+
+# Refuse interactive / device-code / custom URI surfaces if someone pastes this wrongly.
+if ($PSBoundParameters.ContainsKey('ConnectionUri') -or $PSBoundParameters.ContainsKey('AzureADAuthorizationEndpointUri')) {
+    Fail 'ConnectionUri and AzureADAuthorizationEndpointUri are not allowed.'
+}
+
+if (-not (Test-Path -LiteralPath $CertificateFilePath -PathType Leaf)) {
+    Fail 'Certificate file not found.'
+}
+
+if (-not (Get-Module -ListAvailable -Name ExchangeOnlineManagement)) {
+    Fail 'ExchangeOnlineManagement module is not installed.'
+}
+
+Import-Module ExchangeOnlineManagement -ErrorAction Stop
+
+$certPassword = $null
+if (-not [string]::IsNullOrWhiteSpace($CertificatePasswordEnv)) {
+    $raw = [Environment]::GetEnvironmentVariable($CertificatePasswordEnv)
+    if (-not [string]::IsNullOrEmpty($raw)) {
+        $certPassword = ConvertTo-SecureString -String $raw -AsPlainText -Force
+    }
+}
+
+try {
+    $connect = @{
+        AppId                 = $AppId
+        Organization          = $Organization
+        CertificateFilePath   = $CertificateFilePath
+        ShowBanner            = $false
+    }
+    if ($null -ne $certPassword) {
+        $connect['CertificatePassword'] = $certPassword
+    }
+    Connect-ExchangeOnline @connect | Out-Null
+} catch {
+    Fail ("Connect-ExchangeOnline failed: " + $_.Exception.Message)
+} finally {
+    $certPassword = $null
+}
+
+function Normalize-Email([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
+    return $Value.Trim().ToLowerInvariant()
+}
+
+function Test-RecipientNotFound {
+    # Fail closed: only treat the Exchange ObjectNotFound / ManagementObjectNotFound
+    # category+id as a missing trustee. Message text that merely says "not found"
+    # (throttling, ambiguous names, service errors) must NOT count as unknown.
+    param($ErrorRecord)
+    if ($null -eq $ErrorRecord) { return $false }
+    $category = $null
+    $fqid = ''
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } elseif ($ErrorRecord.PSObject.Properties['CategoryInfo']) {
+        $category = $ErrorRecord.CategoryInfo.Category
+        $fqid = [string]$ErrorRecord.FullyQualifiedErrorId
+    } else {
+        return $false
+    }
+    if ($category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) {
+        return $true
+    }
+    if ($fqid -match '(?i)ManagementObjectNotFound') {
+        return $true
+    }
+    return $false
+}
+
+function Get-PrimarySmtp {
+    param($Mailbox)
+    if ($null -eq $Mailbox) { return '' }
+    if ($Mailbox.PSObject.Properties.Name -contains 'PrimarySmtpAddress' -and $Mailbox.PrimarySmtpAddress) {
+        return Normalize-Email ([string]$Mailbox.PrimarySmtpAddress)
+    }
+    if ($Mailbox.PSObject.Properties.Name -contains 'UserPrincipalName' -and $Mailbox.UserPrincipalName) {
+        return Normalize-Email ([string]$Mailbox.UserPrincipalName)
+    }
+    return ''
+}
+
+function Register-SmtpIndexKey {
+    param(
+        [string]$Key,
+        [string]$Smtp,
+        [hashtable]$Index,
+        [System.Collections.Generic.List[string]]$ErrorList
+    )
+    if ([string]::IsNullOrWhiteSpace($Key)) { return }
+    $variants = @([string]$Key)
+    $norm = Normalize-Email $Key
+    if ($norm -and $norm -ne $Key) { $variants += $norm }
+    foreach ($v in $variants) {
+        if ([string]::IsNullOrWhiteSpace($v)) { continue }
+        if ($Index.ContainsKey($v)) {
+            if ($Index[$v] -ne $Smtp) {
+                $ErrorList.Add("SMTP index collision: key '$v' maps to both $($Index[$v]) and $Smtp")
+            }
+        } else {
+            $Index[$v] = $Smtp
+        }
+    }
+}
+
+function Test-UniqueTrusteeIdentity {
+    param([string]$Identity)
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
+    $raw = $Identity.Trim()
+    $key = Normalize-Email $raw
+    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
+    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
+    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
+    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
+    return $false
+}
+
+function Resolve-TrusteeSmtp {
+    param(
+        [string]$Identity,
+        [hashtable]$SmtpByKey,
+        [System.Collections.Generic.List[string]]$ErrorList
+    )
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return '' }
+    $raw = $Identity.Trim()
+    $key = Normalize-Email $raw
+    if ($key -and $SmtpByKey.ContainsKey($key)) { return $SmtpByKey[$key] }
+    if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
+    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
+    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
+    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
+        $ErrorList.Add("Trustee '$raw' is not a unique SMTP, object id, or distinguished name; refusing to guess.")
+        return ''
+    }
+    try {
+        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        if ($found.Count -ne 1) {
+            $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
+            return ''
+        }
+        $smtp = Get-PrimarySmtp $found[0]
+        if ($smtp) { return $smtp }
+    } catch {
+        if (Test-RecipientNotFound -ErrorRecord $_) {
+            return ''
+        }
+        $ErrorList.Add("Get-EXORecipient failed for '$raw': " + $_.Exception.Message)
+        return ''
+    }
+    return ''
+}
+
+$errors = New-Object 'System.Collections.Generic.List[string]'
+$skippedUnknown = 0
+
+try {
+    $types = @('SharedMailbox', 'UserMailbox')
+    $mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo, ExternalDirectoryObjectId)
+} catch {
+    Fail ("Get-EXOMailbox failed: " + $_.Exception.Message)
+}
+
+$smtpByKey = @{}
+$mbBySmtp = @{}
+$indexProps = @('PrimarySmtpAddress', 'UserPrincipalName', 'Guid', 'ExternalDirectoryObjectId', 'DistinguishedName')
+foreach ($mb in $mailboxes) {
+    $smtp = Get-PrimarySmtp $mb
+    if (-not $smtp) { continue }
+    $mbBySmtp[$smtp] = $mb
+    Register-SmtpIndexKey -Key $smtp -Smtp $smtp -Index $smtpByKey -ErrorList $errors
+    foreach ($prop in $indexProps) {
+        if ($mb.PSObject.Properties.Name -contains $prop -and $mb.$prop) {
+            Register-SmtpIndexKey -Key ([string]$mb.$prop) -Smtp $smtp -Index $smtpByKey -ErrorList $errors
+        }
+    }
+}
+
+if ($errors.Count -gt 0) {
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = 0
+    }
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    exit 1
+}
+
+$sendAsByMailbox = @{}
+try {
+    $perms = @(Get-EXORecipientPermission -ResultSize Unlimited -ErrorAction Stop)
+} catch {
+    $errors.Add('Get-EXORecipientPermission -ResultSize Unlimited failed; refusing partial dump.')
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = 0
+    }
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    exit 1
+}
+
+if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
+    $errors.Add('Get-EXORecipientPermission returned no rows but mailboxes were found; refusing empty permission dump.')
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = 0
+    }
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    exit 1
+}
+
+foreach ($p in $perms) {
+    $act = ''
+    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
+        $act = [string]$p.AccessControlType
+    }
+    if ($act -notmatch '(?i)^Allow$') { continue }
+    $rights = @($p.AccessRights)
+    $hasSendAs = $false
+    foreach ($r in $rights) {
+        if ([string]$r -match '(?i)SendAs') { $hasSendAs = $true; break }
+    }
+    if (-not $hasSendAs) { continue }
+    $trustee = [string]$p.Trustee
+    if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
+    $mbSmtp = ''
+    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
+        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey -ErrorList $errors
+    }
+    if (-not $mbSmtp) {
+        $errors.Add("Unresolved mailbox Identity on Send As permission: " + [string]$p.Identity)
+        continue
+    }
+    if (-not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    $errBefore = $errors.Count
+    $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey -ErrorList $errors
+    if (-not $delegateSmtp) {
+        if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
+        continue
+    }
+    if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
+        $sendAsByMailbox[$mbSmtp] = New-Object 'System.Collections.Generic.HashSet[string]'
+    }
+    [void]$sendAsByMailbox[$mbSmtp].Add($delegateSmtp)
+}
+
+$outMailboxes = New-Object 'System.Collections.Generic.List[object]'
+foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
+    $mb = $mbBySmtp[$smtp]
+    $rtype = [string]$mb.RecipientTypeDetails
+    if ($rtype -ne 'SharedMailbox' -and $rtype -ne 'UserMailbox') { continue }
+    $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    $permByEmail = @{}
+    if ($sendAsByMailbox.ContainsKey($smtp)) {
+        foreach ($d in $sendAsByMailbox[$smtp]) {
+            [void]$set.Add($d)
+            $permByEmail[$d] = 'Send As'
+        }
+    }
+    if ($mb.PSObject.Properties.Name -contains 'GrantSendOnBehalfTo' -and $null -ne $mb.GrantSendOnBehalfTo) {
+        foreach ($entry in @($mb.GrantSendOnBehalfTo)) {
+            $id = [string]$entry
+            if ([string]::IsNullOrWhiteSpace($id)) { continue }
+            $errBefore = $errors.Count
+            $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey -ErrorList $errors
+            if (-not $delegateSmtp) {
+                if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
+                continue
+            }
+            [void]$set.Add($delegateSmtp)
+            # Prefer Send As when both rights exist for the same delegate.
+            if (-not $permByEmail.ContainsKey($delegateSmtp)) {
+                $permByEmail[$delegateSmtp] = 'Send on Behalf'
+            }
+        }
+    }
+    $ext = ''
+    if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
+        $ext = [string]$mb.ExternalDirectoryObjectId
+    }
+    $permissions = @(
+        foreach ($d in ($set | Sort-Object)) {
+            [ordered]@{ email = $d; permission = $permByEmail[$d] }
+        }
+    )
+    $outMailboxes.Add([ordered]@{
+        smtp            = $smtp
+        external_id     = $ext
+        recipient_type  = $rtype
+        delegates       = @($set | Sort-Object)
+        permissions     = $permissions
+    })
+}
+
+try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+
+if ($errors.Count -gt 0) {
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = $skippedUnknown
+    }
+    exit 1
+}
+
+Write-JsonResult @{
+    ok                        = $true
+    errors                    = @()
+    mailboxes                 = $outMailboxes.ToArray()
+    skipped_unknown_delegates = $skippedUnknown
+}
+exit 0

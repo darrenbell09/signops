@@ -1042,16 +1042,22 @@ function renderEmployees() {
     const actions = el("td", "", "actions");
     actions.append(button("Inspect", "btn small", (e) => inspect(emp, e.currentTarget), { "aria-label": `Inspect ${emp.email}` }));
     if (state.rulesEnabled && rulesAvailable()) {
-      actions.append(button("Why?", "btn ghost small", (e) => openExplain(emp.id, e.currentTarget), {
+      actions.append(button("Why?", "btn small", (e) => openExplain(emp.id, e.currentTarget), {
         "aria-label": `Why this template for ${emp.email}?`,
       }));
     }
     if (state.outlookAddin === "on") {
-      actions.append(button("Delegates", "btn ghost small", (e) => openSharedMailbox(emp, e.currentTarget), {
+      actions.append(button("Delegates", "btn small", (e) => openSharedMailbox(emp, e.currentTarget), {
         "aria-label": `Manage delegates for ${emp.email}`,
       }));
     }
-    actions.append(button("Preview", "btn ghost small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
+    const csvLike = !emp.source || emp.source === "csv" || emp.source === "m365";
+    if (csvLike && emp.is_shared_mailbox) {
+      actions.append(button("Link to Microsoft 365", "btn small", () => linkEmployeeM365(emp), {
+        "aria-label": `Link ${emp.email} to Microsoft 365`,
+      }));
+    }
+    actions.append(button("Preview", "btn small", () => previewEmployee(emp), { "aria-label": `Preview signature for ${emp.email}` }));
     tr.append(actions);
     tbody.append(tr);
   }
@@ -1078,6 +1084,25 @@ $("#peopleFilters").addEventListener("input", () => {
 function personLabel(emp) {
   const name = fullName(emp).trim();
   return name ? `${name} · ${emp.email}` : emp.email;
+}
+
+async function linkEmployeeM365(emp) {
+  const raw = window.prompt(
+    "Microsoft 365 object id (GUID) for this shared mailbox:",
+    "",
+  );
+  if (raw === null) return;
+  const externalId = String(raw).trim();
+  if (!externalId) return;
+  try {
+    const updated = await api(`/api/employees/${emp.id}/link-m365`, jsonBody("POST", { external_id: externalId }));
+    Object.assign(emp, updated);
+    state.employees = await api("/api/employees");
+    renderEmployees();
+    setStatus(`Linked ${emp.email} to Microsoft 365.`, "ok");
+  } catch (err) {
+    setStatus(err.message || "Could not link to Microsoft 365.", "err");
+  }
 }
 
 async function openSharedMailbox(emp, opener) {
@@ -1108,6 +1133,22 @@ async function openSharedMailbox(emp, opener) {
     "The shared-mailbox badge is independent of delegates. Clearing it does not remove authorized delegates.",
     "meta",
   ));
+
+  const syncField = el("div", "", "field");
+  syncField.append(el("label", "Directory sync for this address", "meta"));
+  const syncSelect = el("select", "", "input");
+  const syncModes = [
+    ["auto", "Auto — unlicensed disabled accounts may sync as shared; existing people are never promoted."],
+    ["exclude", "Exclude — never treat as shared from directory sync."],
+    ["force", "Force — keep as shared when seen in Microsoft 365 (IT override)."],
+  ];
+  for (const [value, label] of syncModes) {
+    const opt = el("option", label, "", { value });
+    syncSelect.append(opt);
+  }
+  syncSelect.value = emp.shared_mailbox_sync || "auto";
+  syncField.append(syncSelect);
+  body.append(syncField);
 
   const delegatesBox = el("div", "", "field");
   delegatesBox.append(el("p", "Licensed users who may insert this mailbox’s signature", "meta"));
@@ -1150,7 +1191,11 @@ async function openSharedMailbox(emp, opener) {
   right.append(button("Cancel", "btn ghost", () => dlg.close()));
   right.append(button("Save", "btn primary", async () => {
     try {
-      const updated = await api(`/api/employees/${emp.id}`, jsonBody("PATCH", { is_shared_mailbox: flag.checked }));
+      const patch = {
+        is_shared_mailbox: flag.checked,
+        shared_mailbox_sync: syncSelect.value,
+      };
+      const updated = await api(`/api/employees/${emp.id}`, jsonBody("PATCH", patch));
       Object.assign(emp, updated);
       loaded = await api(
         `/api/employees/${emp.id}/shared-mailbox-delegates`,

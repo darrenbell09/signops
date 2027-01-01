@@ -969,6 +969,10 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
   auth). **Zero Exchange permissions are ever granted to the SignOps server.**
 - Reads `Get-EXOMailbox` (`SharedMailbox` and, by default, `UserMailbox`) plus
   `Get-EXORecipientPermission` (Send As) and each mailbox’s `GrantSendOnBehalfTo`.
+  An empty successful Send As dump fails closed and does not clear SignOps delegates.
+  If permission rows omit `AccessControlType` and that leaves no usable Send As rows
+  for a mailbox that already has delegates, the script fails closed and does not PUT
+  an empty list. Trustees resolve by unique SMTP, object id, or distinguished name only.
 - Diffs against SignOps (`GET /api/employees`, `GET …/shared-mailbox-delegates`) and applies only
   changes (`PATCH` flag, `PUT` delegates). Idempotent.
 - Supports `-WhatIf` for a complete dry-run preview (`[CmdletBinding(SupportsShouldProcess)]`).
@@ -990,3 +994,49 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
 Admin token: `-AdminToken` (SecureString or string) or `$env:SIGNOPS_ADMIN_TOKEN`. The script
 never prints or logs the token. `SignOpsUrl` must be `https` unless the host is `localhost` /
 `127.0.0.1`.
+
+When a shared mailbox exists in Exchange but not yet in SignOps, the script can create it with
+`POST /api/employees/shared-mailbox` (`source=m365`, `external_id` = Entra object id). Use
+`-SkipCreateMissing` to keep the older skip behaviour. Prefer **Graph auto-create** during
+directory sync for shared mailboxes (see [designs/shared-mailbox-auto-sync.md](designs/shared-mailbox-auto-sync.md)).
+
+### 8.1 Optional: Exchange delegate sync on the SignOps server (read-only)
+
+Off by default. After each **successful** Microsoft 365 directory sync, SignOps may refresh Send As
+and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-ExchangeOnline` on the
+**SignOps host** (`pwsh` + `ExchangeOnlineManagement`). It **never writes** to Exchange.
+
+1. Complete Graph directory connect (certificate on the server).
+2. On Windows, run `scripts/grant-m365-exchange-read.ps1 -AppId <your client id>` (interactive Entra
+   + Exchange admin; refuses Cloud Shell / WSL / Linux / non-interactive hosts). The script never
+   passes `-Device`. Documented `Get-ConnectionInformation` output cannot tell device-code sign-in
+   from a browser session; after connect the script refuses a certificate or disconnected Exchange
+   session. Use a browser window on that Windows PC.
+3. On the SignOps host set `M365_EXCHANGE_DELEGATE_SYNC=1` and `M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com`
+   (primary `*.onmicrosoft.com` domain only).
+4. Install PowerShell 7 and `ExchangeOnlineManagement` on the host that runs directory sync.
+   The Docker image copies `scripts/`; add `pwsh` and the Exchange module if this container runs (B).
+5. The first successful Exchange read is always a **preview** (`exchange_status=preview`) and does
+   not change delegates, even if the confirm box is checked on that run. On Directory sync, open
+   **Review delegates** on the preview run (or re-run with **Confirm Exchange delegate changes after
+   reviewing a preview**). Confirm applies only when the plan, current SignOps mappings, and
+   projected shared flags still match that preview, including after the org is already confirmed.
+   A stale reviewed fingerprint returns HTTP 409. Scheduled runs after the first confirm keep the
+   removal-limit guard. A blocked removal does not consume confirm.
+   Large removals also need **Allow Exchange delegate removals above the limit** (limit is based on
+   mappings for mailboxes in the Exchange plan; removing every mapping on those mailboxes always
+   needs the override).
+6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
+   People (`POST /api/employees/{id}/link-m365`) with the Entra object id. When Microsoft 365 is
+   connected, SignOps looks the id up in Graph before saving.
+
+**Blast radius:** the same certificate used for Graph is reused for Exchange. Host compromise
+exposes Graph read plus recipient-permission read. RBAC is stripped to Get-style cmdlets only;
+see [security/shared-mailbox-auto-sync-prebuild-review.md](security/shared-mailbox-auto-sync-prebuild-review.md).
+
+Directory sync runs record `exchange_status` (`off`, `preview`, `connected`, `missing_permission`,
+`unavailable`, `error`). Graph success with Exchange failure leaves Graph data saved and does not
+clear delegates. Connect → Microsoft 365 shows a locked Exchange line until Graph is connected,
+then a full-width optional Exchange delegates card (Off/On, setup steps, Advanced env notes).
+The Groups column on a run is that run’s count; the Groups and OUs table is what SignOps still
+stores from the latest successful sync.

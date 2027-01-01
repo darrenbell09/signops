@@ -381,6 +381,20 @@ def _mark_shared(emp_id, delegates=()):
     _set_delegates(emp_id, delegates=delegates, shared=True)
 
 
+def test_shared_mailbox_empty_title_phone_from_delegate_still_works(addin):
+    caller = add_employee()
+    shared = add_employee(
+        email="board@contoso.example",
+        ext="bbbbbbbb-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+        job_title="",
+    )
+    set_employee(shared, first_name="", last_name="", phone="")
+    _mark_shared(shared, delegates=[caller])
+    res = addin.get(SIG + "?from_email=board@contoso.example", headers=bearer(make_jwt(claims())))
+    assert res.status_code == 200, res.text
+    assert res.json()["email"] == "board@contoso.example"
+
+
 def test_authorized_shared_mailbox_via_delegate_mapping(addin):
     caller = add_employee()
     shared = add_employee(

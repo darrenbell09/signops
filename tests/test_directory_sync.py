@@ -48,11 +48,60 @@ def fake(monkeypatch):
     return provider
 
 
-def _sync(client, allow=0):
-    url = "/api/directory/sync/m365" + (f"?allow_deactivations={allow}" if allow else "")
+def _sync(client, allow=0, allow_shared=0):
+    params = []
+    if allow:
+        params.append(f"allow_deactivations={allow}")
+    if allow_shared:
+        params.append(f"allow_shared_creates={allow_shared}")
+    url = "/api/directory/sync/m365" + (f"?{'&'.join(params)}" if params else "")
     res = client.post(url, headers=AUTH)
     assert res.status_code == 200, res.text
     return res.json()
+
+
+def _shared_person(i: int):
+    return DirectoryPerson(
+        email=f"u{i}@acme.example",
+        external_id=f"u{i}",
+        account_enabled=False,
+        is_shared_mailbox=True,
+    )
+
+
+def test_create_shared_mailbox_admin_api(client, admin_env):
+    body = {
+        "email": "board@acme.example",
+        "external_id": "aaaaaaaa-1111-2222-3333-444444444444",
+        "display_name": "Board",
+    }
+    res = client.post("/api/employees/shared-mailbox", headers=AUTH, json=body)
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["email"] == "board@acme.example"
+    assert data["is_shared_mailbox"] is True
+    assert data["source"] == "m365"
+    dup = client.post("/api/employees/shared-mailbox", headers=AUTH, json=body)
+    assert dup.status_code == 409
+
+
+def test_directory_sync_exchange_step_mocked(client, admin_env, fake, monkeypatch):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+    def fake_exchange(db, org, lease, lease_ttl=120, **kwargs):
+        return "connected", 0, None
+
+    monkeypatch.setattr(
+        "app.providers.exchange_m365_readonly.run_exchange_delegate_step",
+        fake_exchange,
+    )
+    run = _sync(client)
+    assert run["status"] == "success"
+    assert run["exchange_status"] == "connected"
 
 
 def test_directory_endpoints_disabled_without_admin_token(client):
@@ -367,6 +416,267 @@ def test_concurrent_sync_returns_409(client, admin_env, fake):
     finally:
         directory_sync._sync_lock.release()
     assert _sync(client)["status"] == "success"
+
+
+# ---- Graph shared-mailbox heuristic (part A) ------------------------------------------
+
+
+def test_new_shared_candidate_created_active(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(
+            email="board@acme.example",
+            external_id="b1",
+            account_enabled=False,
+            is_shared_mailbox=True,
+            display_name="Board",
+        ),
+    ]
+    fake.groups = []
+    run = _sync(client)
+    assert (run["status"], run["created"], run["shared_created"]) == ("success", 2, 1)
+    board = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "board@acme.example")
+    assert (board["is_shared_mailbox"], board["active"], board["shared_mailbox_sync"]) == (True, True, "auto")
+
+
+def test_existing_licensed_not_promoted_to_shared(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(email="other@acme.example", external_id="u2", account_enabled=True),
+    ]
+    fake.groups = []
+    _sync(client)
+    fake.people = [
+        DirectoryPerson(email="other@acme.example", external_id="u2", account_enabled=True),
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=False, is_shared_mailbox=True),
+    ]
+    run = _sync(client)
+    assert (run["status"], run["deactivated"]) == ("success", 1)
+    alex = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "alex@acme.example")
+    assert (alex["is_shared_mailbox"], alex["active"]) == (False, False)
+
+
+def test_small_org_all_disabled_fails_guard_not_wipe(client, admin_env, fake):
+    """H1: with ≤5 people, limit is 5; raw returned_ids must not bypass empty effective_seen."""
+    fake.people = [
+        DirectoryPerson(email=f"u{i}@acme.example", external_id=f"u{i}", account_enabled=True)
+        for i in range(4)
+    ]
+    fake.groups = []
+    _sync(client)
+    assert len(client.get("/api/employees", headers=AUTH).json()) == 4
+    fake.people = [
+        DirectoryPerson(
+            email=f"u{i}@acme.example",
+            external_id=f"u{i}",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+        for i in range(4)
+    ]
+    run = _sync(client)
+    assert run["status"] == "failed"
+    assert "would deactivate 4 of 4" in run["error"]
+    active = [e for e in client.get("/api/employees", headers=AUTH).json() if e["active"]]
+    assert len(active) == 4
+
+
+def test_small_org_wipe_guard_still_fires_when_shared_mailbox_remains(client, admin_env, fake):
+    """N2: one remaining shared mailbox must not let the guard deactivate every person."""
+    fake.people = [
+        DirectoryPerson(email=f"u{i}@acme.example", external_id=f"u{i}", account_enabled=True)
+        for i in range(4)
+    ] + [
+        DirectoryPerson(
+            email="board@acme.example",
+            external_id="board",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+    ]
+    fake.groups = []
+    _sync(client, allow_shared=1)
+    people = client.get("/api/employees", headers=AUTH).json()
+    assert len(people) == 5
+    fake.people = [
+        DirectoryPerson(
+            email=f"u{i}@acme.example",
+            external_id=f"u{i}",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+        for i in range(4)
+    ] + [
+        DirectoryPerson(
+            email="board@acme.example",
+            external_id="board",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+    ]
+    run = _sync(client)
+    assert run["status"] == "failed"
+    assert "would deactivate 4 of 5" in run["error"]
+    active = [e for e in client.get("/api/employees", headers=AUTH).json() if e["active"]]
+    assert len(active) == 5
+
+
+def test_unknown_account_enabled_keeps_existing_row(client, admin_env, fake):
+    """N3: missing/null accountEnabled must not deactivate an existing synced person."""
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(email="jordan@acme.example", external_id="u2", account_enabled=True),
+    ]
+    fake.groups = []
+    _sync(client)
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=None),
+        DirectoryPerson(email="jordan@acme.example", external_id="u2", account_enabled=True),
+    ]
+    run = _sync(client)
+    assert run["status"] == "success"
+    assert run["deactivated"] == 0
+    people = {e["email"]: e for e in client.get("/api/employees", headers=AUTH).json()}
+    assert people["alex@acme.example"]["active"] is True
+
+
+def test_license_strip_guard_counts_effective_seen(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email=f"u{i}@acme.example", external_id=f"u{i}", account_enabled=True) for i in range(40)
+    ]
+    fake.groups = []
+    _sync(client)
+    # Half stay licensed; half become disabled unlicensed candidates (not effectively seen).
+    fake.people = [
+        DirectoryPerson(
+            email=f"u{i}@acme.example",
+            external_id=f"u{i}",
+            account_enabled=i < 20,
+            is_shared_mailbox=i >= 20,
+        )
+        for i in range(40)
+    ]
+    run = _sync(client)
+    assert run["status"] == "failed"
+    assert "would deactivate 20 of 40" in run["error"] and "allow_deactivations=20" in run["error"]
+    assert _active(client) == 40
+
+
+def test_exclude_never_keeps_disabled_candidate_active(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(email="board@acme.example", external_id="b1", account_enabled=False, is_shared_mailbox=True),
+    ]
+    fake.groups = []
+    _sync(client)
+    board = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "board@acme.example")
+    client.patch(
+        f"/api/employees/{board['id']}",
+        headers=AUTH,
+        json={"shared_mailbox_sync": "exclude"},
+    )
+    run = _sync(client)
+    assert run["deactivated"] == 1
+    board = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "board@acme.example")
+    assert board["active"] is False and board["is_shared_mailbox"] is True
+
+
+def test_force_keeps_shared_without_heuristic(client, admin_env, fake):
+    fake.people = [DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True)]
+    fake.groups = []
+    _sync(client)
+    emp = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "alex@acme.example")
+    client.patch(f"/api/employees/{emp['id']}", headers=AUTH, json={"shared_mailbox_sync": "force"})
+    # Disabled but still licensed in Graph (heuristic misses); force keeps the row active.
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=False, is_shared_mailbox=False)
+    ]
+    run = _sync(client)
+    assert run["deactivated"] == 0
+    alex = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "alex@acme.example")
+    assert (alex["is_shared_mailbox"], alex["active"]) == (True, True)
+
+
+def test_reenable_clears_auto_shared_badge(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email="board@acme.example", external_id="b1", account_enabled=False, is_shared_mailbox=True)
+    ]
+    fake.groups = []
+    _sync(client)
+    fake.people = [DirectoryPerson(email="board@acme.example", external_id="b1", account_enabled=True)]
+    _sync(client)
+    board = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "board@acme.example")
+    assert (board["is_shared_mailbox"], board["active"]) == (False, True)
+
+
+def test_csv_conflict_with_new_shared_candidate(client, admin_env, fake):
+    csv = b"email,first_name,last_name\nboard@acme.example,Board,Room\n"
+    client.post("/api/employees/import", files={"file": ("e.csv", csv, "text/csv")}, headers=AUTH)
+    fake.people = [
+        DirectoryPerson(email="board@acme.example", external_id="b1", account_enabled=False, is_shared_mailbox=True)
+    ]
+    fake.groups = []
+    run = _sync(client)
+    assert run["conflicts"] == 1 and run["created"] == 0
+    rows = client.get("/api/employees", headers=AUTH).json()
+    assert len(rows) == 1 and rows[0]["source"] == "csv"
+
+
+def test_mass_create_shared_guard(client, admin_env, fake):
+    fake.people = [DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True)]
+    fake.groups = []
+    _sync(client)
+    fake.people = [DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True)] + [
+        DirectoryPerson(
+            email=f"s{i}@acme.example",
+            external_id=f"s{i}",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+        for i in range(40)
+    ]
+    run = _sync(client)
+    assert run["status"] == "failed" and "would create 40 new shared" in run["error"]
+    assert len(client.get("/api/employees", headers=AUTH).json()) == 1
+
+
+def test_allow_shared_creates_override(client, admin_env, fake):
+    fake.people = [DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True)]
+    fake.groups = []
+    _sync(client)
+    fake.people = [DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True)] + [
+        DirectoryPerson(
+            email=f"s{i}@acme.example",
+            external_id=f"s{i}",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+        for i in range(6)
+    ]
+    run = _sync(client, allow_shared=6)
+    assert (run["status"], run["shared_created"]) == ("success", 6)
+
+
+def test_disabled_licensed_not_created(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(email="leavers@acme.example", external_id="l1", account_enabled=False, is_shared_mailbox=False),
+    ]
+    fake.groups = []
+    run = _sync(client)
+    assert run["created"] == 1
+    assert len(client.get("/api/employees", headers=AUTH).json()) == 1
+
+
+def test_existing_shared_stays_active_while_seen(client, admin_env, fake):
+    fake.people = [
+        DirectoryPerson(email="board@acme.example", external_id="b1", account_enabled=False, is_shared_mailbox=True)
+    ]
+    fake.groups = []
+    _sync(client)
+    run = _sync(client)
+    board = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "board@acme.example")
+    assert (board["active"], board["is_shared_mailbox"], run["deactivated"]) == (True, True, 0)
 
 
 def test_csv_import_does_not_touch_synced_rows_or_reactivate_leavers(client, admin_env, fake):

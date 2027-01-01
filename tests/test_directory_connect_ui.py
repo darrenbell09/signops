@@ -105,8 +105,24 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "m365Connected()" in connect
     assert "confirmAction" in connect
     assert "window.confirm" not in connect
+    # Exchange: locked one-liner before M365; full-width optional card after connect.
+    assert "available after you connect Microsoft 365" in connect
+    assert "connect-exchange-locked" in connect
+    assert "connect-exchange-card" in connect
+    assert "Exchange delegates" in connect
+    assert "Show setup steps" in connect
+    assert "/api/connect/m365/exchange-grant-script" in connect
+    assert "Read-only, never changes mailboxes, permissions or mail flow." in connect
+    assert "Open Directory sync" in connect
+    assert "Connected" in connect
+    assert "statusPill" in connect
+    assert "m365Step = 5" in connect
+    assert "connect-exchange-card" in css
+    assert "connect-connected-actions" in css
     # Stepper states: no opacity; done = hard accent fill (basecoat remaps --accent).
-    connect_css = css[css.index("/* Directory connect"):]
+    connect_start = css.index("/* Directory connect")
+    connect_end = css.index("/* Directory sync: Exchange delegate preview")
+    connect_css = css[connect_start:connect_end]
     assert "opacity" not in connect_css
     assert "is-done" in css and "is-current" in css and "is-upcoming" in css
     assert "#5F6965" in css
@@ -114,6 +130,50 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "var(--so-ink-2)" in css or "var(--ink-2)" in css
     assert "border-radius: 10px" in css
     assert "width: 100%" in connect_css  # script header/body edge-to-edge
+
+
+def test_directory_review_delegates_uses_existing_confirm_path():
+    js = code("directory.js")
+    html = read("directory.html")
+    css = read("console.css")
+    assert "Review delegates" in js
+    assert "/api/directory/exchange/preview" in js
+    assert 'confirm_exchange_delegates: "1"' in js or 'params.set("confirm_exchange_delegates", "1")' in js
+    assert "exchange_preview_fingerprint" in js
+    assert "fingerprint_matches_stored_preview" in js or "confirm_available" in js
+    assert "X-CSRF-Token" in js
+    assert "historical run count" in html or "still stores" in html
+    assert "Actions" in html
+    assert "can send as" in js
+    assert "to add ·" in js
+    assert "unknown skipped" in js
+    assert "exchange-preview-dialog" in css
+    assert "width: min(520px" in css
+    assert "margin: auto" in css
+    assert "exchange-preview-summary" in css
+    preview_css = css[css.index("exchange-preview-summary") :]
+    assert "var(--so-faint)" in preview_css
+    assert "opacity: 1" in preview_css
+    assert "←" not in js
+    # L1: Confirm shows real Exchange outcome, not a false Sync complete.
+    assert "Exchange ${run.exchange_status}" in js or 'Exchange ${run.exchange_status}' in js
+    assert "run.error" in js
+    assert "Sync complete: Exchange connected." in js
+    assert 'run.exchange_status === "error"' in js or "run.exchange_status === 'error'" in js
+    assert 'run.exchange_status === "blocked"' in js or "run.exchange_status === 'blocked'" in js
+
+
+def test_people_actions_use_secondary_buttons_not_ghost():
+    app = code("app.js")
+    css = read("console.css")
+    assert 'button("Link to Microsoft 365", "btn small"' in app
+    assert 'button("Why?", "btn small"' in app
+    assert 'button("Preview", "btn small"' in app
+    assert 'button("Link to Microsoft 365", "btn ghost small"' not in app
+    assert 'button("Why?", "btn ghost small"' not in app
+    assert 'button("Preview", "btn ghost small"' not in app
+    assert "#employeeTable td.actions" in css
+    assert "white-space: normal" in css[css.index("#employeeTable td.actions") :]
 
 
 def test_directory_page_redirects_legacy_connect_hash():

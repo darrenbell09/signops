@@ -8,11 +8,13 @@ import {
   advancedDisclosure,
   clear,
   commandBlock,
+  disclosure,
   failClosedBanner,
   para,
   progress,
   readonlyMono,
   scriptBlock,
+  statusPill,
   warnCallout,
 } from "./directory-connect-ui.js";
 
@@ -73,15 +75,6 @@ export function renderConnectPanel(root, {
   function renderFooter() {
     clear(footer);
     footer.append(advancedDisclosure());
-    if ((status?.providers || []).some((p) => p.configured)) {
-      const hint = el("p", "", "meta connect-sync-hint");
-      hint.append(
-        document.createTextNode("Directory credentials are configured. "),
-        el("a", "Open Directory sync", "link", { href: "/directory#sync" }),
-        document.createTextNode(" to run Sync now."),
-      );
-      footer.prepend(hint);
-    }
   }
 
   function renderChooser() {
@@ -138,6 +131,67 @@ export function renderConnectPanel(root, {
     }
   }
 
+  async function loadGrantScript() {
+    const data = await api("/api/connect/m365/exchange-grant-script");
+    return data.script || "";
+  }
+
+  function renderExchangeCard() {
+    const ex = status?.exchange || {};
+    if (!m365Connected()) {
+      return el(
+        "p",
+        "Exchange delegates (optional) · available after you connect Microsoft 365",
+        "meta connect-exchange-locked",
+      );
+    }
+    const card = el("div", "", "card connect-card connect-exchange-card");
+    const head = el("div", "", "connect-exchange-head");
+    const titleRow = el("div", "", "connect-exchange-title-row");
+    titleRow.append(
+      el("h3", "Exchange delegates", "connect-exchange-title"),
+      el("span", "Optional", "badge connect-optional-label"),
+    );
+    const on = !!ex.enabled;
+    head.append(titleRow, statusPill(on ? "On" : "Off", on ? "ok" : ""));
+    card.append(
+      head,
+      para("Refreshes Send As and Send on Behalf into SignOps during directory sync."),
+      para("Read-only, never changes mailboxes, permissions or mail flow."),
+    );
+    const setupBody = el("div", "", "connect-exchange-setup");
+    setupBody.append(para("Loading grant script…", "meta"));
+    const setup = disclosure("Show setup steps", [setupBody], "connect-advanced connect-exchange-setup-details");
+    setup.addEventListener("toggle", async () => {
+      if (!setup.open || setupBody.dataset.loaded === "1") return;
+      try {
+        const script = await loadGrantScript();
+        setupBody.replaceChildren(
+          para("On a Windows PC with Entra and Exchange admin rights, run this script with your Client ID."),
+          scriptBlock(script, setStatus, {
+            title: "scripts/grant-m365-exchange-read.ps1",
+            filename: "grant-m365-exchange-read.ps1",
+          }),
+          para("The first Exchange pass is a preview; confirm it on Directory sync before delegates change."),
+        );
+        setupBody.dataset.loaded = "1";
+      } catch (err) {
+        setupBody.replaceChildren(para(err.message || "Couldn't load the grant script.", "meta"));
+        setStatus(err.message, "err");
+      }
+    });
+    card.append(
+      setup,
+      disclosure("Advanced", [
+        para(`Host env: ${ex.env_enable || "M365_EXCHANGE_DELEGATE_SYNC=1"}`),
+        para(`Host env: ${ex.env_organization || "M365_EXCHANGE_ORGANIZATION=example.onmicrosoft.com"} (primary *.onmicrosoft.com domain).`),
+        para("Install pwsh and ExchangeOnlineManagement on the SignOps host if this server runs sync."),
+        para(ex.reason || ""),
+      ], "connect-advanced connect-exchange-advanced"),
+    );
+    return card;
+  }
+
   function renderM365() {
     clear(body);
     // Fail-closed: bounce back to chooser instead of a live flow.
@@ -147,9 +201,14 @@ export function renderConnectPanel(root, {
       return;
     }
     if (m365Script && m365Step < 3) m365Step = 3;
-    if (m365Connected()) m365Step = 4;
+    const connected = m365Connected();
+    // Step beyond Validate so all four marks show done when credentials are configured.
+    if (connected) m365Step = 5;
     const head = el("div", "", "connect-flow-head");
-    head.append(el("h2", "Microsoft 365"), changeLink());
+    const title = el("div", "", "connect-flow-title");
+    title.append(el("h2", "Microsoft 365"));
+    if (connected) title.append(statusPill("Connected", "ok"));
+    head.append(title, changeLink());
     body.append(head, progress([
       "Prepare script",
       "Run it on Windows or macOS and grant admin consent",
@@ -158,31 +217,35 @@ export function renderConnectPanel(root, {
     ], m365Step));
 
     const card = el("div", "", "card connect-card");
-    const prepareLabel = m365Script ? "Regenerate script" : "Prepare Microsoft 365 script";
-    const prepareClass = m365Script ? "btn" : "btn primary";
-    const prepareBtn = button(prepareLabel, prepareClass, async () => {
-      try {
-        const data = await api("/api/connect/m365/prepare", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-        m365Script = data.script || "";
-        m365Step = 2;
-        paint();
-      } catch (err) {
-        setStatus(err.message, "err");
-      }
-    }, { id: "connectM365PrepareBtn" });
-    prepareBtn.disabled = !status?.can_prepare_m365;
-
     card.append(
       para("Read-only User.Read.All and GroupMember.Read.All. The private certificate stays on this server. Run the script on Windows or macOS with a browser — never Cloud Shell or Linux."),
       para("Install once: Install-Module Microsoft.Graph -Scope CurrentUser"),
-      prepareBtn,
     );
 
-    if (m365Connected()) {
+    const prepareBtn = button(
+      connected || m365Script ? "Regenerate script" : "Prepare Microsoft 365 script",
+      connected || m365Script ? "btn" : "btn primary",
+      async () => {
+        try {
+          const data = await api("/api/connect/m365/prepare", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          });
+          m365Script = data.script || "";
+          m365Step = 2;
+          paint();
+        } catch (err) {
+          setStatus(err.message, "err");
+        }
+      },
+      { id: "connectM365PrepareBtn" },
+    );
+    prepareBtn.disabled = !status?.can_prepare_m365;
+
+    if (connected) {
+      const actions = el("div", "", "connect-connected-actions");
+      const syncBtn = el("a", "Open Directory sync", "btn primary", { href: "/directory#sync", id: "connectM365OpenSync" });
       const rotateBtn = button("Replace the Microsoft certificate", "btn", async () => {
         const confirmed = await confirmAction({
           title: "Replace the Microsoft certificate?",
@@ -205,58 +268,61 @@ export function renderConnectPanel(root, {
         }
       }, { id: "connectM365RotateBtn" });
       rotateBtn.disabled = !status?.can_prepare_m365;
-      card.append(rotateBtn);
-    }
-
-    if (m365Script) {
-      card.append(scriptBlock(m365Script, setStatus));
-      const form = el("form", "", "inline-form connect-ids", { id: "connectM365SaveForm", autocomplete: "off" });
-      const tenant = el("input", "", "", {
-        id: "connectM365Tenant", name: "tenant_id", required: true, spellcheck: "false",
-        value: status?.saved?.m365_tenant_id || "",
-      });
-      const clientField = el("input", "", "", {
-        id: "connectM365Client", name: "client_id", required: true, spellcheck: "false",
-        value: status?.saved?.m365_client_id || "",
-      });
-      const tenantLabel = el("label", "Tenant ID");
-      tenantLabel.append(tenant);
-      const clientLabel = el("label", "Client ID");
-      clientLabel.append(clientField);
-      const submit = el("button", "Save and validate", "btn primary", { type: "submit", id: "connectM365ValidateBtn" });
-      const locked = !status?.can_save_directory;
-      submit.disabled = locked;
-      tenant.disabled = locked;
-      clientField.disabled = locked;
-      form.append(tenantLabel, clientLabel, submit);
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        m365Step = 4;
-        paint();
-        try {
-          await api("/api/connect/m365/save", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tenant_id: tenant.value, client_id: clientField.value }),
-          });
-          const result = await api("/api/connect/m365/validate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-          });
-          setStatus(result.message || "Microsoft 365 connected.", "ok");
-          await refreshStatus();
-          if (onConnected) await onConnected();
-        } catch (err) {
-          setStatus(err.message, "err");
-          m365Step = 3;
+      actions.append(syncBtn, prepareBtn, rotateBtn);
+      card.append(actions);
+      if (m365Script) card.append(scriptBlock(m365Script, setStatus));
+    } else {
+      card.append(prepareBtn);
+      if (m365Script) {
+        card.append(scriptBlock(m365Script, setStatus));
+        const form = el("form", "", "inline-form connect-ids", { id: "connectM365SaveForm", autocomplete: "off" });
+        const tenant = el("input", "", "", {
+          id: "connectM365Tenant", name: "tenant_id", required: true, spellcheck: "false",
+          value: status?.saved?.m365_tenant_id || "",
+        });
+        const clientField = el("input", "", "", {
+          id: "connectM365Client", name: "client_id", required: true, spellcheck: "false",
+          value: status?.saved?.m365_client_id || "",
+        });
+        const tenantLabel = el("label", "Tenant ID");
+        tenantLabel.append(tenant);
+        const clientLabel = el("label", "Client ID");
+        clientLabel.append(clientField);
+        const submit = el("button", "Save and validate", "btn primary", { type: "submit", id: "connectM365ValidateBtn" });
+        const locked = !status?.can_save_directory;
+        submit.disabled = locked;
+        tenant.disabled = locked;
+        clientField.disabled = locked;
+        form.append(tenantLabel, clientLabel, submit);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          m365Step = 4;
           paint();
-        }
-      });
-      card.append(form);
+          try {
+            await api("/api/connect/m365/save", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ tenant_id: tenant.value, client_id: clientField.value }),
+            });
+            const result = await api("/api/connect/m365/validate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            });
+            setStatus(result.message || "Microsoft 365 connected.", "ok");
+            await refreshStatus();
+            if (onConnected) await onConnected();
+          } catch (err) {
+            setStatus(err.message, "err");
+            m365Step = 3;
+            paint();
+          }
+        });
+        card.append(form);
+      }
     }
 
-    body.append(card);
+    body.append(card, renderExchangeCard());
     lockControls(body);
   }
 

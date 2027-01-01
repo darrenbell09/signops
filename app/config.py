@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # A run may deactivate at most max(5, this % of currently active synced people)
     # unless the admin passes an explicit ?allow_deactivations=N override.
     directory_sync_max_deactivate_pct: float = 10.0
+    # Exchange delegate step (B): cap delegate removals per sync (same formula as deactivation).
+    directory_sync_max_delegate_remove_pct: float = 10.0
     directory_sync_timeout_seconds: int = 900  # overall deadline for one provider fetch
 
     # Cross-process lock (app/leases.py) for directory sync, rules apply and Gmail push: a
@@ -60,6 +62,11 @@ class Settings(BaseSettings):
     m365_client_cert_path: str | None = None  # PEM with private key + certificate
     m365_client_cert_password: SecretStr | None = None
     m365_client_secret: SecretStr | None = None
+    # Opt-in Exchange Online read of Send As / Send on Behalf during M365 directory sync (part B).
+    # Off by default. Requires certificate auth, M365_EXCHANGE_ORGANIZATION (primary *.onmicrosoft.com),
+    # pwsh + ExchangeOnlineManagement on the host, and Entra Exchange.ManageAsApp with narrow EXO RBAC.
+    m365_exchange_delegate_sync: bool = False
+    m365_exchange_organization: str = ""
 
     # Google credentials (slice 2g), chosen explicitly:
     #   GOOGLE_AUTH_MODE=keyless  (recommended) no key file. The SignOps runtime identity

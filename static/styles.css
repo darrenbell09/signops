@@ -415,7 +415,7 @@ td.handle { white-space: nowrap; }
 .dimmed { opacity: 0.55; }
 .tree-toggle { border: 0; background: transparent; cursor: pointer; font: inherit; padding: 0 6px 0 0; width: 1.6em; }
 .tree-spacer { display: inline-block; width: 1.6em; }
-.detail-cell { max-width: 60ch; word-break: break-word; font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); }
+.detail-cell { max-width: 60ch; word-break: break-word; font-family: var(--mono); font-size: var(--text-xs); color: var(--so-faint); opacity: 1; }
 .pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin: var(--space-3) 0; }
 .pager:empty { display: none; }
 #reviewFilters input, #reviewFilters select, #auditFilters input, #auditFilters select,

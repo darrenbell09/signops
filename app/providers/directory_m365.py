@@ -55,6 +55,7 @@ USER_SELECT = ",".join(
         "companyName",
         "accountEnabled",
         "userType",
+        "assignedLicenses",
     ]
 )
 GROUP_SELECT = "id,displayName,mail"
@@ -259,6 +260,43 @@ class Microsoft365DirectoryProvider:
             params = None  # nextLink already carries the query
         return items
 
+    def lookup_user(self, external_id: str) -> dict | None:
+        """Return Graph id/mail/UPN for one object, or None when Graph reports 404."""
+        ext = (external_id or "").strip()
+        if not ext:
+            return None
+        self._deadline = self._clock() + self._settings.directory_sync_timeout_seconds
+        url = f"{GRAPH_BASE}/users/{quote(ext, safe='')}"
+        require_api_url(url, GRAPH_HOST, "/v1.0/", self.name)
+        res = send_with_retry(
+            self._http(),
+            "GET",
+            url,
+            provider=self.name,
+            sleep=self._sleep,
+            deadline=self._deadline,
+            clock=self._clock,
+            params={"$select": "id,mail,userPrincipalName"},
+            headers={"Authorization": f"Bearer {self._access_token()}"},
+        )
+        if res.status_code == 404:
+            return None
+        if res.status_code in (401, 403):
+            raise DirectoryAuthError(
+                f"m365: Graph denied the read ({safe_error_code(res)}). Confirm "
+                "User.Read.All and GroupMember.Read.All (Application) have admin consent."
+            )
+        if res.status_code != 200:
+            raise DirectoryError(f"m365: Graph read failed ({safe_error_code(res)})")
+        body = res.json()
+        if not isinstance(body, dict) or not body.get("id"):
+            raise DirectoryError("m365: Graph user lookup returned no object id")
+        return {
+            "id": str(body.get("id") or ""),
+            "mail": str(body.get("mail") or "").strip().lower(),
+            "user_principal_name": str(body.get("userPrincipalName") or "").strip().lower(),
+        }
+
     def fetch(self) -> DirectorySnapshot:
         self._deadline = self._clock() + self._settings.directory_sync_timeout_seconds
         raw_users = self._get_all(f"{GRAPH_BASE}/users", {"$select": USER_SELECT, "$top": "999"})
@@ -266,13 +304,65 @@ class Microsoft365DirectoryProvider:
         skipped = 0
         for u in raw_users:
             mail = (u.get("mail") or "").strip()
-            if (
-                not mail
-                or u.get("accountEnabled") is False
-                or (u.get("userType") or "Member") == "Guest"
-            ):
+            if not mail or (u.get("userType") or "Member") == "Guest":
                 skipped += 1
                 continue
+            account_enabled = u.get("accountEnabled")
+            has_ae_key = "accountEnabled" in u
+            has_license_key = "assignedLicenses" in u
+            if account_enabled is False:
+                # Disabled Members with mail are included for shared / force paths; unlicensed
+                # heuristic requires assignedLicenses present as a real empty list (null ≠ empty).
+                licenses = u.get("assignedLicenses") if has_license_key else None
+                if not isinstance(licenses, list):
+                    phones = u.get("businessPhones") or []
+                    people.append(
+                        DirectoryPerson(
+                            email=mail.lower(),
+                            external_id=u.get("id") or "",
+                            first_name=u.get("givenName") or "",
+                            last_name=u.get("surname") or "",
+                            display_name=u.get("displayName") or "",
+                            job_title=u.get("jobTitle") or "",
+                            department=u.get("department") or "",
+                            office=u.get("officeLocation") or "",
+                            phone=(phones[0] if phones else "") or "",
+                            mobile=u.get("mobilePhone") or "",
+                            company=u.get("companyName") or "",
+                            is_shared_mailbox=False,
+                            account_enabled=False,
+                        )
+                    )
+                    continue
+                is_shared = has_ae_key and len(licenses) == 0
+                phones = u.get("businessPhones") or []
+                people.append(
+                    DirectoryPerson(
+                        email=mail.lower(),
+                        external_id=u.get("id") or "",
+                        first_name=u.get("givenName") or "",
+                        last_name=u.get("surname") or "",
+                        display_name=u.get("displayName") or "",
+                        job_title=u.get("jobTitle") or "",
+                        department=u.get("department") or "",
+                        office=u.get("officeLocation") or "",
+                        phone=(phones[0] if phones else "") or "",
+                        mobile=u.get("mobilePhone") or "",
+                        company=u.get("companyName") or "",
+                        is_shared_mailbox=is_shared,
+                        account_enabled=False,
+                    )
+                )
+                continue
+            # Missing or null accountEnabled: roster continuity only; never treat as enabled
+            # for badge clear, and never treat as disabled for skip/deactivate.
+            ae_value: bool | None
+            if not has_ae_key or account_enabled is None:
+                ae_value = None
+            elif account_enabled is True:
+                ae_value = True
+            else:
+                ae_value = False
             phones = u.get("businessPhones") or []
             people.append(
                 DirectoryPerson(
@@ -287,6 +377,8 @@ class Microsoft365DirectoryProvider:
                     phone=(phones[0] if phones else "") or "",
                     mobile=u.get("mobilePhone") or "",
                     company=u.get("companyName") or "",
+                    is_shared_mailbox=False,
+                    account_enabled=ae_value,
                 )
             )
 

@@ -489,10 +489,13 @@ class EmployeeOut(BaseModel):
     office: str = ""
     company: str = ""
     source: str = "csv"
+    external_id: str = ""
     template_source: str | None = "default"
     template_rule_id: int | None = None
     template_assigned_at: datetime | None = None
     is_shared_mailbox: bool = False
+    shared_mailbox_sync: str = "auto"
+    shared_mailbox_flag_source: str = "sync"
     brand_kit_id: int | None = None
 
 
@@ -513,11 +516,12 @@ class EmployeeUpdate(BaseModel):
     photo_url: str | None = None
     active: bool | None = None
     is_shared_mailbox: bool | None = None
+    shared_mailbox_sync: Literal["auto", "exclude", "force"] | None = None
 
     # Every column behind these fields is NOT NULL; "" still clears a text field.
     @field_validator(
         "first_name", "last_name", "job_title", "department", "phone", "mobile", "linkedin_url",
-        "x_url", "photo_url", "active", "is_shared_mailbox",
+        "x_url", "photo_url", "active", "is_shared_mailbox", "shared_mailbox_sync",
     )
     @classmethod
     def _no_null(cls, value):
@@ -693,6 +697,45 @@ class SharedMailboxDelegatesBody(BaseModel):
     delegate_ids: list[StrictInt]
 
 
+GUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+class LinkM365Body(BaseModel):
+    """Link a CSV-only employee row to a Microsoft 365 directory object id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    external_id: str = Field(min_length=36, max_length=36)
+
+    @field_validator("external_id")
+    @classmethod
+    def _external_id_guid(cls, value: str) -> str:
+        v = value.strip().lower()
+        if not GUID_RE.fullmatch(v):
+            raise ValueError("external_id must be a GUID (Microsoft 365 object id)")
+        return v
+
+
+class SharedMailboxCreateBody(BaseModel):
+    """Dedicated admin create for M365 shared mailboxes (manual delegate script)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    external_id: str = Field(min_length=36, max_length=36)
+    display_name: str = Field(default="", max_length=200)
+
+    @field_validator("external_id")
+    @classmethod
+    def _external_id_guid(cls, value: str) -> str:
+        v = value.strip().lower()
+        if not GUID_RE.fullmatch(v):
+            raise ValueError("external_id must be a GUID (Microsoft 365 object id)")
+        return v
+
+
 class AssetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -773,6 +816,9 @@ class DirectorySyncRunOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     trigger: str = "manual"
+    exchange_status: str = "off"
+    shared_created: int = 0
+    skipped_unknown_delegates: int = 0
 
 
 class DirectoryScheduleOut(BaseModel):

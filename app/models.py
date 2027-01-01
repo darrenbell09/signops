@@ -197,6 +197,14 @@ class Employee(Base):
     is_shared_mailbox: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False
     )
+    # Directory sync policy for shared-mailbox heuristic: auto | exclude | force (IT override).
+    shared_mailbox_sync: Mapped[str] = mapped_column(
+        String(10), default="auto", server_default="auto", nullable=False
+    )
+    # Who last set is_shared_mailbox: sync (Graph), manual (IT PATCH), exchange (read step).
+    shared_mailbox_flag_source: Mapped[str] = mapped_column(
+        String(10), default="sync", server_default="sync", nullable=False
+    )
     # Highest-precedence brand kit assignment. Plain int, no FK (S10); same-org in API/render.
     brand_kit_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
@@ -400,6 +408,14 @@ class DirectorySyncRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # manual (admin API, incl. an external cron calling it) | schedule (in-app scheduler)
     trigger: Mapped[str] = mapped_column(String(20), default="manual", server_default="manual", nullable=False)
+    # Exchange delegate step (B); Graph-only runs stay "off".
+    exchange_status: Mapped[str] = mapped_column(
+        String(32), default="off", server_default="off", nullable=False
+    )
+    shared_created: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    skipped_unknown_delegates: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
 
 class SignaturePushRun(Base):

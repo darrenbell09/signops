@@ -28,12 +28,20 @@ from app import (
     server_rule,
     services,
 )
-from app.auth import admin_gate, admin_required, configured_admin_token, require_admin
+from app.auth import (
+    admin_gate,
+    admin_required,
+    configured_admin_token,
+    require_admin,
+    require_session_admin_role,
+)
 from app.config import ASSETS_DIR, get_settings
 import app.db as dbmod
 from app.db import get_db, init_db
 from app.deliverability import check_deliverability, html_img_srcs
 from app.hosts import HostAllowlistMiddleware
+from app.providers.directory_http import DirectoryError
+from app.providers.directory_m365 import Microsoft365DirectoryProvider
 from app.images import ALLOWED, ALLOWED_TYPES_TEXT, HEADER_BYTES, detect_image_type, safe_filename
 from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs, want_hsts
 from app.upload_limit import MAX_CSV_UPLOAD_BYTES, MAX_UPLOAD_BYTES, TOO_LARGE, TOO_LARGE_CSV, UploadLimitMiddleware
@@ -614,12 +622,20 @@ def patch_employee(
             if key == "is_shared_mailbox":
                 # Flag/badge only; explicit delegates are managed via
                 # PUT /api/employees/{id}/shared-mailbox-delegates and are not cleared here.
+                emp.shared_mailbox_flag_source = "manual"
                 services.audit(
                     db,
                     org.id,
                     "shared_mailbox_flag_changed",
                     f"email={emp.email} is_shared_mailbox={emp.is_shared_mailbox}->{value} "
-                    f"delegates_preserved=true",
+                    f"delegates_preserved=true flag_source=manual",
+                )
+            if key == "shared_mailbox_sync":
+                services.audit(
+                    db,
+                    org.id,
+                    "shared_mailbox_sync_changed",
+                    f"email={emp.email} shared_mailbox_sync={emp.shared_mailbox_sync}->{value}",
                 )
         setattr(emp, key, value)
     services.audit(db, org.id, "employee_update", f"{emp.email} fields={','.join(sorted(changes)) or 'none'}")
@@ -678,6 +694,157 @@ def get_shared_mailbox_delegates(employee_id: int, db: Session = Depends(get_db)
             for d in delegates
         ],
     )
+
+
+def _verify_m365_object_matches_email(external_id: str, email: str) -> None:
+    """When Microsoft 365 is configured, require Graph mail or UPN to match email.
+
+    Empty Graph mail and UPN is rejected (fail closed). Lookup is skipped only when
+    Microsoft 365 directory settings are not configured.
+    """
+    provider = Microsoft365DirectoryProvider()
+    try:
+        if provider.missing_settings():
+            return
+        found = provider.lookup_user(external_id)
+        if found is None:
+            raise HTTPException(400, "That Microsoft 365 object id was not found")
+        graph_mail = (found.get("mail") or found.get("user_principal_name") or "").strip().lower()
+        if not graph_mail:
+            raise HTTPException(400, "That Microsoft 365 object id has no mail or user principal name")
+        if graph_mail != email:
+            raise HTTPException(400, "That Microsoft 365 object id does not match this email")
+    except DirectoryError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    finally:
+        provider.close()
+
+
+@app.post(
+    "/api/employees/shared-mailbox",
+    response_model=schemas.EmployeeOut,
+    dependencies=[Depends(require_admin)],
+)
+def create_shared_mailbox_employee(
+    payload: schemas.SharedMailboxCreateBody,
+    db: Session = Depends(get_db),
+) -> models.Employee:
+    """Create a shared mailbox employee row tied to a Microsoft 365 object id."""
+    org = _org(db)
+    email = str(payload.email).strip().lower()
+    external_id = payload.external_id.strip().lower()
+    _verify_m365_object_matches_email(external_id, email)
+    clash = (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id, models.Employee.email == email)
+        .first()
+    )
+    if clash is not None:
+        raise HTTPException(409, "An employee with this email already exists")
+    ext_clash = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.source == "m365",
+            models.Employee.external_id == external_id,
+        )
+        .first()
+    )
+    if ext_clash is not None:
+        raise HTTPException(409, "This Microsoft 365 object id is already linked")
+    default_tpl = (
+        db.query(models.SignatureTemplate)
+        .filter(
+            models.SignatureTemplate.organization_id == org.id,
+            models.SignatureTemplate.is_default.is_(True),
+        )
+        .order_by(models.SignatureTemplate.id)
+        .first()
+    )
+    try:
+        with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
+            emp = models.Employee(
+                organization_id=org.id,
+                email=email,
+                source="m365",
+                external_id=external_id,
+                display_name=payload.display_name.strip(),
+                active=True,
+                is_shared_mailbox=True,
+                shared_mailbox_sync="auto",
+                shared_mailbox_flag_source="manual",
+                template_id=default_tpl.id if default_tpl else None,
+                template_source="default",
+                template_assigned_at=models.utcnow(),
+            )
+            db.add(emp)
+            db.flush()
+            rules.assign_joiners(db, org.id, [emp])
+            services.audit(
+                db,
+                org.id,
+                "shared_mailbox_created",
+                f"email={email} external_id={external_id} source=m365",
+            )
+            db.commit()
+            db.refresh(emp)
+            return emp
+    except directory_sync.SyncInProgress as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post(
+    "/api/employees/{employee_id}/link-m365",
+    response_model=schemas.EmployeeOut,
+    dependencies=[Depends(require_admin)],
+)
+def link_employee_to_m365(
+    employee_id: int,
+    payload: schemas.LinkM365Body,
+    db: Session = Depends(get_db),
+) -> models.Employee:
+    """Attach a CSV/email-only row to Microsoft 365 by object id (shared mailboxes imported before auto-sync)."""
+    org = _org(db)
+    emp = db.get(models.Employee, employee_id)
+    if not emp or emp.organization_id != org.id:
+        raise HTTPException(404, "Employee not found")
+    src = (emp.source or "csv").strip().lower()
+    if not emp.is_shared_mailbox:
+        raise HTTPException(400, "Only shared mailbox rows can be linked to Microsoft 365")
+    if src not in ("csv", "", "m365"):
+        raise HTTPException(400, "Only CSV-imported rows can be linked")
+    external_id = payload.external_id
+    clash = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.organization_id == org.id,
+            models.Employee.source == "m365",
+            models.Employee.external_id == external_id,
+            models.Employee.id != emp.id,
+        )
+        .first()
+    )
+    if clash is not None:
+        raise HTTPException(409, "This Microsoft 365 object id is already linked to another person")
+    _verify_m365_object_matches_email(external_id, emp.email.lower())
+    try:
+        with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
+            emp.source = "m365"
+            emp.external_id = external_id
+            if emp.is_shared_mailbox:
+                emp.shared_mailbox_flag_source = "manual"
+            services.audit(
+                db,
+                org.id,
+                "employee_linked_m365",
+                f"email={emp.email} external_id={external_id} is_shared_mailbox={emp.is_shared_mailbox}",
+            )
+            db.flush()
+            db.commit()
+            db.refresh(emp)
+            return emp
+    except directory_sync.SyncInProgress as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.put(
@@ -1172,6 +1339,10 @@ def directory_status(db: Session = Depends(get_db)) -> schemas.DirectoryStatusOu
 def directory_sync_now(
     provider_name: str,
     allow_deactivations: int = Query(0, ge=0, le=100000),
+    allow_shared_creates: int = Query(0, ge=0, le=100000),
+    allow_delegate_removals: int = Query(0, ge=0, le=100000),
+    confirm_exchange_delegates: int = Query(0, ge=0, le=1),
+    exchange_preview_fingerprint: str | None = Query(None, max_length=128),
     db: Session = Depends(get_db),
 ) -> models.DirectorySyncRun:
     org = _org(db)
@@ -1179,9 +1350,40 @@ def directory_sync_now(
     missing = provider.status()["missing"]
     if missing:
         raise HTTPException(400, "Provider not configured. Missing: " + ", ".join(missing))
+    # M1/L4: dialog Confirm must match the stored preview and the live plan being applied.
+    if confirm_exchange_delegates and exchange_preview_fingerprint is not None:
+        from app.providers import exchange_m365_readonly as exo
+
+        stale = {
+            "code": "preview_stale",
+            "message": "The Exchange preview you reviewed is no longer current. "
+            "Open Review delegates again, then Confirm.",
+        }
+        if not exo.reviewed_fingerprint_matches_stored(db, exchange_preview_fingerprint):
+            raise HTTPException(409, stale)
+        st = exo.status()
+        if st.enabled and st.configured:
+            try:
+                payload = exo.fetch_delegates()
+                live = exo.live_delegate_preview_fingerprint(db, org, payload)
+            except exo.ExchangeSyncError:
+                live = ""
+            if live and not exo.reviewed_fingerprint_matches_live(
+                exchange_preview_fingerprint, live
+            ):
+                exo.store_delegate_preview(db, live)
+                db.commit()
+                raise HTTPException(409, stale)
     try:
         return directory_sync.run_sync(
-            db, org, provider, allow_deactivations=allow_deactivations
+            db,
+            org,
+            provider,
+            allow_deactivations=allow_deactivations,
+            allow_shared_creates=allow_shared_creates,
+            allow_delegate_removals=allow_delegate_removals,
+            confirm_exchange_delegates=bool(confirm_exchange_delegates),
+            exchange_preview_fingerprint=exchange_preview_fingerprint,
         )
     except directory_sync.SyncInProgress as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -1201,6 +1403,27 @@ def directory_runs(db: Session = Depends(get_db)) -> list[models.DirectorySyncRu
         .limit(20)
         .all()
     )
+
+
+@app.get(
+    "/api/directory/exchange/preview",
+    dependencies=[Depends(require_admin), Depends(require_session_admin_role)],
+)
+def directory_exchange_preview(db: Session = Depends(get_db)) -> dict:
+    """Live Exchange delegate preview for Review delegates. Does not apply changes."""
+    from app.providers import exchange_m365_readonly as exo
+
+    org = _org(db)
+    st = exo.status()
+    if not st.enabled:
+        raise HTTPException(400, "Exchange delegate sync is disabled (M365_EXCHANGE_DELEGATE_SYNC=0).")
+    if not st.configured:
+        raise HTTPException(400, "Exchange delegate sync is not configured.")
+    try:
+        payload = exo.fetch_delegates()
+        return exo.preview_exchange_delegate_changes(db, org, payload)
+    except exo.ExchangeSyncError as exc:
+        raise HTTPException(400, f"exchange: {exc}") from exc
 
 
 @app.get(
