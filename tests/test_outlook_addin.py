@@ -166,7 +166,8 @@ def test_misconfigured_stays_off(env, monkeypatch, idp, extra):
         assert env.get(path).status_code == 404, path
     for path in ADDIN_PUBLIC_ASSETS:
         assert env.head(path).status_code == 404, path
-    assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code == 404
+    # Add-in off → 404; extras that also break SSO PUBLIC_BASE_URL may 503 at the console gate first.
+    assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code in {404, 503}
 
 
 def test_health_on_shows_no_ids(addin):

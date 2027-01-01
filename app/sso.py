@@ -800,6 +800,7 @@ def start_login(
     *,
     return_to: str = "/",
     setup_test: bool = False,
+    setup_session_hash: str = "",
 ) -> tuple[str, str]:
     """Create a pending login. Returns (IdP authorize URL, browser-binding cookie value).
     `partition` is _pending_partition(client) and decides whose login goes when the cap is full."""
@@ -823,12 +824,14 @@ def start_login(
     nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     browser = secrets.token_urlsafe(32)
+    session_hash = setup_session_hash if setup_test else ""
     db.add(models.SsoLoginState(
         state_hash=_sha256(state), provider=provider, nonce=nonce,
         code_verifier=verifier, browser_hash=_sha256(browser),
         created_at=now, expires_at=now + LOGIN_TTL_SECONDS, client_bucket=partition,
         return_to=normalize_return_to(return_to),
         setup_test="1" if setup_test else "",
+        setup_session_hash=session_hash,
     ))
     db.commit()
     params = {
@@ -864,6 +867,7 @@ def _consume_state(db: Session, provider: str, state: str, browser: str) -> mode
         created_at=row.created_at, expires_at=row.expires_at,
         return_to=getattr(row, "return_to", "") or "",
         setup_test=getattr(row, "setup_test", "") or "",
+        setup_session_hash=getattr(row, "setup_session_hash", "") or "",
     )
     # Single use: whoever deletes the row owns the attempt (a racing replay gets rowcount 0).
     deleted = db.query(models.SsoLoginState).filter(models.SsoLoginState.state_hash == key).delete(
@@ -1043,10 +1047,21 @@ def login(provider: str, request: Request, db: Session = Depends(get_db)) -> Res
             synchronize_session=False)
         db.commit()
     return_to = normalize_return_to(request.query_params.get("return_to"))
-    setup_test = request.query_params.get("setup_test") == "1"
+    # Ignore setup_test query (T4). Only a live setup session can start a bound test sign-in.
+    setup_test = False
+    setup_session_hash = ""
     if setup_wizard.wizard_active() and setup_wizard._setup_session_ok(request):
-        setup_test = True
-    url, browser = start_login(db, provider, partition, return_to=return_to, setup_test=setup_test)
+        setup_session_hash = setup_wizard.setup_session_hash_from_request(request)
+        if setup_session_hash:
+            setup_test = True
+    url, browser = start_login(
+        db,
+        provider,
+        partition,
+        return_to=return_to,
+        setup_test=setup_test,
+        setup_session_hash=setup_session_hash,
+    )
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
     _cookie(response, LOGIN_COOKIE, browser, LOGIN_TTL_SECONDS)
     return response
@@ -1105,6 +1120,13 @@ def callback(provider: str, request: Request, db: Session = Depends(get_db)) -> 
         if getattr(pending, "setup_test", "") == "1":
             if role != "admin":
                 raise TokenError("not_authorized", ident.email)
+            session_hash = getattr(pending, "setup_session_hash", "") or ""
+            if not setup_wizard.setup_session_hash_valid(db, session_hash):
+                raise TokenError("signin_expired")
+            if setup_wizard.setup_status(db) == setup_wizard.STATUS_COMPLETE and not setup_wizard.recovery_open(db):
+                raise TokenError("signin_expired")
+            if not setup_wizard.setup_mutations_allowed(db):
+                raise TokenError("signin_expired")
             setup_wizard.mark_signin_verified(db, ident.email, provider)
             _audit(db, "setup_signin_verified", f"{provider}: {ident.email}", ident.email)
             db.commit()

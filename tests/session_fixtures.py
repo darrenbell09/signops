@@ -107,5 +107,14 @@ def attach_csrf(client):
 
 def enable_admin_session(client, monkeypatch, **extra) -> None:
     """Configure Google SSO, issue an admin session, and attach CSRF for writes."""
+    from app import setup_wizard
+    import app.db as dbmod
+
     configure_sso(monkeypatch, **extra)
+    db = dbmod.SessionLocal()
+    try:
+        setup_wizard.migrate_phase6(db)
+        db.commit()
+    finally:
+        db.close()
     issue_session(client)

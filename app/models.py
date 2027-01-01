@@ -508,6 +508,8 @@ class SsoLoginState(Base):
     return_to: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
     # When set, this login is the setup wizard's administrator test sign-in (no console session).
     setup_test: Mapped[str] = mapped_column(String(1), nullable=False, default="", server_default="")
+    # SHA-256 of the setup session cookie that started the test sign-in (empty when not a setup test).
+    setup_session_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
 
 
 class ConsoleSession(Base):

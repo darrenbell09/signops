@@ -20,12 +20,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--yes",
         action="store_true",
-        help="Skip the confirmation prompt (for non-interactive hosts).",
+        help="Skip the confirmation prompt (non-interactive hosts only).",
     )
     args = parser.parse_args(argv)
 
+    interactive = sys.stdin.isatty()
+    if args.yes and interactive:
+        print(
+            "Refusing --yes on an interactive terminal. Confirm at the prompt, "
+            "or run from a non-interactive host (for example docker compose exec).",
+            file=sys.stderr,
+        )
+        return 2
     if not args.yes:
-        if not sys.stdin.isatty():
+        if not interactive:
             print(
                 "Refusing to run without confirmation on a non-interactive terminal. "
                 "Re-run with --yes after reviewing the recovery docs.",
@@ -44,12 +52,22 @@ def main(argv: list[str] | None = None) -> int:
     from app import setup_wizard
 
     init_db()
+    overrides = setup_wizard.env_signin_overrides()
     code = setup_wizard.begin_recovery(actor="server-recovery")
     print("SignOps recovery started.")
     print("Setup is open for sign-in settings only.")
-    print(f"One-time setup code (expires in {setup_wizard.SETUP_CODE_TTL_SECONDS // 60} minutes):")
+    print(
+        f"One-time setup code (expires in {setup_wizard.SETUP_CODE_TTL_SECONDS // 60} minutes; "
+        f"recovery window {setup_wizard.RECOVERY_TTL_SECONDS // 60} minutes):"
+    )
     print(code)
     print("Open /setup on this install and enter the code. Do not share it in chat or tickets.")
+    print("Localhost unlock without the code is disabled during recovery.")
+    if overrides:
+        print(
+            "Environment overrides wizard IdP settings (change these on the server if they conflict): "
+            + ", ".join(overrides)
+        )
     return 0
 
 

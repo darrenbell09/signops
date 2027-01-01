@@ -1,6 +1,8 @@
 """Phase 6 threat-model regressions: leftover tokens, setup codes, redirects, recovery."""
 
 import io
+import sys
+import time
 from contextlib import redirect_stdout
 from urllib.parse import parse_qs, urlsplit
 
@@ -125,13 +127,15 @@ def test_no_provider_returns_503(client):
     assert health["admin_required"] is True
 
 
-def test_recovery_cli_mints_code_and_revokes_sessions(env):
+def test_recovery_cli_mints_code_and_revokes_sessions(env, monkeypatch):
     assert env.get("/api/employees").status_code == 200
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     buf = io.StringIO()
     with redirect_stdout(buf):
         assert recover_main(["--yes"]) == 0
     out = buf.getvalue()
     assert "One-time setup code" in out
+    assert "Localhost unlock without the code is disabled during recovery" in out
     lines = [line.strip() for line in out.splitlines()]
     marker = next(i for i, line in enumerate(lines) if line.startswith("One-time setup code"))
     code = lines[marker + 1]
@@ -139,6 +143,10 @@ def test_recovery_cli_mints_code_and_revokes_sessions(env):
     env.cookies.clear()
     env._signops_csrf_attached = False
     assert env.get("/api/employees").status_code in {401, 503}
+    # Recovery requires the code even on loopback.
+    monkeypatch.setattr(setup_wizard, "_raw_peer", lambda request: "127.0.0.1")
+    loopback = env.post("/api/setup/unlock", json={"token": ""}, headers={"Host": "127.0.0.1"})
+    assert loopback.status_code == 401
     unlocked = env.post("/api/setup/unlock", json={"token": code})
     assert unlocked.status_code == 200
     # Directory data stays; recovery only reopens sign-in setup.
@@ -153,3 +161,117 @@ def test_recovery_cli_mints_code_and_revokes_sessions(env):
         db.close()
     # Keep imported csrf/sign_in names live for the shared IdP fixtures.
     assert callable(csrf) and callable(sign_in)
+
+
+def test_recovery_yes_refused_on_tty(monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    assert recover_main(["--yes"]) == 2
+
+
+def test_setup_code_concurrent_consume_single_winner(client):
+    import concurrent.futures
+
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    code = setup_wizard._mint_setup_code(db)
+    db.commit()
+    db.close()
+
+    def attempt() -> bool:
+        session = dbmod.SessionLocal()
+        try:
+            ok = setup_wizard.consume_setup_code(session, code)
+            if ok:
+                session.commit()
+            else:
+                session.rollback()
+            return ok
+        finally:
+            session.close()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: attempt(), range(8)))
+    assert results.count(True) == 1
+    assert results.count(False) == 7
+    # HTTP path still refuses a second unlock with the same code.
+    assert client.post("/api/setup/unlock", json={"token": code}).status_code == 401
+
+
+def test_setup_test_query_ignored_without_setup_session(sso_client, idp):
+    # Bare setup_test=1 must not mark setup verified or demote a completed install.
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    setup_wizard._set_meta(db, setup_wizard.META_STATUS, setup_wizard.STATUS_COMPLETE)
+    db.commit()
+    db.close()
+
+    started = sso_client.get(
+        "/auth/login/entra",
+        params={"setup_test": "1"},
+        follow_redirects=False,
+    )
+    assert started.status_code == 303
+    q = {k: v[0] for k, v in parse_qs(urlsplit(started.headers["location"]).query).items()}
+    idp.nonce, idp.challenge = q["nonce"], q["code_challenge"]
+    cb = sso_client.get(
+        "/auth/callback/entra",
+        params={"code": "setup-test-ignored", "state": q["state"]},
+        follow_redirects=False,
+    )
+    assert cb.status_code == 303
+    assert cb.headers["location"] == "/"
+    assert "signops" in (cb.headers.get("set-cookie") or "").lower() or sso_client.cookies
+    db = dbmod.SessionLocal()
+    try:
+        assert setup_wizard.setup_status(db) == setup_wizard.STATUS_COMPLETE
+        assert setup_wizard._meta(db, setup_wizard.META_SIGNIN_VERIFIED) != "1"
+    finally:
+        db.close()
+
+
+def test_migrate_marks_env_sso_complete_and_clears_setup_sessions(client, monkeypatch):
+    import app.db as dbmod
+
+    configure_sso(monkeypatch)
+    db = dbmod.SessionLocal()
+    try:
+        setup_wizard._set_meta(db, setup_wizard.META_STATUS, setup_wizard.STATUS_PENDING)
+        setup_wizard._set_meta(db, setup_wizard.META_SETUP_SESSION_PREFIX + "abc", str(time.time() + 600))
+        db.commit()
+        setup_wizard.migrate_phase6(db)
+        db.commit()
+        db.expire_all()
+        assert setup_wizard.setup_status(db) == setup_wizard.STATUS_COMPLETE
+        assert setup_wizard._meta(db, setup_wizard.META_SETUP_SESSION_PREFIX + "abc") == ""
+        assert not setup_wizard.setup_mutations_allowed(db)
+    finally:
+        db.close()
+    assert client.post("/api/setup/unlock", json={"token": ""}).status_code == 404
+
+
+def test_setup_page_after_unlock_is_phase6_wizard(client, monkeypatch):
+    monkeypatch.setattr(setup_wizard, "_raw_peer", lambda request: "127.0.0.1")
+    unlocked = client.post("/api/setup/unlock", json={"token": ""}, headers={"Host": "127.0.0.1"})
+    assert unlocked.status_code == 200
+    page = client.get("/setup")
+    assert page.status_code == 200
+    assert "Set up SignOps" in page.text
+    assert "Identity provider" in page.text or "SignOps address" in page.text
+    assert "admin token" not in page.text.lower()
+    assert "password" not in page.text.lower() or "Client secret" in page.text
+
+
+def test_manifest_download_requires_admin_role(client, monkeypatch):
+    from tests.test_outlook_addin import configure
+
+    configure(monkeypatch)
+    configure_sso(monkeypatch)
+    issue_session(client, email=VIEWER_EMAIL, role="viewer")
+    denied = client.get("/addin/outlook/manifest.xml")
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "read_only"
+    client.cookies.clear()
+    issue_session(client, email="admin@example.org", role="admin")
+    assert client.get("/addin/outlook/manifest.xml").status_code == 200

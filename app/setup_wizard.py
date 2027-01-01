@@ -24,11 +24,13 @@ from dotenv import dotenv_values
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import models, sso
 from app.config import DATA_DIR
-from app.login_page import render_login
+from app.db import begin_immediate
+from app.login_page import render_login, render_setup_wizard
 
 log = logging.getLogger("signops.setup")
 
@@ -37,7 +39,10 @@ RATE_LIMIT = 10
 RATE_WINDOW_SECONDS = 600
 SESSION_TTL_SECONDS = 1800
 SETUP_CODE_TTL_SECONDS = 1800
+RECOVERY_TTL_SECONDS = 1800
 SETUP_CODE_BYTES = 24  # 192 bits before encoding
+# Serialize setup-code consume across Postgres workers (SQLite uses BEGIN IMMEDIATE).
+_SETUP_CODE_LOCK_KEY = 0x516E0C01
 
 META_STATUS = "setup:status"
 META_MODE = "setup:mode"
@@ -49,6 +54,7 @@ META_SETUP_CODE_HASH = "setup:code_hash"
 META_SETUP_CODE_EXPIRES = "setup:code_expires"
 META_SETUP_CODE_SALT = "setup:code_salt"
 META_RECOVERY = "setup:recovery"
+META_RECOVERY_EXPIRES = "setup:recovery_expires"
 META_SIGNIN_VERIFIED = "setup:signin_verified"
 META_SIGNIN_PROVIDER = "setup:signin_provider"
 META_EXISTING_INSTALL = "setup:existing_install"
@@ -148,9 +154,46 @@ def setup_complete(db: Session | None = None) -> bool:
         session.close()
 
 
+def _close_expired_recovery(session: Session) -> None:
+    """Close an unfinished recovery window. Does not delete directory data."""
+    if _meta(session, META_RECOVERY) != "1":
+        return
+    expires_raw = _meta(session, META_RECOVERY_EXPIRES)
+    try:
+        expires = float(expires_raw) if expires_raw else 0.0
+    except ValueError:
+        expires = 0.0
+    if expires_raw and time.time() < expires:
+        return
+    _delete_meta(session, META_RECOVERY)
+    _delete_meta(session, META_RECOVERY_EXPIRES)
+    _delete_meta(session, META_SETUP_CODE_HASH)
+    _delete_meta(session, META_SETUP_CODE_SALT)
+    _delete_meta(session, META_SETUP_CODE_EXPIRES)
+    _clear_persisted_setup_sessions(session)
+    # Restore complete when sign-in is still usable; otherwise leave console closed.
+    if sso.sso_enabled() and not sso.config_errors():
+        _set_meta(session, META_STATUS, STATUS_COMPLETE)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+
+
 def recovery_open(db: Session | None = None) -> bool:
     def _check(session: Session) -> bool:
-        return _meta(session, META_RECOVERY) == "1"
+        if _meta(session, META_RECOVERY) != "1":
+            return False
+        expires_raw = _meta(session, META_RECOVERY_EXPIRES)
+        try:
+            expires = float(expires_raw) if expires_raw else 0.0
+        except ValueError:
+            expires = 0.0
+        # Missing expiry (pre-fix rows) or past expiry → close.
+        if not expires_raw or time.time() >= expires:
+            _close_expired_recovery(session)
+            return False
+        return True
 
     if db is not None:
         return _check(db)
@@ -402,21 +445,41 @@ def ensure_setup_code(db: Session, *, rotate_on_restart: bool = False) -> str | 
 
 
 def consume_setup_code(db: Session, presented: str) -> bool:
+    """Atomically claim a setup code. Concurrent losers get the same generic failure."""
+    presented = (presented or "").strip()
+    if not presented:
+        return False
+    conn = db.connection()
+    if conn.dialect.name == "sqlite":
+        driver = conn.connection.driver_connection
+        if not driver.in_transaction:
+            begin_immediate(conn)
+    elif conn.dialect.name == "postgresql":
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _SETUP_CODE_LOCK_KEY})
+
     expected_hash = _meta(db, META_SETUP_CODE_HASH)
     salt = _meta(db, META_SETUP_CODE_SALT)
     expires_raw = _meta(db, META_SETUP_CODE_EXPIRES)
-    if not expected_hash or not salt or not presented:
+    if not expected_hash or not salt:
         return False
     try:
         expires = float(expires_raw)
-    except ValueError:
+    except (TypeError, ValueError):
         return False
     if time.time() >= expires:
         return False
-    ok = hmac.compare_digest(_hash_code(presented.strip(), salt), expected_hash)
-    if not ok:
+    if not hmac.compare_digest(_hash_code(presented, salt), expected_hash):
         return False
-    _delete_meta(db, META_SETUP_CODE_HASH)
+    from app.models import AppMeta
+
+    # Claim the hash row: only one concurrent consumer gets rowcount 1.
+    deleted = (
+        db.query(AppMeta)
+        .filter(AppMeta.key == META_SETUP_CODE_HASH, AppMeta.value == expected_hash)
+        .delete(synchronize_session=False)
+    )
+    if deleted != 1:
+        return False
     _delete_meta(db, META_SETUP_CODE_SALT)
     _delete_meta(db, META_SETUP_CODE_EXPIRES)
     return True
@@ -511,8 +574,27 @@ def _clear_persisted_setup_sessions(db: Session) -> None:
 
 
 def _gone_if_complete(db: Session) -> None:
-    if setup_status(db) == STATUS_COMPLETE and not recovery_open(db):
-        raise HTTPException(404, "Not Found")
+    _require_setup_open(db)
+
+
+def setup_session_key(raw_cookie: str) -> str:
+    return hashlib.sha256(raw_cookie.encode()).hexdigest()
+
+
+def setup_session_hash_from_request(request: Request) -> str:
+    raw = request.cookies.get(SETUP_COOKIE, "")
+    if not raw or len(raw) > 200:
+        return ""
+    return setup_session_key(raw)
+
+
+def setup_session_hash_valid(db: Session, session_hash: str) -> bool:
+    if not session_hash or len(session_hash) != 64:
+        return False
+    stored = _meta(db, META_SETUP_SESSION_PREFIX + session_hash)
+    if not stored or _session_expired(stored, time.time()):
+        return False
+    return True
 
 
 def _plain(code: str, message: str, status: int) -> HTTPException:
@@ -549,14 +631,68 @@ def mark_existing_install_if_needed(db: Session) -> None:
 
 
 def migrate_phase6(db: Session) -> None:
-    """Idempotent cleanup: drop local sessions and legacy setup password/token markers."""
+    """Idempotent cleanup: drop local sessions, leftover setup sessions, and legacy markers.
+
+    Valid env-SSO installs are marked complete so setup stays closed without recovery.
+    """
     mark_existing_install_if_needed(db)
     db.query(models.ConsoleSession).filter(models.ConsoleSession.provider == "local").delete(
         synchronize_session=False
     )
+    _clear_persisted_setup_sessions(db)
     for key in (META_ADMIN_HASH, META_ADMIN_EMAIL, META_TOKEN_FINGERPRINT):
         _delete_meta(db, key)
     # Do not delete admin.token file here; operators remove it after backup. Never read it for auth.
+    if sso.sso_enabled() and not sso.config_errors():
+        if setup_status(db) != STATUS_COMPLETE:
+            _set_meta(db, META_STATUS, STATUS_COMPLETE)
+        _delete_meta(db, META_RECOVERY)
+        _delete_meta(db, META_RECOVERY_EXPIRES)
+        _delete_meta(db, META_SETUP_CODE_HASH)
+        _delete_meta(db, META_SETUP_CODE_SALT)
+        _delete_meta(db, META_SETUP_CODE_EXPIRES)
+
+
+def setup_mutations_allowed(db: Session) -> bool:
+    """True only while first-run setup or an open recovery window is active.
+
+    Existing installs (complete, env SSO, or ``setup:existing_install``) stay closed unless
+    recovery reopens setup. A mid-wizard status keeps mutations open so IdP config can finish.
+    """
+    if recovery_open(db):
+        return True
+    status = setup_status(db)
+    if status == STATUS_COMPLETE:
+        return False
+    if status in {STATUS_UNLOCKED, STATUS_URL, STATUS_SIGNIN, STATUS_VERIFIED}:
+        return True
+    # pending: refuse when this is not a fresh install or env SSO already exists.
+    if _meta(db, META_EXISTING_INSTALL) or _meta(db, META_SIGNIN_PROVIDER):
+        return False
+    if sso.sso_enabled():
+        return False
+    return True
+
+
+def _require_setup_open(db: Session) -> None:
+    if not setup_mutations_allowed(db):
+        raise HTTPException(404, "Not Found")
+
+
+def env_signin_overrides() -> list[str]:
+    """Env/.env keys that override wizard-saved IdP settings (names only, never values)."""
+    keys = (
+        "SSO_PROVIDERS",
+        "SSO_ENTRA_TENANT_ID",
+        "SSO_ENTRA_CLIENT_ID",
+        "SSO_ENTRA_CLIENT_SECRET",
+        "SSO_GOOGLE_CLIENT_ID",
+        "SSO_GOOGLE_CLIENT_SECRET",
+        "SSO_GOOGLE_HOSTED_DOMAINS",
+        "SSO_ADMIN_EMAILS",
+        "PUBLIC_BASE_URL",
+    )
+    return [name for name in keys if _setting_explicit(name)]
 
 
 def begin_recovery(*, actor: str = "server-recovery") -> str:
@@ -569,6 +705,7 @@ def begin_recovery(*, actor: str = "server-recovery") -> str:
         db.query(models.SsoLoginState).delete(synchronize_session=False)
         _clear_persisted_setup_sessions(db)
         _set_meta(db, META_RECOVERY, "1")
+        _set_meta(db, META_RECOVERY_EXPIRES, str(time.time() + RECOVERY_TTL_SECONDS))
         if setup_status(db) == STATUS_COMPLETE:
             _set_meta(db, META_STATUS, STATUS_UNLOCKED)
         _delete_meta(db, META_SIGNIN_VERIFIED)
@@ -576,11 +713,15 @@ def begin_recovery(*, actor: str = "server-recovery") -> str:
         from app import services
 
         org = services.get_or_bootstrap_org(db)
+        overrides = env_signin_overrides()
+        detail = "sign-in setup reopened; console sessions revoked"
+        if overrides:
+            detail += "; env overrides (change on server): " + ", ".join(overrides)
         db.add(models.AuditEvent(
             organization_id=org.id,
             actor=actor,
             action="server_recovery",
-            detail="sign-in setup reopened; console sessions revoked",
+            detail=detail,
         ))
         db.commit()
         return code
@@ -655,23 +796,24 @@ def setup_page(request: Request):
     db = dbmod.SessionLocal()
     try:
         mark_existing_install_if_needed(db)
-        if setup_status(db) == STATUS_COMPLETE and not recovery_open(db):
+        if not setup_mutations_allowed(db):
             return RedirectResponse("/login", status_code=303)
-        if sso.sso_enabled() and not sso.config_errors() and not recovery_open(db):
-            raise HTTPException(404, "Not Found")
         ensure_setup_code(db)
         db.commit()
         if _setup_session_ok(request):
-            from app.main import STATIC
-
-            # Intermediate setup UI still uses setup.html for URL/IdP steps after unlock.
-            return HTMLResponse(
-                (STATIC / "setup.html").read_text(encoding="utf-8"),
-                headers={"Cache-Control": "no-store"},
+            status = setup_status(db)
+            provider = _meta(db, META_SIGNIN_PROVIDER)
+            return render_setup_wizard(
+                step=status,
+                public_base_url=_meta(db, META_PUBLIC_URL) or _public_base_url(),
+                provider=provider,
+                signin_verified=_meta(db, META_SIGNIN_VERIFIED) == "1",
+                env_overrides=env_signin_overrides(),
+                recovery=recovery_open(db),
             )
         return render_login(
             state="setup",
-            loopback_setup=loopback_unlock_allowed(request),
+            loopback_setup=loopback_unlock_allowed(request) and not recovery_open(db),
             setup_code_error=False,
             open_setup=False,
         )
@@ -685,16 +827,13 @@ def setup_status_route(request: Request):
 
     db = dbmod.SessionLocal()
     try:
-        if setup_status(db) == STATUS_COMPLETE and not recovery_open(db):
-            raise HTTPException(404, "Not Found")
-        if sso.sso_enabled() and not sso.config_errors() and not recovery_open(db):
-            raise HTTPException(404, "Not Found")
+        _require_setup_open(db)
         return public_status(db, request)
     finally:
         db.close()
 
 
-def _unlock_success(db: Session, request: Request) -> JSONResponse:
+def _unlock_success(db: Session, request: Request, *, as_html: bool = False):
     if setup_status(db) in {STATUS_PENDING, STATUS_COMPLETE} or recovery_open(db):
         if setup_status(db) != STATUS_COMPLETE or recovery_open(db):
             _set_meta(db, META_STATUS, STATUS_UNLOCKED)
@@ -702,7 +841,10 @@ def _unlock_success(db: Session, request: Request) -> JSONResponse:
         _set_meta(db, META_MODE, "easy")
     session = _new_setup_session(db)
     db.commit()
-    response = JSONResponse({"ok": True, "step": STATUS_UNLOCKED, "mode": _meta(db, META_MODE) or "easy"})
+    if as_html:
+        response = RedirectResponse("/setup", status_code=303, headers={"Cache-Control": "no-store"})
+    else:
+        response = JSONResponse({"ok": True, "step": STATUS_UNLOCKED, "mode": _meta(db, META_MODE) or "easy"})
     _issue_setup_cookie(response, request, session)
     return response
 
@@ -713,9 +855,12 @@ async def unlock(request: Request, token: str | None = Form(default=None)):
 
     if request.query_params.get("token"):
         raise _plain("token_in_url", "That setup code isn't valid or has expired.", 400)
+    # Same-origin / CSRF checks before accepting a code (T3).
+    _require_setup_csrf(request)
+    ctype = request.headers.get("content-type", "")
+    as_html = "application/json" not in ctype
     presented = token
     if presented is None:
-        ctype = request.headers.get("content-type", "")
         if "application/json" in ctype:
             try:
                 payload = await request.json()
@@ -729,7 +874,7 @@ async def unlock(request: Request, token: str | None = Form(default=None)):
 
     db = dbmod.SessionLocal()
     try:
-        _gone_if_complete(db)
+        _require_setup_open(db)
         mark_existing_install_if_needed(db)
         ensure_setup_code(db)
         db.commit()
@@ -738,11 +883,21 @@ async def unlock(request: Request, token: str | None = Form(default=None)):
         if not _reserve_attempts([(f"setup:{ip}", RATE_LIMIT), (global_key, RATE_LIMIT * 20)]):
             raise _plain("rate_limited", "Too many setup attempts. Wait a few minutes and try again.", 429)
 
-        if not presented and loopback_unlock_allowed(request):
+        # Recovery always requires the code, including on localhost (T5).
+        if not presented and loopback_unlock_allowed(request) and not recovery_open(db):
             _release_attempts([(f"setup:{ip}", RATE_LIMIT), (global_key, RATE_LIMIT * 20)])
-            return _unlock_success(db, request)
+            return _unlock_success(db, request, as_html=as_html)
 
         if not consume_setup_code(db, presented):
+            if as_html:
+                _release_attempts([(f"setup:{ip}", RATE_LIMIT), (global_key, RATE_LIMIT * 20)])
+                # Re-show the setup code page with a generic error (no distinction).
+                return render_login(
+                    state="setup",
+                    loopback_setup=False,
+                    setup_code_error=True,
+                    open_setup=False,
+                )
             # Same message for invalid / used / expired.
             raise _plain(
                 "bad_token",
@@ -751,7 +906,7 @@ async def unlock(request: Request, token: str | None = Form(default=None)):
                 401,
             )
         _release_attempts([(f"setup:{ip}", RATE_LIMIT), (global_key, RATE_LIMIT * 20)])
-        return _unlock_success(db, request)
+        return _unlock_success(db, request, as_html=as_html)
     finally:
         db.close()
 
@@ -819,9 +974,29 @@ def configure_signin(body: SigninBody, request: Request):
         raise _plain("bad_provider", "Choose Microsoft or Google.", 400)
     db = dbmod.SessionLocal()
     try:
-        _gone_if_complete(db)
+        _require_setup_open(db)
         if setup_status(db) not in {STATUS_URL, STATUS_SIGNIN, STATUS_VERIFIED}:
             raise _plain("need_url", "Confirm the SignOps address before connecting sign-in.", 400)
+        needed = (
+            ("SSO_PROVIDERS", "SSO_ENTRA_TENANT_ID", "SSO_ENTRA_CLIENT_ID", "SSO_ENTRA_CLIENT_SECRET", "SSO_ADMIN_EMAILS")
+            if provider == "entra"
+            else (
+                "SSO_PROVIDERS",
+                "SSO_GOOGLE_CLIENT_ID",
+                "SSO_GOOGLE_CLIENT_SECRET",
+                "SSO_GOOGLE_HOSTED_DOMAINS",
+                "SSO_ADMIN_EMAILS",
+            )
+        )
+        conflicts = [name for name in needed if _setting_explicit(name)]
+        if conflicts:
+            raise _plain(
+                "env_override",
+                "Server environment overrides wizard sign-in settings: "
+                + ", ".join(conflicts)
+                + ". Change those on the server, then retry.",
+                409,
+            )
         # Persist provider choice; secrets go to env-style overlay files under secrets_dir.
         secrets = secrets_dir()
         secrets.mkdir(parents=True, exist_ok=True)
@@ -907,6 +1082,13 @@ def _load_signin_overlay_into_env() -> None:
 
 
 def mark_signin_verified(db: Session, email: str, provider: str) -> None:
+    """Mark the administrator test sign-in. Never demotes a completed install."""
+    if setup_status(db) == STATUS_COMPLETE and not recovery_open(db):
+        return
+    if not setup_mutations_allowed(db):
+        return
+    if setup_status(db) not in {STATUS_SIGNIN, STATUS_VERIFIED, STATUS_URL, STATUS_UNLOCKED}:
+        return
     _set_meta(db, META_SIGNIN_VERIFIED, "1")
     _set_meta(db, META_STATUS, STATUS_VERIFIED)
     _set_meta(db, "setup:verified_email", email.lower())
@@ -921,7 +1103,7 @@ def finish(request: Request):
     _require_setup_session(request)
     db = dbmod.SessionLocal()
     try:
-        _gone_if_complete(db)
+        _require_setup_open(db)
         if _meta(db, META_SIGNIN_VERIFIED) != "1" and setup_status(db) != STATUS_VERIFIED:
             raise _plain(
                 "need_test_signin",
@@ -932,6 +1114,7 @@ def finish(request: Request):
             raise _plain("signin_incomplete", "Sign-in is not configured correctly yet.", 400)
         _set_meta(db, META_STATUS, STATUS_COMPLETE)
         _delete_meta(db, META_RECOVERY)
+        _delete_meta(db, META_RECOVERY_EXPIRES)
         _delete_meta(db, META_SETUP_CODE_HASH)
         _delete_meta(db, META_SETUP_CODE_SALT)
         _delete_meta(db, META_SETUP_CODE_EXPIRES)

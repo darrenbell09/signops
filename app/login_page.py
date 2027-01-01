@@ -511,3 +511,230 @@ def login_redirect(reason: str = "") -> HTMLResponse | str:
     if reason and reason in REASON_TO_STATE:
         return f"/login?reason={reason}"
     return "/login"
+
+
+SETUP_WIZARD_JS = """
+(function () {
+  function csrfHeaders() {
+    return { "Content-Type": "application/json", "Accept": "application/json" };
+  }
+  function showError(el, message) {
+    if (!el) return;
+    el.textContent = message || "";
+    el.hidden = !message;
+  }
+  var urlForm = document.getElementById("setupUrlForm");
+  if (urlForm) {
+    urlForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var err = document.getElementById("setupUrlError");
+      var url = (document.getElementById("publicBaseUrl") || {}).value || "";
+      fetch("/api/setup/url", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ public_base_url: url, allowed_hosts: "" })
+      }).then(function (res) {
+        return res.json().then(function (body) {
+          if (!res.ok) {
+            showError(err, (body && body.detail && body.detail.message) || "Could not save the address.");
+            return;
+          }
+          window.location.reload();
+        });
+      }).catch(function () { showError(err, "Could not save the address."); });
+    });
+  }
+  var providerSelect = document.getElementById("idpProvider");
+  function syncProviderFields() {
+    var p = providerSelect ? providerSelect.value : "entra";
+    document.querySelectorAll("[data-provider-fields]").forEach(function (node) {
+      node.hidden = node.getAttribute("data-provider-fields") !== p;
+    });
+  }
+  if (providerSelect) {
+    providerSelect.addEventListener("change", syncProviderFields);
+    syncProviderFields();
+  }
+  var signinForm = document.getElementById("setupSigninForm");
+  if (signinForm) {
+    signinForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var err = document.getElementById("setupSigninError");
+      var provider = (document.getElementById("idpProvider") || {}).value || "entra";
+      var payload = {
+        provider: provider,
+        entra_tenant_id: (document.getElementById("entraTenantId") || {}).value || "",
+        entra_client_id: (document.getElementById("entraClientId") || {}).value || "",
+        entra_client_secret: (document.getElementById("entraClientSecret") || {}).value || "",
+        google_client_id: (document.getElementById("googleClientId") || {}).value || "",
+        google_client_secret: (document.getElementById("googleClientSecret") || {}).value || "",
+        google_hosted_domains: (document.getElementById("googleHostedDomains") || {}).value || "",
+        admin_emails: (document.getElementById("adminEmails") || {}).value || ""
+      };
+      fetch("/api/setup/signin", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: csrfHeaders(),
+        body: JSON.stringify(payload)
+      }).then(function (res) {
+        return res.json().then(function (body) {
+          if (!res.ok) {
+            showError(err, (body && body.detail && body.detail.message) || "Could not save sign-in settings.");
+            return;
+          }
+          window.location.reload();
+        });
+      }).catch(function () { showError(err, "Could not save sign-in settings."); });
+    });
+  }
+  var finishBtn = document.getElementById("setupFinish");
+  if (finishBtn) {
+    finishBtn.addEventListener("click", function () {
+      var err = document.getElementById("setupFinishError");
+      fetch("/api/setup/finish", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: csrfHeaders(),
+        body: "{}"
+      }).then(function (res) {
+        return res.json().then(function (body) {
+          if (!res.ok) {
+            showError(err, (body && body.detail && body.detail.message) || "Could not finish setup.");
+            return;
+          }
+          window.location.href = "/login";
+        });
+      }).catch(function () { showError(err, "Could not finish setup."); });
+    });
+  }
+})();
+"""
+
+
+def render_setup_wizard(
+    *,
+    step: str,
+    public_base_url: str = "",
+    provider: str = "",
+    signin_verified: bool = False,
+    env_overrides: list[str] | None = None,
+    recovery: bool = False,
+) -> HTMLResponse:
+    """Server-rendered single-IdP setup after unlock. No password or admin-token screens."""
+    env_overrides = env_overrides or []
+    title = "Set up SignOps — SignOps"
+    heading = "Set up SignOps"
+    body = "Confirm the SignOps address, connect Microsoft or Google, then test sign-in as an administrator."
+    if recovery:
+        body = "Recovery is open. Update sign-in, test with an administrator account, then finish."
+
+    sections: list[str] = []
+    if env_overrides:
+        sections.append(
+            '<p class="login-secondary" role="status">Server environment overrides wizard settings: '
+            + _escape(", ".join(env_overrides))
+            + ". Change those on the server before continuing.</p>"
+        )
+
+    if step in {"unlocked", "pending"}:
+        sections.append(
+            '<form id="setupUrlForm" class="login-actions">'
+            '<label class="login-field">SignOps address'
+            f'<input id="publicBaseUrl" name="public_base_url" type="url" required maxlength="300" '
+            f'value="{_escape(public_base_url)}" placeholder="https://signops.example.org"/>'
+            "</label>"
+            '<p id="setupUrlError" class="login-secondary" hidden></p>'
+            '<button class="idp-btn" type="submit"><span class="label" style="margin-left:0">Continue</span></button>'
+            "</form>"
+        )
+    elif step in {"url_confirmed", "signin_configured", "signin_verified"}:
+        if step == "url_confirmed":
+            sections.append(
+                '<form id="setupSigninForm" class="login-actions">'
+                '<label class="login-field">Identity provider'
+                '<select id="idpProvider" name="provider">'
+                '<option value="entra">Microsoft (Entra ID)</option>'
+                '<option value="google">Google Workspace</option>'
+                "</select></label>"
+                '<div data-provider-fields="entra">'
+                '<label class="login-field">Tenant ID<input id="entraTenantId" type="text" maxlength="64" autocomplete="off"/></label>'
+                '<label class="login-field">Client ID<input id="entraClientId" type="text" maxlength="64" autocomplete="off"/></label>'
+                '<label class="login-field">Client secret<input id="entraClientSecret" type="password" maxlength="500" autocomplete="new-password"/></label>'
+                "</div>"
+                '<div data-provider-fields="google" hidden>'
+                '<label class="login-field">Client ID<input id="googleClientId" type="text" maxlength="200" autocomplete="off"/></label>'
+                '<label class="login-field">Client secret<input id="googleClientSecret" type="password" maxlength="500" autocomplete="new-password"/></label>'
+                '<label class="login-field">Workspace domain<input id="googleHostedDomains" type="text" maxlength="500" placeholder="example.org" autocomplete="off"/></label>'
+                "</div>"
+                '<label class="login-field">Admin emails (optional, comma-separated)'
+                '<input id="adminEmails" type="text" maxlength="2000" placeholder="admin@example.org" autocomplete="off"/>'
+                "</label>"
+                '<p class="login-secondary">After saving, SignOps shows the redirect URI you must register for the provider you chose.</p>'
+                '<p id="setupSigninError" class="login-secondary" hidden></p>'
+                '<button class="idp-btn" type="submit"><span class="label" style="margin-left:0">Save sign-in</span></button>'
+                "</form>"
+            )
+        else:
+            test_provider = provider if provider in {"entra", "google"} else "entra"
+            label = "Sign in with Microsoft" if test_provider == "entra" else "Sign in with Google"
+            redirect_uri = f"{public_base_url.rstrip('/')}/auth/callback/{test_provider}"
+            sections.append(
+                f'<p class="login-help">Register this redirect URI: <code>{_escape(redirect_uri)}</code></p>'
+                f'<div class="login-actions"><a class="idp-btn" href="/auth/login/{_escape(test_provider)}">'
+                f'{"MS_LOGO" if test_provider == "entra" else "GOOGLE_LOGO"}'
+                f'<span class="label">{_escape(label)}</span></a></div>'.replace(
+                    "MS_LOGO", MS_LOGO
+                ).replace("GOOGLE_LOGO", GOOGLE_LOGO)
+            )
+            if signin_verified or step == "signin_verified":
+                sections.append(
+                    '<p class="login-help" role="status">Administrator sign-in verified.</p>'
+                    '<div class="login-actions">'
+                    '<button class="idp-btn" type="button" id="setupFinish">'
+                    '<span class="label" style="margin-left:0">Finish setup</span></button></div>'
+                    '<p id="setupFinishError" class="login-secondary" hidden></p>'
+                )
+            else:
+                sections.append(
+                    '<p class="login-secondary">Test sign-in with an administrator account, then finish.</p>'
+                )
+    else:
+        sections.append(
+            '<p class="login-help">Continue setup from the current step.</p>'
+            '<div class="login-links"><a href="/setup">Refresh</a></div>'
+        )
+
+    host = install_host()
+    host_html = f'<p class="login-host">{_escape(host)}</p>' if host else ""
+    body_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{_escape(title)}</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg"/>
+<link rel="stylesheet" href="/static/styles.css"/>
+<style>{LOGIN_CSS}
+select {{ min-height: 44px; width: 100%; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--login-btn-border); background: var(--login-btn-bg);
+  color: var(--login-ink); font: 400 14px/20px var(--login-font); }}
+code {{ font-size: 12px; word-break: break-all; }}
+</style>
+</head>
+<body>
+<main class="login-main">
+  <img class="login-logo" src="/static/logo.svg" width="40" height="40" alt=""/>
+  <div class="login-gap-24"></div>
+  <h1 tabindex="-1" id="loginHeading">{_escape(heading)}</h1>
+  <div class="login-gap-8"></div>
+  <p class="login-help">{_escape(body)}</p>
+  <div class="login-gap-24"></div>
+  {''.join(sections)}
+  <div class="login-gap-24"></div>
+  {host_html}
+</main>
+<script>{SETUP_WIZARD_JS}</script>
+</body>
+</html>"""
+    return HTMLResponse(body_html, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
