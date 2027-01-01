@@ -410,12 +410,36 @@ button.connect-choice[aria-disabled="true"]:hover {
   .connect-choices { grid-template-columns: 1fr; }
 }
 
-/* Directory sync: Exchange delegate preview dialog */
+/* Directory sync: Exchange delegate preview dialog (centered modal) */
 dialog.modal.exchange-preview-dialog {
-  width: min(560px, calc(100vw - 32px));
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(520px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   overflow: auto;
+  box-sizing: border-box;
+}
+.exchange-preview-summary,
+.exchange-preview-empty {
+  margin: 0;
+  color: var(--so-faint); /* #5F6965, unattenuated */
+  font-size: var(--text-sm);
 }
 .exchange-preview-h { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
-.exchange-preview-ul { margin: 0; padding-left: 1.2em; font-size: var(--text-sm); }
-.exchange-preview-list .meta { margin: 0; }
+.exchange-preview-ul {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--space-2);
+}
+.exchange-preview-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: var(--text-sm); color: var(--so-ink);
+}
+.exchange-preview-line { min-width: 0; overflow-wrap: anywhere; }
+.exchange-preview-perm {
+  flex: none;
+  background: var(--so-surface-2);
+  color: var(--so-ink-2);
+  font-size: var(--text-xs);
+}
+.exchange-preview-list .exchange-preview-empty { margin: 0; }

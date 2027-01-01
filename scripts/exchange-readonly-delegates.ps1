@@ -14,8 +14,10 @@
 # Output JSON shape:
 #   { "ok": true|false, "errors": [string], "mailboxes": [
 #       { "smtp": "...", "external_id": "...", "recipient_type": "SharedMailbox"|"UserMailbox",
-#         "delegates": ["a@example.com", ...] }
+#         "delegates": ["a@example.com", ...],
+#         "permissions": [{ "email": "a@example.com", "permission": "Send As"|"Send on Behalf" }] }
 #     ], "skipped_unknown_delegates": N }
+#   delegates stays a flat string list for apply/fingerprint; permissions is additive UI metadata.
 #
 [CmdletBinding()]
 param(
@@ -309,8 +311,12 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
     $rtype = [string]$mb.RecipientTypeDetails
     if ($rtype -ne 'SharedMailbox' -and $rtype -ne 'UserMailbox') { continue }
     $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    $permByEmail = @{}
     if ($sendAsByMailbox.ContainsKey($smtp)) {
-        foreach ($d in $sendAsByMailbox[$smtp]) { [void]$set.Add($d) }
+        foreach ($d in $sendAsByMailbox[$smtp]) {
+            [void]$set.Add($d)
+            $permByEmail[$d] = 'Send As'
+        }
     }
     if ($mb.PSObject.Properties.Name -contains 'GrantSendOnBehalfTo' -and $null -ne $mb.GrantSendOnBehalfTo) {
         foreach ($entry in @($mb.GrantSendOnBehalfTo)) {
@@ -323,17 +329,27 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
                 continue
             }
             [void]$set.Add($delegateSmtp)
+            # Prefer Send As when both rights exist for the same delegate.
+            if (-not $permByEmail.ContainsKey($delegateSmtp)) {
+                $permByEmail[$delegateSmtp] = 'Send on Behalf'
+            }
         }
     }
     $ext = ''
     if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
         $ext = [string]$mb.ExternalDirectoryObjectId
     }
+    $permissions = @(
+        foreach ($d in ($set | Sort-Object)) {
+            [ordered]@{ email = $d; permission = $permByEmail[$d] }
+        }
+    )
     $outMailboxes.Add([ordered]@{
         smtp            = $smtp
         external_id     = $ext
         recipient_type  = $rtype
         delegates       = @($set | Sort-Object)
+        permissions     = $permissions
     })
 }
 

@@ -133,6 +133,7 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
 def test_directory_review_delegates_uses_existing_confirm_path():
     js = code("directory.js")
     html = read("directory.html")
+    css = read("console.css")
     assert "Review delegates" in js
     assert "/api/directory/exchange/preview" in js
     assert "confirm_exchange_delegates=1" in js
@@ -140,6 +141,15 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "X-CSRF-Token" in js
     assert "historical run count" in html or "still stores" in html
     assert "Actions" in html
+    assert "can send as" in js
+    assert "to add ·" in js
+    assert "unknown skipped" in js
+    assert "exchange-preview-dialog" in css
+    assert "width: min(520px" in css
+    assert "margin: auto" in css
+    assert "exchange-preview-summary" in css
+    assert "var(--so-faint)" in css[css.index("exchange-preview-summary") :]
+    assert "←" not in js
 
 
 def test_people_actions_use_secondary_buttons_not_ghost():

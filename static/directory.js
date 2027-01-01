@@ -174,18 +174,36 @@ function renderRuns(runs) {
   if (!runs.length) emptyRow(body, "No sync runs yet.");
 }
 
+function permissionPill(raw) {
+  const label = String(raw || "Send As");
+  const kind = /behalf/i.test(label) ? "Send on Behalf" : "Send As";
+  return el("span", kind, "badge exchange-preview-perm");
+}
+
 function listPairs(items, emptyLabel) {
   const wrap = el("div", "", "exchange-preview-list");
   if (!items.length) {
-    wrap.append(el("p", emptyLabel, "meta"));
+    wrap.append(el("p", emptyLabel, "exchange-preview-empty"));
     return wrap;
   }
   const ul = el("ul", "", "exchange-preview-ul");
   for (const item of items) {
-    ul.append(el("li", `${item.mailbox_email} ← ${item.delegate_email}`));
+    const li = el("li", "", "exchange-preview-row");
+    const line = el("span", "", "exchange-preview-line");
+    // textContent only — emails come from directory/Exchange.
+    line.textContent = `${item.delegate_email} can send as ${item.mailbox_email}`;
+    li.append(line, permissionPill(item.permission));
+    ul.append(li);
   }
   wrap.append(ul);
   return wrap;
+}
+
+function previewSummary(preview, skipped) {
+  const adds = Number(preview?.delegate_adds) || 0;
+  const removes = Number(preview?.delegate_removes) || 0;
+  const unknown = Number(skipped) || 0;
+  return `${adds} to add · ${removes} to remove · ${unknown} unknown skipped`;
 }
 
 async function openExchangePreview(_run) {
@@ -203,13 +221,7 @@ async function openExchangePreview(_run) {
   });
   const preview = data.preview || {};
   dlg.append(el("h2", "Review Exchange delegates", "", { id: "exchangePreviewTitle" }));
-  dlg.append(el(
-    "p",
-    `Planned: ${preview.delegate_adds ?? 0} add(s), ${preview.delegate_removes ?? 0} remove(s)`
-      + (data.skipped_unknown_delegates ? `, ${data.skipped_unknown_delegates} unknown skipped` : "")
-      + ".",
-    "meta",
-  ));
+  dlg.append(el("p", previewSummary(preview, data.skipped_unknown_delegates), "exchange-preview-summary"));
   dlg.append(el("h3", "Adds", "exchange-preview-h"));
   dlg.append(listPairs(data.adds || [], "No adds."));
   dlg.append(el("h3", "Removes", "exchange-preview-h"));
@@ -220,7 +232,7 @@ async function openExchangePreview(_run) {
       data.fingerprint_matches_stored_preview
         ? "Confirm is not available for this preview."
         : "This live plan no longer matches the stored preview. Run Sync now again to refresh the preview, then confirm.",
-      "meta",
+      "exchange-preview-summary",
     ));
   }
   const foot = el("div", "", "modal-foot");

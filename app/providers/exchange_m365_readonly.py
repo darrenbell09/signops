@@ -638,6 +638,43 @@ def plan_exchange_delegate_apply(
     return planned, preview, skipped
 
 
+def _permission_label(raw: str | None) -> str:
+    text = (raw or "").strip().lower().replace("_", " ").replace("-", " ")
+    if "behalf" in text:
+        return "Send on Behalf"
+    return "Send As"
+
+
+def _delegate_permission_map(payload: dict) -> dict[tuple[str, str], str]:
+    """Optional mailbox.permissions [{email, permission}] → (mailbox, delegate) → label.
+
+    Flat string delegates stay valid; missing labels default to Send As in the preview UI.
+    """
+    out: dict[tuple[str, str], str] = {}
+    for mb in payload.get("mailboxes") or []:
+        if not isinstance(mb, dict):
+            continue
+        mailbox = str(mb.get("smtp") or "").strip().lower()
+        if not mailbox:
+            continue
+        perms = mb.get("permissions")
+        if not isinstance(perms, list):
+            continue
+        for row in perms:
+            if not isinstance(row, dict):
+                continue
+            email = str(row.get("email") or "").strip().lower()
+            if not email:
+                continue
+            label = _permission_label(str(row.get("permission") or row.get("kind") or ""))
+            key = (mailbox, email)
+            # Prefer Send As when both rights exist for the same pair.
+            if key in out and out[key] == "Send As":
+                continue
+            out[key] = label
+    return out
+
+
 def preview_exchange_delegate_changes(
     db: Session,
     org: models.Organization,
@@ -653,6 +690,7 @@ def preview_exchange_delegate_changes(
     planned, preview, skipped = plan_exchange_delegate_apply(db, org, payload)
     organization = (get_settings().m365_exchange_organization or "").strip().lower()
     fingerprint = _preview_fingerprint(db, org, organization, planned, payload)
+    perm_map = _delegate_permission_map(payload)
     adds: list[dict[str, str]] = []
     removes: list[dict[str, str]] = []
     for emp, delegate_ids in planned:
@@ -666,16 +704,31 @@ def preview_exchange_delegate_changes(
             .all()
         }
         planned_set = set(delegate_ids)
+        mailbox = emp.email.strip().lower()
         for did in sorted(planned_set - current):
             delegate = by_id.get(did)
             if delegate is None:
                 continue
-            adds.append({"mailbox_email": emp.email, "delegate_email": delegate.email})
+            d_email = delegate.email.strip().lower()
+            adds.append(
+                {
+                    "mailbox_email": emp.email,
+                    "delegate_email": delegate.email,
+                    "permission": perm_map.get((mailbox, d_email), "Send As"),
+                }
+            )
         for did in sorted(current - planned_set):
             delegate = by_id.get(did)
             if delegate is None:
                 continue
-            removes.append({"mailbox_email": emp.email, "delegate_email": delegate.email})
+            d_email = delegate.email.strip().lower()
+            removes.append(
+                {
+                    "mailbox_email": emp.email,
+                    "delegate_email": delegate.email,
+                    "permission": perm_map.get((mailbox, d_email), "Send As"),
+                }
+            )
     preview_matches = (
         _delegates_previewed(db)
         and _meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) == fingerprint
