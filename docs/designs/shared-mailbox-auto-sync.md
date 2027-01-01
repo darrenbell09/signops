@@ -19,7 +19,7 @@ Amended after `docs/security/shared-mailbox-auto-sync-prebuild-review.md` (**Pas
 | Exchange Online PowerShell (optional) | Untrusted mailbox metadata | Env opt-in; certificate only; `Exchange.ManageAsApp` + narrow custom RBAC (§ below); Get-EXO\* only; `pwsh -File` argv; fail-closed |
 | SignOps DB employees / delegates | Trusted after validation | Never delete employees; mass-deactivation **and** mass-create guards on effective sets; shared rows stay active while effectively seen |
 | Admin Connect UI / APIs | Admin session or bearer | Existing auth/CSRF; status names/booleans only; AppMeta ack ≠ enable |
-| Grant script (`scripts/grant-m365-exchange-read.ps1`) | Interactive Entra/EXO admin | Browser sign-in; never passes `-Device`; refuse Cloud Shell / WSL / Linux / non-interactive; documented `Get-ConnectionInformation` fields cannot distinguish device code from a browser session; never posts Exchange tokens to SignOps |
+| Grant script (`scripts/grant-m365-exchange-read.ps1`) | Interactive Entra/EXO admin | Browser sign-in on Windows/macOS/Linux with a desktop browser; never passes `-Device`; refuse Cloud Shell / WSL without a browser / non-interactive; documented `Get-ConnectionInformation` fields cannot distinguish device code from a browser session; never posts Exchange tokens to SignOps |
 | Manual `sync-m365-delegates.ps1` | Interactive EXO admin | Creates via dedicated admin API (`source=m365` + object id); WhatIf + `-SkipCreateMissing` |
 
 ## Data model

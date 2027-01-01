@@ -168,7 +168,7 @@ function Confirm-OrRequireSwitch {
     if ($SwitchValue) { return $true }
     if ([Environment]::UserInteractive) {
         $answer = Read-Host $Prompt
-        if ($answer -match '^(?i)y|yes$') { return $true }
+        if ($answer -match '^(?i)(y|yes)$') { return $true }
     }
     throw $RefuseMessage
 }

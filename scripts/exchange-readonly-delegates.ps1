@@ -261,7 +261,7 @@ foreach ($mb in $mailboxes) {
         $lookupId = $mbSmtp
     }
     try {
-        $perms = @(Get-EXORecipientPermission -Identity $lookupId -ErrorAction Stop)
+        $perms = @(Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited -ErrorAction Stop)
     } catch {
         $errors.Add(("Get-EXORecipientPermission failed for in-scope mailbox '{0}': {1}" -f $mbSmtp, $_.Exception.Message))
         Write-JsonResult @{

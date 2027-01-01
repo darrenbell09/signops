@@ -193,6 +193,8 @@ def test_grant_script_refuses_non_browser_hosts():
     assert "Test-RefusedTokenCredentialType" in text
     assert "macOS" in text or "Mac" in text
     assert "Linux" in text
+    assert "^(?i)(y|yes)$" in text
+    assert "^(?i)y|yes$" not in text
 
 
 def test_grant_script_enforces_exact_role_group_and_sp_assignments():
@@ -213,6 +215,7 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert "'Alias'" not in text
     assert "Get-EXORecipientPermission -Identity" in text
     assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
+    assert "Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited" in text
     assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, UserPrincipalName" in text
     assert "Get-EXORecipientPermission failed for in-scope mailbox" in text
 
