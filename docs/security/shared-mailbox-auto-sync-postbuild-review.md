@@ -1,0 +1,165 @@
+# Shared mailbox auto-sync post-build security & architecture review
+
+Scope: branch `cursor/shared-mailbox-auto-sync-7e0a` at **e872b00** against main **dd2b576**. Covers Graph auto-add of shared mailboxes **(A)** and opt-in Exchange delegate read **(B)**, checked against the §5 invariants in [shared-mailbox-auto-sync-prebuild-review.md](shared-mailbox-auto-sync-prebuild-review.md).
+
+Placeholders are `example.com` / `example.onmicrosoft.com` only.
+
+## 1. Result: **Fail**
+
+Five High findings. Pre-build §5 says a PR that violates any invariant fails review; invariants 4, 9 and 10 are violated, and several others hold only in part (section 4).
+
+| ID | High finding | Affects | Live today? |
+|---|---|---|---|
+| H1 | Mass-deactivation guard no longer stops a full wipe of a small org | (A), on by default | Yes. Regression from main |
+| H2 | Failed Exchange lookups are reported as success, and delegates are deleted | (B) | Hidden by M1 |
+| H3 | Send As can be credited to the wrong person | (B) | Hidden by M1 |
+| H4 | Grant script accepts a role group that can write to Exchange | (B) setup | Yes |
+| H5 | SignOps cannot save anything while Exchange is being read (SQLite) | (B) | Yes, whenever (B) is on |
+
+**M1 hides H2 and H3.** The worker script currently crashes before it can return a successful result, so (B) fails closed on every run. Fixing M1 alone would make H2 and H3 live. Fix all three together.
+
+**How this was checked.** The related test files pass on this tip (411 tests, PowerShell 7.4.6 on the path) and CI is green, so none of these findings is caught by an existing test. Findings marked *Reproduced* were run with throwaway probes outside the repo: the real app on SQLite, and the real scripts against stub Exchange and Graph cmdlets. H2 and H3 used a scratch copy of the worker script with only the M1 line corrected. Findings marked *By inspection* were read, not run. Nothing was run against a live tenant, PostgreSQL, or Windows PowerShell 5.1.
+
+**Already fixed in e872b00.** That commit landed during this review. It corrects PEM certificate loading and puts the delegate apply in a savepoint. The rollback was re-tested and works. It also introduced M2.
+
+---
+
+## 2. High findings (must fix)
+
+### H1. Mass-deactivation guard no longer stops a full wipe of a small org
+
+- **Where:** `app/directory_sync.py`, `apply_snapshot`, line 310: `if pending and (not returned_ids or len(pending) > limit) ...`
+- **Failure mode:** The "empty snapshot" half of the guard still tests the raw Graph ids. Main dropped disabled accounts in the provider, so "everyone disabled" arrived as an empty snapshot and failed. This branch returns disabled accounts as people, so `returned_ids` is not empty. The limit is never below 5, so an org with 5 or fewer active synced people is fully deactivated, including by a scheduled run.
+- **Reproduced:** 4 synced people, then Graph returns all 4 disabled and unlicensed. Main: run `failed`, 4 still active. This branch: run `success`, 4 deactivated, 0 active.
+- **Invariant:** 4.
+- **Required fix:** Test `not effective_seen_ids` instead of `not returned_ids`. Add this case as a regression test.
+
+### H2. Failed Exchange lookups are reported as success, and delegates are deleted
+
+- **Where:** `scripts/exchange-readonly-delegates.ps1`, `Resolve-TrusteeSmtp` and the permission loop; `app/providers/exchange_m365_readonly.py`, `fetch_delegates` and `apply_delegate_snapshot`.
+- **Failure mode:** The script can drop real permissions and still return `ok: true, errors: []`. Python then replaces the delegate list with the shorter one and records `connected`. Three routes:
+  1. Any `Get-EXORecipient` error, including throttling, is caught and returned as an empty string. The trustee is only counted as unknown. If the lookup was for the mailbox itself, the permission is skipped with no count.
+  2. `Get-EXORecipientPermission` returns no rows while mailboxes were found. This is accepted as "nobody has Send As".
+  3. Python does not validate the result shape. A mailbox entry with no `delegates` key is treated as an empty list, and the string `"false"` passes as `ok`.
+- **Reproduced:** A mailbox with one valid delegate. A throttled lookup, zero permission rows, and a missing `delegates` key each ended with no delegates and `exchange_status=connected`.
+- **Invariant:** 9 (and threat T9).
+- **Required fix:**
+  - Treat only a definite "not found" as an unknown trustee. Add every other lookup error to `errors` and exit non-zero.
+  - Treat an unresolved mailbox identity as an error.
+  - Treat zero permission rows with one or more mailboxes as a failure. Exchange normally lists a `SELF` entry per mailbox; confirm this on a live tenant.
+  - In Python, require `ok is True`, `errors == []`, and a list of strings in `delegates` for every mailbox. Otherwise apply nothing.
+
+### H3. Send As can be credited to the wrong person
+
+- **Where:** `scripts/exchange-readonly-delegates.ps1`, the `$smtpByKey` index (lines 146-156) and the permission loop (line 173 on). The same resolver is in `scripts/sync-m365-delegates.ps1`, where it predates this branch.
+- **Failure mode:** The index maps display name, name and alias to an address in the same table as real addresses, and the last write wins. Display names are not unique and are free text. The permission loop also ignores `AccessControlType`, so a Deny entry counts as a grant. The wrong person is then authorized in `shared_mailbox_delegates`, and the Outlook add-in serves them that mailbox's signature.
+- **Reproduced:**
+  - Two mailboxes named "Alex Rivera": the grant went to the second one.
+  - Send As granted to `alex@example.com`, and another mailbox with the display name `alex@example.com`: the grant went to the other mailbox.
+  - A Deny entry for `alex@example.com`: Alex was authorized.
+- **Invariant:** 10 (and threat T10).
+- **Required fix:** Index only unique identifiers: object id, GUID, distinguished name, UPN and primary SMTP. Never let another property overwrite an address. If a name matches more than one mailbox, report an error. Skip entries where `AccessControlType` is not `Allow`. Apply the same fix to the manual script.
+
+### H4. Grant script accepts a role group that can write to Exchange
+
+- **Where:** `scripts/grant-m365-exchange-read.ps1`, lines 117-129 and 155.
+- **Failure mode:** If the role group already exists, the script only checks that the two expected roles are present. It does not reject extra roles. A group that also holds Mail Recipients gives the SignOps app, and anyone holding its certificate, write access to recipients. The script then prints "It cannot change them." It also does not look for other Exchange roles already assigned to the service principal.
+- **Reproduced:** With a group that also held `Mail Recipients` and `Role Management`, the script added the service principal and printed the read-only message.
+- **Invariant:** the access control behind 8 (and threat T3).
+- **Required fix:** Require the group's roles to be exactly `View-Only Recipients` and the verified custom role. Check `Get-ManagementRoleAssignment` for the service principal and stop if anything else is assigned. Print the read-only statement only after those checks pass.
+
+### H5. SignOps cannot save anything while Exchange is being read (SQLite)
+
+- **Where:** `app/providers/exchange_m365_readonly.py`, `run_exchange_delegate_step`, line 419.
+- **Failure mode:** `leases.assert_held_in` runs an `UPDATE` and opens a write transaction. The script then runs for up to 600 seconds inside that transaction. SQLite, the default database, allows one writer, so every other save fails until the script ends. The lease heartbeat cannot renew either. This is rated High because security actions are lost: an admin cannot deactivate a leaver or change delegates, and IT sign-in cannot store a session.
+- **Reproduced:** `PATCH /api/employees/{id}` with `active=false` during the Exchange step failed after 5 seconds with `database is locked`, and the person stayed active.
+- **Required fix:** Commit straight after the first lease check, so no transaction is open while the script runs. Check the lease again in the same transaction as the apply. Test that another connection can write during the script.
+
+---
+
+## 3. Medium findings
+
+**M1 blocks (B) from working at all.** It is Medium only because it fails closed.
+
+| ID | Area and symbol | Failure mode | Fix |
+|---|---|---|---|
+| M1 | `scripts/exchange-readonly-delegates.ps1` line 237, `@($outMailboxes)` | PowerShell throws "Argument types do not match" for a list built with `New-Object`. The script fails after reading everything, so the status is always `unavailable`. *Reproduced* on 7.2, 7.4 and 7.5. | Use `$outMailboxes.ToArray()`. Add a test that runs the script with stub cmdlets. Ship with H2 and H3. |
+| M2 | `apply_delegate_snapshot` (e872b00) | Delegates are checked before shared flags are set. If an unflagged person is a SharedMailbox in Exchange and a delegate of a later mailbox, the apply raises and **every** delegate update is rolled back, on every run. In the opposite order, a shared mailbox is saved as a delegate (invariant 10). Both *reproduced*. | Work out all shared flags first, then build delegate lists from the final flags. |
+| M3 | `run_sync` error handling | An unexpected error in the Exchange step, such as `OSError` starting `pwsh`, marks the saved Graph run `failed` with `exchange_status=off` and skips the drift check. If the process dies in this step, the run stays `success` / `off` with no finish time and no `directory_sync` audit event. Both *reproduced*. | Catch all errors around the Exchange step and store `error`. Write the Graph audit event with the Graph commit. Close unfinished runs on the next sync. |
+| M4 | `directory_m365.py` `fetch`, lines 273-318 | Unknown values are treated as known. `assignedLicenses: null` counts as unlicensed and creates a shared mailbox. A missing or null `accountEnabled` counts as enabled, which clears the shared badge. A disabled `force` row with no `assignedLicenses` key is deactivated. *Reproduced.* | Require a real empty list. Carry "unknown" separately from "enabled". Pass `force` rows through when they appear with mail. |
+| M5 | `_apply_shared_mailbox_flags` | The badge is cleared for any enabled `auto` row, including one set by IT, with no specific audit event. With (B) on, an enabled shared mailbox is cleared and set again on every sync, and stays cleared if Exchange fails. *Reproduced.* | Record who set the badge and clear only sync-set ones. Audit the change. Do not clear a badge Exchange has confirmed. |
+| M6 | `apply_delegate_snapshot` matching | Rows are matched by address only; `external_id` and `source` are ignored. A CSV row that Graph had just reported as a conflict was then flagged shared and its delegates replaced. A leaver wrongly created as shared keeps the badge when Exchange says `UserMailbox`, and still gets delegates (T10). Rooms created by (A) are never corrected. First two *reproduced*. | Match `source=m365` and `external_id`. Use the Exchange type to correct wrong shared flags. |
+| M7 | `create_shared_mailbox_employee` | An object id in upper case is stored as typed. The next sync reports a conflict and deactivates the new row (*reproduced*). The endpoint also skips the directory lease and joiner template rules, and there is no unique constraint behind its duplicate check (*by inspection*). | Store the id in lower case. Take the directory lease. Call `rules.assign_joiners`. |
+| M8 | `scripts/sync-m365-delegates.ps1` lines 321-330 | `-WhatIf` stops with an error at the first missing shared mailbox, so the preview cannot be used in the case it was added for. *Reproduced.* | `continue` after the what-if message and count the row. |
+| M9 | `grant-m365-exchange-read.ps1` sign-in | The Graph sign-in omits `-ContextScope Process`, the `InteractiveBrowser` check, and both disconnects, all of which the easy-connect script handles for Graph. An admin token with `AppRoleAssignment.ReadWrite.All` can remain cached on the PC. An existing role passed as `-CustomRoleName` is stripped without asking. `$IsWindows` is undefined in Windows PowerShell 5.1 and stops the script under strict mode. *By inspection.* | Copy the easy-connect guards. Disconnect in `finally`. Stop if an existing role has unexpected entries. Drop `Directory.Read.All` if it is not needed. |
+| M10 | `fetch_delegates`, `_resolve_cert_path`, `scrub_exchange_stderr` | `pwsh` inherits every SignOps secret, including the admin token and database URL (*reproduced*). The PFX password is set for the whole process. A timeout kills only `pwsh`, not its children. A bare token on a stderr line is logged unredacted (*reproduced*). | Pass a minimal environment that includes the PFX password. Start a new process group and kill it on timeout. Redact token-shaped strings. |
+| M11 | Mass-create guard and `static/directory.js` | A tenant with more new shared candidates than the limit (5, or 10% of synced people) fails every sync after upgrade. Leavers then stay active (*reproduced*). The page has no `allow_shared_creates` control and does not show `exchange_status` or `shared_created`, although `docs/troubleshooting.md` sends admins there for the status. | Add the override field and both columns. Describe the first-sync step in the upgrade notes. |
+| M12 | `services.replace_shared_mailbox_delegates` from the worker | Every matched mailbox is rewritten and audited on every sync, even when nothing changed. Scheduled changes are recorded as `it-admin`. Real changes are hard to find. *Reproduced.* | Skip unchanged lists. Record the scheduler as the actor. |
+| M13 | `Dockerfile`, `configuration_issues`, script error text | The image does not contain `scripts/`, so (B) cannot run in an image that only adds `pwsh`, and Connect still reports it as configured (*by inspection*). When Exchange denies the permission read, the script drops the reason, so the status is `unavailable` instead of `missing_permission` (*reproduced*). The unknown-delegate count is never shown or stored. | Copy the worker script into the image. Report a missing script. Pass a safe reason code. Store the count on the run. |
+
+---
+
+## 4. Architecture conformity
+
+| # | Pre-build §5 invariant | Status | Note |
+|---|---|---|---|
+| 1 | Two Graph roles; easy-connect script unchanged | Holds | `m365_script` and `_assert_safe_script` are identical to main |
+| 2 | Missing properties never make a candidate | Partial | Missing keys hold; null licenses do not (M4) |
+| 3 | No promotion under `auto`; `exclude` wins | Partial | Holds in the Graph step; Exchange promotes (M6, O1) |
+| 4 | Guard uses the effective set; empty snapshot fails | **Violated** | H1. The percentage limit does use the effective set |
+| 5 | Mass-create guard | Holds | Usability gap in M11 |
+| 6 | No deletes; seen shared rows stay active | Holds | |
+| 7 | Flags outside `SYNC_FIELDS`; clear only auto-set badges | Partial | M5 |
+| 8 | Worker never writes to Exchange | Holds | Script has no write cmdlets; the granted role can be too broad (H4) |
+| 9 | Exchange failure never changes delegates | **Violated** | H2. Failures the script does report are handled correctly |
+| 10 | Delegate rules; unknown trustees counted | **Violated** | H3, M2. The count is discarded |
+| 11 | No secrets in logs, run errors or Connect | Partial | Run errors and Connect are clean; log redaction has a gap (M10) |
+| 12 | List argv, `-File`, pinned script, checks, timeout | Partial | Child processes survive a timeout (M10) |
+| 13 | No device code, Cloud Shell or stored admin sign-in | Partial | Host checks exist; sign-in checks are missing (M9) |
+| 14 | Add-in returns 403 without a mapping | Holds | Add-in code unchanged; wrong mappings come from H3 |
+| 15 | `example.com` placeholders only | Minor | `tests/test_exchange_m365_readonly.py` line 44 uses a tenant name that is not an `example` placeholder |
+| 16 | Only the environment variable enables (B) | Holds | The worker never reads AppMeta |
+| 17 | Graph stays saved; no partial Exchange apply | Partial | Data is correct since e872b00; the run can still be reported as failed (M3) |
+| 18 | No `ConnectionUri` | Holds | |
+
+Also confirmed:
+
+- The new create endpoint requires an admin, rejects unknown fields, and goes through the existing viewer and CSRF checks.
+- `shared_mailbox_sync` accepts only the three allowed values, and changes to it are audited.
+- The new Connect and People UI uses text nodes and `api()`, with no `innerHTML`.
+- The temporary PFX is created with owner-only access and was deleted in every probe run.
+
+---
+
+## 5. Test gaps
+
+Each High finding needs a regression test. These are the missing tests that let the findings through:
+
+1. **The worker script is never run.** Tests only parse it and search its text. Run it with stub cmdlets for success, throttling, zero permissions, access denied, duplicate names and Deny entries (M1, H2, H3).
+2. **No end-to-end delegate test.** `test_directory_sync_exchange_step_mocked` replaces the whole Exchange step. Nothing checks that existing delegates survive a failed sync through `run_sync`.
+3. **Guard edge case.** The license-strip test uses 20 of 40 people. Add an org with 5 or fewer where everyone is disabled (H1).
+4. **Grant script.** Tests only look for a few words. Run it with stub cmdlets: extra roles on the group, leftover entries on the custom role, and a service principal that already has other roles (H4).
+5. **Database access during the Exchange step** (H5), and a process death or unexpected error in that step (M3).
+6. **Unknown Graph values:** null licenses, and missing or null `accountEnabled` (M4).
+7. **Manual script:** `-WhatIf` with a missing shared mailbox (M8). The current create test does not use `-WhatIf`.
+8. **Create endpoint:** upper-case object id followed by a sync, and explicit viewer and CSRF cases for this route (M7).
+9. **Static ban on `ConnectionUri`** looks for `-ConnectionUri`. The script passes parameters in a hashtable, so a `ConnectionUri =` entry would not be caught. The write-cmdlet ban also misses `Enable-`, `Disable-` and `Update-`.
+
+---
+
+## 6. Open findings
+
+Needs an owner decision:
+
+- **O1. Can Exchange promote an existing `auto` row?** Invariant 3 says never. The design's "Apply vs type" section allows it for `SharedMailbox`, and the code follows the design. Recommendation: allow it only for a row matched by `external_id`, and update the invariant.
+- **O2. First run of (B) replaces delegates chosen by IT.** Every matched mailbox is overwritten with no preview and no removal limit. The design accepts full replacement. Recommendation: add a removal limit with an override, like the deactivation guard. It would also limit the damage from any future H2-type bug.
+- **O3. Shared mailboxes already added by CSV stay in conflict.** `docs/phase2d-outlook-addin.md` told admins to create these rows. They now conflict on every sync, and the create endpoint returns 409 for them. Recommendation: add an explicit "link to Microsoft 365" action.
+
+Low or not checked:
+
+- **O4.** The fallback in `sync-m365-delegates.ps1` warns when a mailbox cannot be read and then still saves the shorter delegate list. This is already on main. It is the same problem as H2 and should be fixed with it.
+- **O5.** `exchange_m365_readonly.py` and `directory_sync.py` are over the 300-line guideline, and several imports sit inside functions without a stated reason.
+- **O6.** Confirm on a test tenant before (B) is announced: the real format of `Trustee`, `Identity` and `GrantSendOnBehalfTo`; the `SELF` row assumption in H2; certificate sign-in with the generated PFX; and whether the two roles are enough for the three read cmdlets.
+- **O7.** On PostgreSQL, H5 should hold a transaction and the lease row open, not block all writes. This was not tested.
+
+**To re-review:** fix H1 to H5 with M1 and M2, and add the tests in section 5, items 1 to 5. (A) can be reviewed separately from (B). For (A), H1 is the only High finding.
