@@ -57,6 +57,8 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "Run it on Windows or macOS and grant admin consent" in connect
     assert "Paste Tenant ID and Client ID" in connect
     assert "Validate" in connect
+    assert "Install-Module Microsoft.Graph -Scope CurrentUser" in connect
+    assert 'readonlyMono("Install-Module Microsoft.Graph -Scope CurrentUser"' in connect
     assert "connect-script-body" in connect
     assert "Download .ps1" in connect
     assert "Regenerate script" in connect

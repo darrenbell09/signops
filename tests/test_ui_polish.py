@@ -8,9 +8,15 @@ from tests.ui_helpers import code, css_rule, needs_node, read, run_js
 def test_muted_is_remapped_to_faint_text_after_basecoat():
     html = read("index.html")
     assert html.index("basecoat.css") < html.index("console.css")
+    assert html.index("designer/designer.css") < html.index("console.css")
     assert "--muted: var(--so-faint)" in read("console.css")
     assert "color: var(--so-faint)" in css_rule(".brand-tag")
     assert "opacity: 1" in css_rule(".brand-tag")
+
+
+def test_active_nav_icon_uses_brand_accent_not_basecoat_surface():
+    assert "var(--so-accent)" in css_rule(".tab.active .nav-icon")
+    assert "Basecoat remaps --accent" in read("styles.css")
 
 
 def test_overview_dark_preview_reuses_designer_remap():
@@ -71,16 +77,37 @@ def test_directory_provider_card_is_compact_and_single_tenant():
     assert "chosenDirectoryProvider" in code("overview.js")
     assert "provider-card" in js and "provider-card" in css
     assert "Technical details" in js
+    assert "connect-advanced-chevron" in js
+    assert ".provider-tech[open] .connect-advanced-chevron" in css
     assert "Safety limits" in js
     assert "provider-limits-row" in css
     assert "provider-sync-reason" in js
     assert "fmtAudit" in js
-    assert 'statusPill(p.configured ? "Configured"' in js
+    assert "statusPill(attention.pillLabel, attention.pillKind)" in js
     assert "Previous run while credentials were present" in js
+    assert "Change directory on Connect" in html
+    assert "Connect Microsoft 365 or Google Workspace" not in html.split('id="panel-sync"', 1)[1].split("</section>", 1)[0]
+    assert "priorProviderNote" in js
+    assert "factsCard" in js
+    assert "factsCard(`Rule:" in js
+    assert "provider-facts" in js
+    assert 'el("dl", "", "provider-facts")' in js
     form = html.split('<form id="serverRuleForm"', 1)[1].split("</form>", 1)[0]
     assert 'class="check"' in form
     assert 'name="legacy_marker_exception"' in form
     assert 'class="form-actions"' in form
+
+
+def test_signatures_preview_fades_the_cropped_bottom_edge():
+    css = read("console.css")
+    block = css[css.index(".sig-preview") : css.index(".sig-preview-empty")]
+    assert "overflow: hidden" in block
+    assert ".sig-preview::after" in css
+    assert "linear-gradient(to top" in css
+
+
+def test_bootstrap_activity_is_humanized():
+    assert 'bootstrap: "Workspace created"' in code("audit.js")
 
 
 @needs_node
@@ -106,3 +133,105 @@ def test_chosen_directory_provider_prefers_configured_then_latest_run():
     status["providers"][1]["configured"] = False
     chosen = run_js("overview.js", f"m.chosenDirectoryProvider({json.dumps(status)})")
     assert chosen["provider"] == "google"
+
+
+@needs_node
+def test_prior_provider_note_labels_other_idp_runs():
+    assert run_js("overview.js", 'm.priorProviderNote("google", "m365")') == " · previous provider"
+    assert run_js("overview.js", 'm.priorProviderNote("m365", "m365")') == ""
+    assert run_js("overview.js", 'm.priorProviderNote("google", "")') == ""
+    assert run_js("audit.js", 'm.auditLabel("bootstrap")') == "Workspace created"
+
+
+@needs_node
+def test_provider_attention_warns_when_certificate_unreadable():
+    bad = {
+        "configured": True,
+        "warnings": ["M365_CLIENT_CERT_PATH does not point to a readable file."],
+    }
+    assert run_js("overview.js", f"m.providerAttention({json.dumps(bad)})") == {
+        "pillLabel": "Needs attention",
+        "pillKind": "warn",
+        "certUnreadable": True,
+    }
+    ok = {"configured": True, "warnings": []}
+    assert run_js("overview.js", f"m.providerAttention({json.dumps(ok)})") == {
+        "pillLabel": "Configured",
+        "pillKind": "ok",
+        "certUnreadable": False,
+    }
+    missing = {"configured": False, "warnings": []}
+    assert run_js("overview.js", f"m.providerAttention({json.dumps(missing)})") == {
+        "pillLabel": "Not configured",
+        "pillKind": "",
+        "certUnreadable": False,
+    }
+
+
+def test_directory_sync_cert_callout_and_safety_limits_layout():
+    js = code("directory.js")
+    css = read("console.css")
+    assert "providerAttention" in js
+    assert "The Microsoft certificate file can't be read, so the next sync will fail." in js
+    assert "Replace the Microsoft certificate" in js
+    assert 'href: "/#connect"' in js
+    assert "Allow delegate removals above the limit" in js
+    assert "Allow Exchange delegate removals above the limit" not in js
+    assert "align-items: end" in css[css.index(".provider-limits-row") :][:220]
+    assert ".provider-warn" in css
+
+
+def test_dark_mode_button_tokens_and_signature_actions_row():
+    css = read("styles.css")
+    assert "--so-primary-btn-text: #FFFFFF" in css
+    assert "--so-primary-btn: #F2F4F3" in css
+    assert "--so-primary-btn-text: #121715" in css
+    assert "--so-btn-secondary-bg: var(--so-surface-2)" in css
+    assert "var(--so-primary-btn-text)" in css_rule(".btn.primary")
+    assert "--color-primary: var(--so-primary-btn)" in css[css.index("html.dark") :]
+    console = read("console.css")
+    assert ".btn:not([data-variant])" in console
+    assert "appearance: none" in console[console.index(".btn,\n.btn:not([data-variant])") :][:280]
+    assert "var(--so-btn-secondary-bg) !important" in console
+    assert "var(--so-primary-btn) !important" in console
+    assert "var(--so-primary-btn-text) !important" in console
+    assert "--so-primary-btn: #F2F4F3" in console
+    assert "flex-wrap: nowrap" in console[console.index(".sig-top") :][:280]
+    assert ".sig-top > .head-actions" in console
+
+
+def _contrast_ratio(fg: str, bg: str) -> float:
+    def lum(hex_color: str) -> float:
+        h = hex_color.lstrip("#")
+        channels = [int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+
+        def channel(c: float) -> float:
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+        r, g, b = (channel(c) for c in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_dark_mode_accent_text_and_muted_pill_contrast():
+    css = read("styles.css")
+    console = read("console.css")
+    dashboard = read("dashboard.css")
+    assert "--so-accent-text: #7CC3A2" in css
+    assert "--so-accent-text-hover: #9FD4BC" in css
+    assert "--so-badge-muted-text: var(--so-ink-2)" in css
+    assert "--so-accent-text: #7CC3A2" in console
+    assert "var(--so-accent-text)" in dashboard[dashboard.index(".link-btn") :][:220]
+    assert "color: var(--so-accent-text)" in css_rule("a") or "color: var(--so-accent-text)" in css
+    assert "var(--so-badge-muted-text)" in css_rule(".badge")
+    # #7CC3A2 on dark surface #1C2426 must meet WCAG AA for normal text.
+    assert _contrast_ratio("#7CC3A2", "#1C2426") >= 4.5
+    assert _contrast_ratio("#C5D0D2", "#2E393C") >= 4.5  # muted pill ink-2 on surface-3
+    title_block = console[console.index(".sig-title") : console.index(".sig-top > .head-actions")]
+    assert "flex-wrap: wrap" in title_block
+    assert "max-width: 28ch" in title_block
+    assert "text-overflow: ellipsis" in title_block
+    # Title group may shrink; do not force nowrap (that ellipsized "Company standard").
+    assert "flex-wrap: nowrap" not in title_block.split("{", 1)[1].split("}", 1)[0]

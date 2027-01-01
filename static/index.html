@@ -7,9 +7,10 @@
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/basecoat.css" />
-  <link rel="stylesheet" href="/static/console.css" />
   <link rel="stylesheet" href="/static/dashboard.css" />
   <link rel="stylesheet" href="/static/designer/designer.css" />
+  <!-- After designer.css so console dark button tokens beat the light :root pin. -->
+  <link rel="stylesheet" href="/static/console.css" />
   <script src="/static/vendor/basecoat/basecoat.min.js" defer></script>
   <script src="/static/vendor/basecoat/dropdown-menu.min.js" defer></script>
   <script src="/static/vendor/basecoat/tabs.min.js" defer></script>
@@ -513,7 +514,7 @@
       <section class="panel" id="panel-sync">
         <h1>Directory sync</h1>
         <p class="lede">Read-only pull of licensed users, groups and OUs after a directory is connected. SignOps never writes to the directory. Secrets are never shown here.</p>
-        <p class="meta"><a class="link" href="/#connect">Connect Microsoft 365 or Google Workspace</a> if a provider still says not configured.</p>
+        <p class="meta"><a class="link" href="/#connect">Change directory on Connect</a></p>
 
         <div id="providers" class="card-list"></div>
 

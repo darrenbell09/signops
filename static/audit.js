@@ -38,6 +38,7 @@ const LABELS = {
   brand_kit_update: "Brand kit edited",
   brand_kit_delete: "Brand kit deleted",
   employee_brand_kit: "Person's brand kit changed",
+  bootstrap: "Workspace created",
 };
 const CATEGORIES = [
   ["all", "All"], ["rules", "Rules"], ["overrides", "Overrides"], ["gmail", "Gmail push"],

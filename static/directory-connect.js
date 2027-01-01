@@ -220,7 +220,8 @@ export function renderConnectPanel(root, {
     const card = el("div", "", "card connect-card");
     card.append(
       para("Read-only User.Read.All and GroupMember.Read.All. The private certificate stays on this server. Run the script on Windows or macOS with a browser — never Cloud Shell or Linux."),
-      para("Install once: Install-Module Microsoft.Graph -Scope CurrentUser"),
+      para("Install once:"),
+      readonlyMono("Install-Module Microsoft.Graph -Scope CurrentUser", setStatus),
     );
 
     const prepareBtn = button(

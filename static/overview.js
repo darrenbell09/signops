@@ -58,6 +58,28 @@ export function providerLabel(dirStatus) {
   return p.label || ({ m365: "Microsoft 365", google: "Google Workspace" }[p.provider] || p.provider);
 }
 
+/** Mark a Recent runs row when it belongs to an IdP other than the chosen one. */
+export function priorProviderNote(runProvider, currentProvider) {
+  return currentProvider && runProvider && runProvider !== currentProvider
+    ? " · previous provider"
+    : "";
+}
+
+const CERT_UNREADABLE = /M365_CLIENT_CERT_PATH does not point to a readable file/i;
+
+/** Directory sync pill/callout when credentials are incomplete despite "configured". */
+export function providerAttention(provider) {
+  const warnings = provider?.warnings || [];
+  const certUnreadable = warnings.some((w) => CERT_UNREADABLE.test(String(w)));
+  if (certUnreadable) {
+    return { pillLabel: "Needs attention", pillKind: "warn", certUnreadable: true };
+  }
+  if (provider?.configured) {
+    return { pillLabel: "Configured", pillKind: "ok", certUnreadable: false };
+  }
+  return { pillLabel: "Not configured", pillKind: "", certUnreadable: false };
+}
+
 export function deliveryChannels(channels) {
   const all = channels.filter((c) => c.delivers);
   return { live: all.filter((c) => c.kind === "ok").length, total: all.length };

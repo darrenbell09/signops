@@ -90,13 +90,22 @@
   --muted: var(--so-muted);
   --line: var(--so-line);
   --accent: var(--so-accent);
-  --accent-hover: var(--so-accent-hover);
+  --accent-hover: var(--so-accent-text-hover);
   --accent-soft: var(--so-accent-soft);
+  /* Link/accent text + muted pills (remapped in dark for contrast). */
+  --so-accent-text: var(--so-accent);
+  --so-accent-text-hover: var(--so-accent-hover);
+  --so-badge-muted-bg: var(--so-surface-3);
+  --so-badge-muted-text: #11181C;
+  /* Button tokens outside the designer pin (remapped in dark). */
+  --so-primary-btn-text: #FFFFFF;
+  --so-btn-secondary-bg: var(--so-surface);
+  --so-btn-secondary-bg-hover: var(--so-surface-2);
   /* Basecoat / shadcn aliases — keep primary buttons on SignOps green, not blank white. */
   --primary: var(--so-primary-btn);
-  --primary-foreground: #ffffff;
+  --primary-foreground: var(--so-primary-btn-text);
   --color-primary: var(--so-primary-btn);
-  --color-primary-foreground: #ffffff;
+  --color-primary-foreground: var(--so-primary-btn-text);
   --ok: var(--so-ok);
   --ok-soft: var(--so-ok-soft);
   --warn: var(--so-warn);
@@ -127,7 +136,7 @@
   --badge-ok: var(--so-ok-soft);
   --badge-warn: var(--so-warn-soft);
   --badge-err: var(--so-err-soft);
-  --badge-neutral: var(--so-surface-3);
+  --badge-neutral: var(--so-badge-muted-bg);
   --frost: var(--so-frost);
   --radius: var(--so-radius-lg);
   --control: 34px;
@@ -136,6 +145,74 @@
   --sidebar-w: var(--nav-w); /* alias */
   --font: var(--so-font);
   --mono: var(--so-font-mono);
+}
+
+/* Dark console: remap shared button and surface tokens so every page that loads styles.css
+   picks them up (prefers-color-scheme and Basecoat's html.dark). Designer pin files stay light. */
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; }
+}
+html.dark, html.dark :root, :root:where(.dark) { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --so-bg: #12181A;
+    --so-bg-tint: #0E1315;
+    --so-surface: #1C2426;
+    --so-surface-2: #243033;
+    --so-surface-3: #2E393C;
+    --so-ink: #F2F4F3;
+    --so-ink-2: #C5D0D2;
+    --so-muted: #8A9693;
+    --so-faint: #8A9693;
+    --so-line: #2E393C;
+    --so-line-strong: #4A5558;
+    /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
+    --so-accent-text: #7CC3A2;
+    --so-accent-text-hover: #9FD4BC;
+    --so-badge-muted-bg: var(--so-surface-3);
+    --so-badge-muted-text: var(--so-ink-2);
+    --so-primary-btn: #F2F4F3;
+    --so-primary-btn-hover: #FFFFFF;
+    --so-primary-btn-text: #121715;
+    --so-btn-secondary-bg: var(--so-surface-2);
+    --so-btn-secondary-bg-hover: var(--so-surface-3);
+    --primary: var(--so-primary-btn);
+    --primary-foreground: var(--so-primary-btn-text);
+    --color-primary: var(--so-primary-btn);
+    --color-primary-foreground: var(--so-primary-btn-text);
+    --so-frost: rgba(28, 36, 38, 0.92);
+    --hover: rgba(255, 255, 255, 0.06);
+  }
+}
+html.dark, :root.dark {
+  --so-bg: #12181A;
+  --so-bg-tint: #0E1315;
+  --so-surface: #1C2426;
+  --so-surface-2: #243033;
+  --so-surface-3: #2E393C;
+  --so-ink: #F2F4F3;
+  --so-ink-2: #C5D0D2;
+  --so-muted: #8A9693;
+  --so-faint: #8A9693;
+  --so-line: #2E393C;
+  --so-line-strong: #4A5558;
+  /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
+  --so-accent-text: #7CC3A2;
+  --so-accent-text-hover: #9FD4BC;
+  --so-badge-muted-bg: var(--so-surface-3);
+  --so-badge-muted-text: var(--so-ink-2);
+  --so-primary-btn: #F2F4F3;
+  --so-primary-btn-hover: #FFFFFF;
+  --so-primary-btn-text: #121715;
+  --so-btn-secondary-bg: var(--so-surface-2);
+  --so-btn-secondary-bg-hover: var(--so-surface-3);
+  /* Keep Basecoat primary aliases on the same dark-mode button recipe. */
+  --primary: var(--so-primary-btn);
+  --primary-foreground: var(--so-primary-btn-text);
+  --color-primary: var(--so-primary-btn);
+  --color-primary-foreground: var(--so-primary-btn-text);
+  --so-frost: rgba(28, 36, 38, 0.92);
+  --hover: rgba(255, 255, 255, 0.06);
 }
 
 * { box-sizing: border-box; }
@@ -151,7 +228,8 @@ body {
   accent-color: var(--accent);
   -webkit-font-smoothing: antialiased;
 }
-a { color: var(--accent-hover); }
+a { color: var(--so-accent-text); }
+a:hover { color: var(--so-accent-text-hover); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 strong { font-weight: 600; }
 
@@ -227,7 +305,8 @@ strong { font-weight: 600; }
   width: 16px; height: 16px; flex: none; background: #71717A;
   mask: var(--icon) center / contain no-repeat; -webkit-mask: var(--icon) center / contain no-repeat;
 }
-.tab.active .nav-icon { background: var(--accent); }
+/* Basecoat remaps --accent to a surface; active icons need the brand token. */
+.tab.active .nav-icon { background: var(--so-accent); }
 
 main { width: 100%; max-width: 1220px; min-width: 0; padding: var(--space-6) 40px 72px; }
 body.designer-open main { max-width: none; padding: 12px 16px 24px; }
@@ -338,39 +417,48 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: var(--control); padding: 0 14px; border: 0; border-radius: var(--so-radius-control);
-  background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(17, 24, 28, 0.05);
+  background: var(--so-btn-secondary-bg); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(17, 24, 28, 0.05);
   color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 500; line-height: 1.2;
   text-decoration: none; cursor: pointer;
-  transition: background-color var(--ease), box-shadow var(--ease), transform var(--spring);
+  transition: background-color var(--ease), box-shadow var(--ease), color var(--ease), transform var(--spring);
 }
-.btn:hover { background: var(--surface2); }
-.btn.primary { background: var(--so-primary-btn); background-color: var(--so-primary-btn); color: #FFFFFF; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16); }
-.btn.primary:hover:not(:disabled) { background: var(--so-primary-btn-hover); background-color: var(--so-primary-btn-hover); }
-.btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.btn:hover { background: var(--so-btn-secondary-bg-hover); }
+.btn.primary {
+  background: var(--so-primary-btn); background-color: var(--so-primary-btn);
+  color: var(--so-primary-btn-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--so-primary-btn-hover); background-color: var(--so-primary-btn-hover);
+  color: var(--so-primary-btn-text);
+}
+.btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
 .btn.ghost:hover { background: var(--hover); }
 .btn.small { min-height: 28px; padding: 0 10px; font-size: var(--text-xs); }
 .btn.danger { color: var(--err); }
 .btn:disabled { cursor: not-allowed; background: var(--so-surface-3); color: var(--so-muted); box-shadow: inset 0 0 0 1px var(--so-line-strong); opacity: 1; }
-/* Disabled primary: keep the brand fill, drop label to 50%, tooltip explains why. */
+/* Disabled primary: keep the primary fill, drop label opacity; tooltip explains why. */
 .btn.primary:disabled, .btn.primary[aria-disabled="true"] {
   cursor: not-allowed;
   background: var(--so-primary-btn);
   background-color: var(--so-primary-btn);
-  color: #FFFFFF;
+  color: var(--so-primary-btn-text);
   opacity: 0.5;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16);
 }
-.link { border: 0; background: none; padding: 0; color: var(--accent-hover); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; text-align: left; }
+.link { border: 0; background: none; padding: 0; color: var(--so-accent-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; text-align: left; }
+.link:hover { color: var(--so-accent-text-hover); }
 .badge {
   display: inline-block; padding: 2px 7px; border-radius: 4px; border: 0;
-  background: var(--badge-neutral); color: #11181C;
+  background: var(--badge-neutral); color: var(--so-badge-muted-text);
   font-size: var(--text-xs); font-weight: 500; line-height: 1.4; white-space: nowrap;
 }
-.flag-badge { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--badge-neutral); color: #11181C; font-size: var(--text-xs); font-weight: 500; }
+.flag-badge { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--badge-neutral); color: var(--so-badge-muted-text); font-size: var(--text-xs); font-weight: 500; }
 .flag-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.status-badge.ok, .badge.ok { background: var(--badge-ok); }
-.status-badge.warn, .badge.warn { background: var(--badge-warn); }
-.status-badge.err, .badge.err { background: var(--badge-err); }
+/* Soft status fills stay light; keep dark ink on them even when muted pills invert. */
+.status-badge.ok, .badge.ok { background: var(--badge-ok); color: #11181C; }
+.status-badge.warn, .badge.warn { background: var(--badge-warn); color: #11181C; }
+.status-badge.err, .badge.err { background: var(--badge-err); color: #11181C; }
 
 /* ---- Unlock ---- */
 .auth-form, #signinBox {
