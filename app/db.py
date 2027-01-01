@@ -48,6 +48,7 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 # One-off data migrations, recorded in app_meta so each runs exactly once.
 MIGRATION_2C = "migration:2c_assignment_rules"
+MIGRATION_SHARED_FLAG_SOURCE = "migration:shared_mailbox_flag_source"
 # Serializes migrate() across workers on Postgres (same pattern as pending-login in app/sso.py).
 _MIGRATE_LOCK_KEY = 0x516E0B06
 
@@ -107,6 +108,18 @@ def _run_migrate_body(conn: Connection) -> None:
         conn.execute(
             text("INSERT INTO app_meta (key, value, created_at) VALUES (:k, :v, :t)"),
             {"k": MIGRATION_2C, "v": "done", "t": datetime.now(timezone.utc)},
+        )
+    if not _marker(conn, MIGRATION_SHARED_FLAG_SOURCE):
+        # Rows already marked shared before this column existed were set by IT, not Graph.
+        conn.execute(
+            text(
+                "UPDATE employees SET shared_mailbox_flag_source = 'manual' "
+                "WHERE is_shared_mailbox IS TRUE"
+            )
+        )
+        conn.execute(
+            text("INSERT INTO app_meta (key, value, created_at) VALUES (:k, :v, :t)"),
+            {"k": MIGRATION_SHARED_FLAG_SOURCE, "v": "done", "t": datetime.now(timezone.utc)},
         )
 
 

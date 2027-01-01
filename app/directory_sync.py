@@ -108,6 +108,8 @@ def _person_effectively_seen(person, emp: models.Employee | None) -> bool:
     """Whether this Graph person keeps their synced row active after heuristic / IT policy."""
     if person.account_enabled is True:
         return True
+    if person.account_enabled is None and emp is not None:
+        return True  # unknown Graph value: keep the existing row; do not clear badges
     if emp is None:
         return bool(person.is_shared_mailbox)
     mode = _shared_sync_mode(emp)
@@ -228,7 +230,6 @@ def run_sync(
                     allow_deactivations=allow_deactivations,
                     allow_shared_creates=allow_shared_creates,
                 )
-                run.status = "success"
                 db.flush()
                 leases.assert_held_in(db, lease, ttl=lease_ttl())
                 db.commit()
@@ -289,6 +290,7 @@ def run_sync(
                     run.exchange_status = "off"
             except leases.LeaseLost:
                 if graph_committed:
+                    run.status = "success"
                     run.exchange_status = "unavailable"
                     log.error(
                         "directory sync for %s: Graph saved but post-commit step lost the lease",
@@ -300,15 +302,33 @@ def run_sync(
                     run.error = LOST_LOCK_ERROR
                     log.error("directory sync for %s not saved: lost the directory lease", provider.name)
             except DirectoryError as exc:
-                db.rollback()
-                run.status = "failed"
-                run.error = str(exc)[:500]
-                log.warning("directory sync failed: %s", run.error)
+                if graph_committed:
+                    run.status = "success"
+                    run.exchange_status = "error"
+                    run.error = f"exchange: {exc}"[:500]
+                    log.warning("directory sync for %s: Graph saved but Exchange failed: %s", provider.name, run.error)
+                else:
+                    db.rollback()
+                    run.status = "failed"
+                    run.error = str(exc)[:500]
+                    log.warning("directory sync failed: %s", run.error)
             except Exception as exc:  # never leak internals (could include request data) to the UI
-                db.rollback()
-                run.status = "failed"
-                run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
-                log.exception("directory sync crashed for %s", provider.name)
+                if graph_committed:
+                    run.status = "success"
+                    run.exchange_status = "error"
+                    run.error = f"exchange: unexpected error ({type(exc).__name__})"
+                    log.exception(
+                        "directory sync for %s: Graph saved but a later step failed",
+                        provider.name,
+                    )
+                else:
+                    db.rollback()
+                    run.status = "failed"
+                    run.error = f"{provider.name}: unexpected error ({type(exc).__name__})"
+                    log.exception("directory sync crashed for %s", provider.name)
+            else:
+                if graph_committed:
+                    run.status = "success"
             run.finished_at = utcnow()
             detail = (
                 f"provider={provider.name} status={run.status} created={run.created} "
@@ -374,9 +394,14 @@ def apply_snapshot(
     active_synced = [e for e in employees if e.source == source and e.external_id and e.active]
     pending = [e for e in active_synced if e.external_id not in effective_seen_ids]
     limit = deactivation_limit(len(active_synced))
-    # Empty *effective* set (not raw Graph ids): disabled shared candidates can fill
-    # returned_ids while effective_seen_ids stays empty for a small license-strip wipe.
-    if pending and (not effective_seen_ids or len(pending) > limit) and len(pending) > allow_deactivations:
+    # Shared mailboxes must not keep the effective set "non-empty" when every licensed
+    # person would be deactivated (H1 / N2). Raw Graph ids are also not enough.
+    seen_licensed = {
+        p.external_id
+        for p in people
+        if p.external_id in effective_seen_ids and p.account_enabled is True
+    }
+    if pending and (not seen_licensed or len(pending) > limit) and len(pending) > allow_deactivations:
         raise DirectoryError(
             f"{source}: this sync would deactivate {len(pending)} of {len(active_synced)} synced "
             f"people (limit {limit}). Nothing was changed. Check the directory permissions/scope; "

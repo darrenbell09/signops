@@ -39,7 +39,37 @@ Owner decisions **O1–O3** and Medium items **M3–M13** (plus **O4** on `sync-
 | M12 | Skip unchanged delegate lists; scheduler actor on automated applies. |
 | M13 | Dockerfile copies `scripts/`; `configuration_issues` includes missing script; unknown-delegate count on runs. |
 
-Re-review this tip after CI is green before calling merge-ready.
+## Re-review at 9448845: **Fail**
+
+A separate read-only Claude Opus xhigh review of `9448845` against `dd2b576` failed the tip. Two High findings blocked merge:
+
+| ID | Finding |
+|---|---|
+| N1 / H4 | `scripts/grant-m365-exchange-read.ps1` did not parse, so the grant path never ran. |
+| N2 / H1 | In a small org, one remaining shared mailbox kept the effective set non-empty, so the deactivation guard did not stop a wipe of every licensed person. |
+
+The same review also recorded Medium/security follow-ups N3–N11 (unknown `accountEnabled` deactivation, Exchange badge clear, removal counting, mapping-based limit, preview fingerprint, upgrade backfill, link Graph check, manual-script fail-closed lookup, grant role-assignment lookup). Those remediations are on this branch. The final verdict for the current tip is recorded below after the next re-review.
+
+## Remediation after the 9448845 re-review
+
+| ID | Resolution |
+|---|---|
+| N1 | Grant script throws are single-line; `test_grant_script_parses` parses the file with PowerShell. |
+| N2 | Wipe guard treats the snapshot as empty of licensed people when no effectively seen person has `accountEnabled is True`. Regression: `test_small_org_wipe_guard_still_fires_when_shared_mailbox_remains`. |
+| N3 | Existing rows with missing/null `accountEnabled` stay effectively seen. |
+| N4 | Exchange `UserMailbox` clears `sync` and `exchange` shared badges on an `m365` + `external_id` match. |
+| N5 | Delegate removal counts use the projected shared flags, including promotions that drop a delegate. |
+| N6 | Removal limit is based on current mapping count; removing every mapping always needs the override. |
+| N7 | Preview stores a plan fingerprint; confirm applies only when the fingerprint still matches. |
+| N8 | Upgrade backfill sets existing shared rows to `shared_mailbox_flag_source=manual`. |
+| N9 | Link is limited to shared rows, allows relink, and checks Graph when Microsoft 365 is configured. |
+| N10 | Manual delegate script stops on lookup errors other than not-found, and on SMTP index collisions. |
+| N11 | Grant script stops if role-assignment lookup fails, and allows only View-Only Recipients, the custom role, and the role group. |
+| N12 | After Graph has committed, a later Exchange/DB error leaves the run successful with `exchange_status=error`. |
+
+Final re-review verdict: pending.
+
+## 1. Result (initial review at e872b00): **Fail**
 
 ## 1. Result (initial review at e872b00): **Fail**
 

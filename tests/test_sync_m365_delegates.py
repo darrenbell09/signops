@@ -33,6 +33,14 @@ def _pwsh(code: str, tmp_path: Path, name: str = "run.ps1") -> subprocess.Comple
 
 
 @needs_pwsh
+def test_sync_m365_delegates_fails_closed_on_lookup_and_collision():
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "Refusing to guess" in text
+    assert "throw" in text
+    assert "not found|couldn.t be found|ManagementObjectNotFound" in text
+
+
+@needs_pwsh
 def test_sync_m365_delegates_ps1_parses_in_pwsh():
     code = (
         "$e = $null; "

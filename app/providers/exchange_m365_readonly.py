@@ -5,6 +5,7 @@ Shells out to scripts/exchange-readonly-delegates.ps1 with argv only. Never muta
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -44,6 +45,7 @@ _JWT_SCRUB = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
 
 EXCHANGE_DELEGATES_CONFIRMED_KEY = "exchange:delegates_confirmed"
 EXCHANGE_DELEGATES_PREVIEWED_KEY = "exchange:delegates_previewed"
+EXCHANGE_DELEGATES_PREVIEW_HASH_KEY = "exchange:delegates_preview_hash"
 
 
 @dataclass(frozen=True)
@@ -75,9 +77,9 @@ def scrub_exchange_stderr(text: str) -> str:
     return "\n".join(lines)[:2000]
 
 
-def delegate_remove_limit(active_synced: int) -> int:
+def delegate_remove_limit(mapping_count: int) -> int:
     pct = max(get_settings().directory_sync_max_delegate_remove_pct, 0.0)
-    return max(5, math.floor(active_synced * pct / 100))
+    return max(5, math.floor(mapping_count * pct / 100))
 
 
 def _minimal_subprocess_env(password_env: str | None) -> dict[str, str]:
@@ -125,6 +127,28 @@ def _delegates_previewed(db: Session) -> bool:
 
 def _set_delegates_previewed(db: Session) -> None:
     _set_meta_flag(db, EXCHANGE_DELEGATES_PREVIEWED_KEY)
+
+
+def _meta_value(db: Session, key: str) -> str:
+    row = db.get(models.AppMeta, key)
+    return (row.value or "").strip() if row is not None else ""
+
+
+def _set_meta_value(db: Session, key: str, value: str) -> None:
+    row = db.get(models.AppMeta, key)
+    if row is None:
+        db.add(models.AppMeta(key=key, value=value))
+    else:
+        row.value = value
+
+
+def _preview_fingerprint(
+    organization: str, planned: list[tuple[models.Employee, list[int]]]
+) -> str:
+    parts = [organization.strip().lower()]
+    for emp, ids in sorted(planned, key=lambda item: item[0].id):
+        parts.append(f"{emp.id}:{','.join(str(i) for i in sorted(ids))}")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def _auth_method(settings: Settings) -> str | None:
@@ -488,13 +512,32 @@ def _parse_mailbox_plans(mailboxes: list, employees: list[models.Employee]) -> l
     return plans
 
 
+def _projected_shared_flag(plan: _MailboxPlan) -> bool:
+    emp = plan.employee
+    mode = _shared_sync_mode(emp)
+    flag_src = (emp.shared_mailbox_flag_source or "sync").strip().lower()
+    if plan.recipient_type == "SharedMailbox" and mode != "exclude":
+        if (
+            plan.match_kind == "m365_ext"
+            and emp.source == "m365"
+            and _norm_external_id(emp.external_id) == plan.mailbox_external_id
+        ):
+            return True
+    if plan.recipient_type == "UserMailbox" and plan.match_kind == "m365_ext":
+        if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
+            return False
+    return bool(emp.is_shared_mailbox)
+
+
 def _delegate_ids_for_plan(
     plan: _MailboxPlan,
     by_email: dict[str, models.Employee],
     skipped: int,
+    projected_shared: dict[int, bool] | None = None,
 ) -> tuple[list[int], int]:
     smtp = plan.employee.email.lower()
     delegate_ids: list[int] = []
+    projected_shared = projected_shared or {}
     for d_email in plan.delegate_emails:
         if d_email == smtp:
             continue
@@ -502,7 +545,8 @@ def _delegate_ids_for_plan(
         if delegate is None:
             skipped += 1
             continue
-        if delegate.is_shared_mailbox:
+        is_shared = projected_shared.get(delegate.id, bool(delegate.is_shared_mailbox))
+        if is_shared:
             skipped += 1
             continue
         delegate_ids.append(delegate.id)
@@ -543,11 +587,14 @@ def plan_exchange_delegate_apply(
     by_email, _by_m365 = _employee_indexes(employees)
     plans = _parse_mailbox_plans(mailboxes, employees)
     skipped = int(payload.get("skipped_unknown_delegates") or 0)
+    projected_shared = {plan.employee.id: _projected_shared_flag(plan) for plan in plans}
     planned: list[tuple[models.Employee, list[int]]] = []
     preview = {"mailboxes": 0, "delegate_adds": 0, "delegate_removes": 0}
     for plan in plans:
         preview["mailboxes"] += 1
-        delegate_ids, skipped = _delegate_ids_for_plan(plan, by_email, skipped)
+        delegate_ids, skipped = _delegate_ids_for_plan(
+            plan, by_email, skipped, projected_shared
+        )
         current = sorted(
             row.delegate_employee_id
             for row in db.query(models.SharedMailboxDelegate)
@@ -613,7 +660,7 @@ def apply_delegate_snapshot(
                             f"flag_source=exchange external_id={plan.mailbox_external_id}",
                         )
                 elif plan.recipient_type == "UserMailbox" and plan.match_kind == "m365_ext":
-                    if emp.is_shared_mailbox and flag_src == "sync":
+                    if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
                         emp.is_shared_mailbox = False
                         emp.shared_mailbox_flag_source = "sync"
                         services.audit(
@@ -621,11 +668,15 @@ def apply_delegate_snapshot(
                             org.id,
                             "shared_mailbox_flag_changed",
                             f"email={emp.email} is_shared_mailbox=True->False source=exchange "
-                            f"UserMailbox flag_source=sync_clear",
+                            f"UserMailbox flag_source={flag_src}_clear",
+                            actor=actor,
                         )
+            projected_shared = {plan.employee.id: bool(plan.employee.is_shared_mailbox) for plan in plans}
             planned: list[tuple[models.Employee, list[int]]] = []
             for plan in plans:
-                delegate_ids, skipped = _delegate_ids_for_plan(plan, by_email, skipped)
+                delegate_ids, skipped = _delegate_ids_for_plan(
+                    plan, by_email, skipped, projected_shared
+                )
                 planned.append((plan.employee, delegate_ids))
             for emp, delegate_ids in planned:
                 try:
@@ -668,11 +719,17 @@ def run_exchange_delegate_step(
         payload = fetch_delegates()
         leases.assert_held_in(db, lease, ttl=lease_ttl)
         planned, preview, skipped_script = plan_exchange_delegate_apply(db, org, payload)
-        already_confirmed = _delegates_confirmed(db)
-        # First successful Exchange read is always a preview, even if confirm is set on that run.
-        may_apply = already_confirmed or (
-            confirm_exchange_delegates and _delegates_previewed(db)
+        organization = (get_settings().m365_exchange_organization or "").strip().lower()
+        fingerprint = _preview_fingerprint(organization, planned)
+        already_confirmed = _delegates_confirmed(db) and _meta_value(
+            db, EXCHANGE_DELEGATES_CONFIRMED_KEY
+        ) in ("1", organization)
+        preview_matches = (
+            _delegates_previewed(db)
+            and _meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) == fingerprint
         )
+        # First successful Exchange read is always a preview, even if confirm is set on that run.
+        may_apply = already_confirmed or (confirm_exchange_delegates and preview_matches)
         if not may_apply:
             preview_detail = (
                 f"mailboxes={preview['mailboxes']} delegate_adds={preview['delegate_adds']} "
@@ -681,6 +738,7 @@ def run_exchange_delegate_step(
             services.audit(db, org.id, "exchange_delegate_preview", preview_detail)
             log.info("exchange delegate preview pending confirmation: %s", preview_detail)
             _set_delegates_previewed(db)
+            _set_meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY, fingerprint)
             db.flush()
             return (
                 "preview",
@@ -688,21 +746,17 @@ def run_exchange_delegate_step(
                 f"exchange: preview pending confirmation ({preview_detail})",
             )
         if confirm_exchange_delegates and not already_confirmed:
-            _set_delegates_confirmed(db)
+            _set_meta_value(db, EXCHANGE_DELEGATES_CONFIRMED_KEY, organization or "1")
             db.commit()
         removals = _count_delegate_removals(db, org, planned)
-        active_synced = (
-            db.query(models.Employee)
-            .filter(
-                models.Employee.organization_id == org.id,
-                models.Employee.source == "m365",
-                models.Employee.external_id != "",
-                models.Employee.active.is_(True),
-            )
+        mapping_count = (
+            db.query(models.SharedMailboxDelegate)
+            .filter(models.SharedMailboxDelegate.organization_id == org.id)
             .count()
         )
-        limit = delegate_remove_limit(active_synced)
-        if removals > limit and removals > allow_delegate_removals:
+        limit = delegate_remove_limit(mapping_count)
+        wipe = mapping_count > 0 and removals >= mapping_count
+        if (wipe or removals > limit) and removals > allow_delegate_removals:
             msg = (
                 f"exchange: would remove {removals} delegate mappings (limit {limit}); "
                 f"re-run with allow_delegate_removals={removals}"

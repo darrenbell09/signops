@@ -102,7 +102,7 @@ function Register-SmtpIndexKey {
         if ([string]::IsNullOrWhiteSpace($v)) { continue }
         if ($Index.ContainsKey($v)) {
             if ($Index[$v] -ne $Smtp) {
-                Write-SyncWarn ("SMTP index collision: key '{0}' maps to {1}; not remapping to {2}" -f $v, $Index[$v], $Smtp)
+                throw ("SMTP index collision: key '{0}' maps to {1} and {2}. Refusing to guess." -f $v, $Index[$v], $Smtp)
             }
         } else {
             $Index[$v] = $Smtp
@@ -170,7 +170,11 @@ function Resolve-TrusteeSmtp {
             return Normalize-Email ([string]$rec.PrimarySmtpAddress)
         }
     } catch {
-        return ''
+        $msg = [string]$_.Exception.Message
+        if ($msg -match '(?i)not found|couldn.t be found|ManagementObjectNotFound') {
+            return ''
+        }
+        throw
     }
     return ''
 }

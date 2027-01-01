@@ -99,6 +99,18 @@ def test_exchange_readonly_script_bans_mutating_cmdlets():
         assert "UseDeviceCode" not in stripped
 
 
+@needs_pwsh
+def test_grant_script_parses():
+    code = (
+        "$e = $null; "
+        "[void][System.Management.Automation.Language.Parser]::ParseFile("
+        f"'{GRANT_SCRIPT.as_posix()}', [ref]$null, [ref]$e); "
+        "if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }"
+    )
+    r = subprocess.run([PWSH, "-NoProfile", "-Command", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_grant_script_refuses_linux_host_patterns():
     text = GRANT_SCRIPT.read_text(encoding="utf-8")
     assert "WSL" in text
@@ -111,6 +123,8 @@ def test_grant_script_enforces_exact_role_group_and_sp_assignments():
     text = GRANT_SCRIPT.read_text(encoding="utf-8")
     assert "Compare-Object" in text
     assert "Get-ManagementRoleAssignment" in text
+    assert "ErrorAction Stop" in text
+    assert "View-Only Recipients" in text
     assert "exactly View-Only Recipients" in text
 
 
@@ -522,6 +536,11 @@ def test_run_exchange_delegate_step_commits_before_fetch(monkeypatch):
         )[1],
     )
     monkeypatch.setattr(exo, "_delegates_confirmed", lambda db: True)
+    monkeypatch.setattr(
+        exo,
+        "_meta_value",
+        lambda db, key: "1" if key == exo.EXCHANGE_DELEGATES_CONFIRMED_KEY else "",
+    )
     monkeypatch.setattr(
         exo,
         "plan_exchange_delegate_apply",

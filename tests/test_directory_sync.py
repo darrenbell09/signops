@@ -481,6 +481,65 @@ def test_small_org_all_disabled_fails_guard_not_wipe(client, admin_env, fake):
     assert len(active) == 4
 
 
+def test_small_org_wipe_guard_still_fires_when_shared_mailbox_remains(client, admin_env, fake):
+    """N2: one remaining shared mailbox must not let the guard deactivate every person."""
+    fake.people = [
+        DirectoryPerson(email=f"u{i}@acme.example", external_id=f"u{i}", account_enabled=True)
+        for i in range(4)
+    ] + [
+        DirectoryPerson(
+            email="board@acme.example",
+            external_id="board",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+    ]
+    fake.groups = []
+    _sync(client, allow_shared=1)
+    people = client.get("/api/employees", headers=AUTH).json()
+    assert len(people) == 5
+    fake.people = [
+        DirectoryPerson(
+            email=f"u{i}@acme.example",
+            external_id=f"u{i}",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+        for i in range(4)
+    ] + [
+        DirectoryPerson(
+            email="board@acme.example",
+            external_id="board",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+    ]
+    run = _sync(client)
+    assert run["status"] == "failed"
+    assert "would deactivate 4 of 5" in run["error"]
+    active = [e for e in client.get("/api/employees", headers=AUTH).json() if e["active"]]
+    assert len(active) == 5
+
+
+def test_unknown_account_enabled_keeps_existing_row(client, admin_env, fake):
+    """N3: missing/null accountEnabled must not deactivate an existing synced person."""
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(email="jordan@acme.example", external_id="u2", account_enabled=True),
+    ]
+    fake.groups = []
+    _sync(client)
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=None),
+        DirectoryPerson(email="jordan@acme.example", external_id="u2", account_enabled=True),
+    ]
+    run = _sync(client)
+    assert run["status"] == "success"
+    assert run["deactivated"] == 0
+    people = {e["email"]: e for e in client.get("/api/employees", headers=AUTH).json()}
+    assert people["alex@acme.example"]["active"] is True
+
+
 def test_license_strip_guard_counts_effective_seen(client, admin_env, fake):
     fake.people = [
         DirectoryPerson(email=f"u{i}@acme.example", external_id=f"u{i}", account_enabled=True) for i in range(40)

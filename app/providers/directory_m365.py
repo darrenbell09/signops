@@ -260,6 +260,43 @@ class Microsoft365DirectoryProvider:
             params = None  # nextLink already carries the query
         return items
 
+    def lookup_user(self, external_id: str) -> dict | None:
+        """Return Graph id/mail/UPN for one object, or None when Graph reports 404."""
+        ext = (external_id or "").strip()
+        if not ext:
+            return None
+        self._deadline = self._clock() + self._settings.directory_sync_timeout_seconds
+        url = f"{GRAPH_BASE}/users/{quote(ext, safe='')}"
+        require_api_url(url, GRAPH_HOST, "/v1.0/", self.name)
+        res = send_with_retry(
+            self._http(),
+            "GET",
+            url,
+            provider=self.name,
+            sleep=self._sleep,
+            deadline=self._deadline,
+            clock=self._clock,
+            params={"$select": "id,mail,userPrincipalName"},
+            headers={"Authorization": f"Bearer {self._access_token()}"},
+        )
+        if res.status_code == 404:
+            return None
+        if res.status_code in (401, 403):
+            raise DirectoryAuthError(
+                f"m365: Graph denied the read ({safe_error_code(res)}). Confirm "
+                "User.Read.All and GroupMember.Read.All (Application) have admin consent."
+            )
+        if res.status_code != 200:
+            raise DirectoryError(f"m365: Graph read failed ({safe_error_code(res)})")
+        body = res.json()
+        if not isinstance(body, dict) or not body.get("id"):
+            raise DirectoryError("m365: Graph user lookup returned no object id")
+        return {
+            "id": str(body.get("id") or ""),
+            "mail": str(body.get("mail") or "").strip().lower(),
+            "user_principal_name": str(body.get("userPrincipalName") or "").strip().lower(),
+        }
+
     def fetch(self) -> DirectorySnapshot:
         self._deadline = self._clock() + self._settings.directory_sync_timeout_seconds
         raw_users = self._get_all(f"{GRAPH_BASE}/users", {"$select": USER_SELECT, "$top": "999"})

@@ -117,10 +117,8 @@ $custom = Get-ManagementRole -Identity $CustomRoleName -ErrorAction SilentlyCont
 $entries = @(Get-ManagementRoleEntry "$CustomRoleName\*" -ErrorAction SilentlyContinue)
 if ($custom) {
     if ($entries.Count -ne 1 -or $entries[0].Name -ne 'Get-RecipientPermission') {
-        throw (
-            "Custom role '$CustomRoleName' already exists with unexpected entries: "
-            + "$($entries.Name -join ', '). Remove extra entries before re-running."
-        )
+        $entryNames = (@($entries | ForEach-Object { $_.Name }) -join ', ')
+        throw "Custom role '$CustomRoleName' already exists with unexpected entries: $entryNames. Remove extra entries before re-running."
     }
 } else {
     Write-Host "Creating custom role '$CustomRoleName' (parent: Mail Recipients)…"
@@ -144,10 +142,8 @@ if (-not $rg) {
     $expected = @('View-Only Recipients', $CustomRoleName) | Sort-Object
     $actual = @($roles | Sort-Object)
     if ($actual.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $actual)) {
-        throw (
-            "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. "
-            + "Found: $($roles -join ', '). Remove extra roles before re-running."
-        )
+        $foundRoles = ($roles -join ', ')
+        throw "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. Found: $foundRoles. Remove extra roles before re-running."
     }
 }
 
@@ -173,16 +169,18 @@ foreach ($m in @(Get-RoleGroupMember -Identity $RoleGroupName -ResultSize Unlimi
         break
     }
 }
-$otherAssignments = @(
-    Get-ManagementRoleAssignment -RoleAssignee $exoAppSp.Identity -ErrorAction SilentlyContinue |
-        Where-Object { $_.Role -ne $RoleGroupName }
-)
+$allowedRoles = @('View-Only Recipients', $CustomRoleName, $RoleGroupName)
+try {
+    $otherAssignments = @(
+        Get-ManagementRoleAssignment -RoleAssignee $exoAppSp.Identity -ErrorAction Stop |
+            Where-Object { $allowedRoles -notcontains [string]$_.Role }
+    )
+} catch {
+    throw "Could not read Exchange role assignments for the SignOps service principal. $($_.Exception.Message)"
+}
 if ($otherAssignments.Count -gt 0) {
     $names = ($otherAssignments | ForEach-Object { $_.Role }) -join ', '
-    throw (
-        "Service principal already has Exchange role assignment(s) outside '$RoleGroupName': $names. "
-        + "Resolve these before granting SignOps read-only access."
-    )
+    throw "Service principal already has Exchange role assignment(s) outside '$RoleGroupName': $names. Resolve these before granting SignOps read-only access."
 }
 
 if (-not $already) {

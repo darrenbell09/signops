@@ -367,6 +367,219 @@ def test_o3_link_m365_endpoint(client, admin_env):
     assert body["is_shared_mailbox"] is True
 
 
+def test_o3_link_rejects_unshared_row(client, admin_env):
+    from tests.test_directory_sync import AUTH
+
+    res = client.post(
+        "/api/employees/import",
+        headers=AUTH,
+        files={"file": ("p.csv", b"email,first_name\nalex@example.com,Alex\n", "text/csv")},
+    )
+    assert res.status_code == 200
+    row = next(p for p in client.get("/api/employees", headers=AUTH).json() if p["email"] == "alex@example.com")
+    linked = client.post(
+        f"/api/employees/{row['id']}/link-m365",
+        headers=AUTH,
+        json={"external_id": "11111111-1111-1111-1111-111111111111"},
+    )
+    assert linked.status_code == 400
+    assert "shared mailbox" in linked.json()["detail"].lower()
+
+
+def test_n4_exchange_user_mailbox_clears_exchange_badge(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        ext = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        emp = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            shared_mailbox_flag_source="exchange",
+            source="m365",
+            external_id=ext,
+        )
+        db.add(emp)
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "board@example.com",
+                    "external_id": ext,
+                    "recipient_type": "UserMailbox",
+                    "delegates": [],
+                },
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(emp)
+        assert emp.is_shared_mailbox is False
+    finally:
+        db.close()
+
+
+def test_n5_plan_counts_promotion_caused_delegate_removals(client, admin_env):
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        alex = models.Employee(
+            organization_id=org.id,
+            email="alex@example.com",
+            active=True,
+            is_shared_mailbox=False,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        db.add_all([board, alex])
+        db.commit()
+        services.replace_shared_mailbox_delegates(db, org, board, [alex.id])
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "board@example.com",
+                    "external_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    "recipient_type": "SharedMailbox",
+                    "delegates": ["alex@example.com"],
+                },
+                {
+                    "smtp": "alex@example.com",
+                    "external_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "recipient_type": "SharedMailbox",
+                    "delegates": [],
+                },
+            ],
+        }
+        planned, preview, _skipped = exo.plan_exchange_delegate_apply(db, org, payload)
+        board_plan = next(ids for emp, ids in planned if emp.id == board.id)
+        assert board_plan == []
+        assert preview["delegate_removes"] >= 1
+        assert exo._count_delegate_removals(db, org, planned) >= 1
+    finally:
+        db.close()
+
+
+def test_n7_confirm_requires_matching_preview_plan(monkeypatch, client, admin_env):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    get_settings.cache_clear()
+    payloads = [
+        {"ok": True, "errors": [], "skipped_unknown_delegates": 0, "mailboxes": []},
+    ]
+
+    def fetch():
+        return payloads[0]
+
+    monkeypatch.setattr(exo, "fetch_delegates", fetch)
+    monkeypatch.setattr(exo.leases, "assert_held_in", lambda *a, **k: None)
+    monkeypatch.setattr(
+        exo,
+        "status",
+        lambda **k: exo.ExchangeStatus(
+            state="unavailable",
+            enabled=True,
+            configured=True,
+            missing=(),
+            reason="",
+            organization="example.onmicrosoft.com",
+        ),
+    )
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        ea = models.Employee(
+            organization_id=org.id,
+            email="ea@example.com",
+            active=True,
+            source="m365",
+            external_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        )
+        db.add_all([board, ea])
+        db.commit()
+        for key in (
+            exo.EXCHANGE_DELEGATES_CONFIRMED_KEY,
+            exo.EXCHANGE_DELEGATES_PREVIEWED_KEY,
+            exo.EXCHANGE_DELEGATES_PREVIEW_HASH_KEY,
+        ):
+            row = db.get(models.AppMeta, key)
+            if row:
+                db.delete(row)
+        db.commit()
+        status, _s, err = exo.run_exchange_delegate_step(
+            db, org, lease=type("L", (), {})(), lease_ttl=300
+        )
+        db.commit()
+        assert status == "preview"
+        payloads[0] = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {
+                    "smtp": "board@example.com",
+                    "external_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    "recipient_type": "SharedMailbox",
+                    "delegates": ["ea@example.com"],
+                }
+            ],
+        }
+        status2, _s2, err2 = exo.run_exchange_delegate_step(
+            db,
+            org,
+            lease=type("L", (), {})(),
+            lease_ttl=300,
+            confirm_exchange_delegates=True,
+        )
+        db.commit()
+        assert status2 == "preview"
+        assert err2 and "preview" in err2
+        assert services.list_shared_mailbox_delegates(db, org, board) == []
+        status3, _s3, err3 = exo.run_exchange_delegate_step(
+            db,
+            org,
+            lease=type("L", (), {})(),
+            lease_ttl=300,
+            confirm_exchange_delegates=True,
+        )
+        db.commit()
+        assert status3 == "connected"
+        assert err3 is None
+        assert [d.email for d in services.list_shared_mailbox_delegates(db, org, board)] == [ea.email]
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_m12_replace_skips_unchanged_delegates(client, admin_env):
     import app.db as dbmod
 

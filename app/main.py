@@ -34,6 +34,8 @@ import app.db as dbmod
 from app.db import get_db, init_db
 from app.deliverability import check_deliverability, html_img_srcs
 from app.hosts import HostAllowlistMiddleware
+from app.providers.directory_http import DirectoryError
+from app.providers.directory_m365 import Microsoft365DirectoryProvider
 from app.images import ALLOWED, ALLOWED_TYPES_TEXT, HEADER_BYTES, detect_image_type, safe_filename
 from app.security_headers import ASSET_CSP, SecurityHeadersMiddleware, header_pairs, want_hsts
 from app.upload_limit import MAX_CSV_UPLOAD_BYTES, MAX_UPLOAD_BYTES, TOO_LARGE, TOO_LARGE_CSV, UploadLimitMiddleware
@@ -776,8 +778,8 @@ def link_employee_to_m365(
     if not emp or emp.organization_id != org.id:
         raise HTTPException(404, "Employee not found")
     src = (emp.source or "csv").strip().lower()
-    if src == "m365" and emp.external_id:
-        raise HTTPException(400, "This person is already linked to Microsoft 365")
+    if not emp.is_shared_mailbox:
+        raise HTTPException(400, "Only shared mailbox rows can be linked to Microsoft 365")
     if src not in ("csv", "", "m365"):
         raise HTTPException(400, "Only CSV-imported rows can be linked")
     external_id = payload.external_id
@@ -793,6 +795,19 @@ def link_employee_to_m365(
     )
     if clash is not None:
         raise HTTPException(409, "This Microsoft 365 object id is already linked to another person")
+    provider = Microsoft365DirectoryProvider()
+    try:
+        if not provider.missing_settings():
+            found = provider.lookup_user(external_id)
+            if found is None:
+                raise HTTPException(400, "That Microsoft 365 object id was not found")
+            graph_mail = found["mail"] or found["user_principal_name"]
+            if graph_mail and graph_mail != emp.email.lower():
+                raise HTTPException(400, "That Microsoft 365 object id does not match this email")
+    except DirectoryError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    finally:
+        provider.close()
     try:
         with directory_sync.directory_lock(directory_sync._engine_of(db)) as _lease:
             emp.source = "m365"

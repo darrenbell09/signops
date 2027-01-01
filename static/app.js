@@ -1051,7 +1051,7 @@ function renderEmployees() {
         "aria-label": `Manage delegates for ${emp.email}`,
       }));
     }
-    const csvLike = !emp.source || emp.source === "csv";
+    const csvLike = !emp.source || emp.source === "csv" || emp.source === "m365";
     if (csvLike && emp.is_shared_mailbox) {
       actions.append(button("Link to Microsoft 365", "btn ghost small", () => linkEmployeeM365(emp), {
         "aria-label": `Link ${emp.email} to Microsoft 365`,

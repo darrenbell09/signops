@@ -96,37 +96,42 @@ function renderProviders(status) {
     const allowLabel = el("label", "Allow deactivations above the safety limit: ", "meta");
     allowLabel.append(allow);
     card.append(allowLabel);
-    const allowShared = el("input");
-    allowShared.type = "number";
-    allowShared.min = "0";
-    allowShared.value = "0";
-    allowShared.title = "Raise when a first sync would create many new shared mailboxes.";
-    const allowSharedLabel = el("label", "Allow shared mailbox creates above the limit: ", "meta");
-    allowSharedLabel.append(allowShared);
-    card.append(allowSharedLabel);
-    const allowDelegateRem = el("input");
-    allowDelegateRem.type = "number";
-    allowDelegateRem.min = "0";
-    allowDelegateRem.value = "0";
-    allowDelegateRem.title = "Raise when Exchange would remove many delegate mappings.";
-    const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit: ", "meta");
-    allowDelLabel.append(allowDelegateRem);
-    card.append(allowDelLabel);
-    const confirmEx = el("input", "", "", { type: "checkbox" });
-    const confirmExLabel = el("label", "", "check meta");
-    confirmExLabel.append(
-      confirmEx,
-      document.createTextNode(" Confirm Exchange delegate changes after reviewing a preview"),
-    );
-    card.append(confirmExLabel);
+    let allowShared = null;
+    let allowDelegateRem = null;
+    let confirmEx = null;
+    if (p.provider === "m365") {
+      allowShared = el("input");
+      allowShared.type = "number";
+      allowShared.min = "0";
+      allowShared.value = "0";
+      allowShared.title = "Raise when a first sync would create many new shared mailboxes.";
+      const allowSharedLabel = el("label", "Allow shared mailbox creates above the limit: ", "meta");
+      allowSharedLabel.append(allowShared);
+      card.append(allowSharedLabel);
+      allowDelegateRem = el("input");
+      allowDelegateRem.type = "number";
+      allowDelegateRem.min = "0";
+      allowDelegateRem.value = "0";
+      allowDelegateRem.title = "Raise when Exchange would remove many delegate mappings.";
+      const allowDelLabel = el("label", "Allow Exchange delegate removals above the limit: ", "meta");
+      allowDelLabel.append(allowDelegateRem);
+      card.append(allowDelLabel);
+      confirmEx = el("input", "", "", { type: "checkbox" });
+      const confirmExLabel = el("label", "", "check meta");
+      confirmExLabel.append(
+        confirmEx,
+        document.createTextNode(" Confirm Exchange delegate changes after reviewing a preview"),
+      );
+      card.append(confirmExLabel);
+    }
     const btn = el("button", "Sync now", "btn primary");
     btn.type = "button";
     btn.disabled = !p.configured;
     btn.addEventListener("click", () => syncNow(p.provider, btn, {
       allowDeactivations: Number(allow.value) || 0,
-      allowSharedCreates: Number(allowShared.value) || 0,
-      allowDelegateRemovals: Number(allowDelegateRem.value) || 0,
-      confirmExchangeDelegates: confirmEx.checked,
+      allowSharedCreates: Number(allowShared?.value) || 0,
+      allowDelegateRemovals: Number(allowDelegateRem?.value) || 0,
+      confirmExchangeDelegates: Boolean(confirmEx?.checked),
     }));
     card.append(btn);
     root.append(card);

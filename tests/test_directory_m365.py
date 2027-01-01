@@ -86,6 +86,8 @@ class Graph:
             if "skiptoken" in str(request.url):
                 return httpx.Response(200, json=self.users_pages[1])
             return httpx.Response(200, json=self.users_pages[0])
+        if path == "/v1.0/users/u1":
+            return httpx.Response(200, json={"id": "u1"})
         if path == "/v1.0/groups":
             return httpx.Response(200, json={"value": [{"id": "g1", "displayName": "Sales", "mail": "Sales@acme.example"}]})
         if path == "/v1.0/groups/g1/transitiveMembers/microsoft.graph.user":
@@ -335,6 +337,18 @@ def test_null_account_enabled_and_null_licenses_are_unknown():
     nolic = people["nolic@acme.example"]
     assert nolic.account_enabled is False
     assert nolic.is_shared_mailbox is False
+
+
+def test_lookup_user_returns_mail_or_none_on_404():
+    graph = Graph()
+    found = provider(graph).lookup_user("u1")
+    assert found == {
+        "id": "u1",
+        "mail": "",
+        "user_principal_name": "",
+    }
+    missing = provider(graph).lookup_user("missing-id")
+    assert missing is None
 
 
 def test_retry_wait_within_deadline_still_retries():

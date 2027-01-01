@@ -1012,9 +1012,12 @@ and Send on Behalf into `shared_mailbox_delegates` using app-only `Connect-Excha
 5. The first successful Exchange read is always a **preview** (`exchange_status=preview`) and does
    not change delegates, even if the confirm box is checked on that run. Review the add/remove
    counts on Directory sync, then re-run with **Confirm Exchange delegate changes after reviewing a
-   preview**. Large removals also need **Allow Exchange delegate removals above the limit**.
+   preview**. Confirm applies only when the plan still matches that preview. Large removals also
+   need **Allow Exchange delegate removals above the limit** (limit is based on current mappings;
+   removing every mapping always needs the override).
 6. CSV-imported shared mailboxes stay in conflict until you use **Link to Microsoft 365** on
-   People (`POST /api/employees/{id}/link-m365`) with the Entra object id.
+   People (`POST /api/employees/{id}/link-m365`) with the Entra object id. When Microsoft 365 is
+   connected, SignOps looks the id up in Graph before saving.
 
 **Blast radius:** the same certificate used for Graph is reused for Exchange. Host compromise
 exposes Graph read plus recipient-permission read. RBAC is stripped to Get-style cmdlets only;
