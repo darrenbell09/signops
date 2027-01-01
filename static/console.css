@@ -1,6 +1,8 @@
 /* Components added by the console redesign. Tokens come from styles.css. */
 
-/* Basecoat remaps --muted to a near-white surface. Restore a text token after that sheet. */
+/* Basecoat remaps --muted to a near-white surface. Restore a text token after that sheet.
+   Active nav icons use --so-accent directly (see styles.css); do not remap --accent here —
+   Basecoat components still treat it as a surface. */
 :root { --muted: var(--so-faint); }
 
 kbd { font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 4px; background: var(--hover); color: var(--muted); }
@@ -170,8 +172,17 @@ th { color: var(--so-muted); background: var(--so-surface-2); }
 .sig-list { display: grid; gap: var(--space-4); }
 .sig-card { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3); align-items: center; transition: box-shadow var(--ease); }
 .sig-card:hover { box-shadow: var(--elev-2); }
-.sig-preview { margin: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); padding: 6px; min-height: 0; background: #fff; display: flex; align-items: center; }
+.sig-preview {
+  position: relative; margin: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line);
+  padding: 6px; min-height: 0; background: #fff; display: flex; align-items: center;
+  overflow: hidden;
+}
 .sig-preview iframe { width: 125%; height: 220px; transform: scale(0.8); transform-origin: 0 0; margin-bottom: -44px; }
+.sig-preview::after {
+  content: ""; pointer-events: none; position: absolute; left: 0; right: 0; bottom: 0; height: 36px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(to top, #fff 10%, rgba(255, 255, 255, 0));
+}
 .sig-preview-empty {
   display: grid; place-items: center; gap: 10px; min-height: 168px; padding: 24px 12px;
   color: var(--so-faint); text-align: center;
@@ -263,13 +274,13 @@ body:has([data-sections]):not(.is-ready) .panel { display: none; }
 .provider-facts dt { margin: 0; color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
 .provider-facts dd { margin: 0; color: var(--ink); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .provider-tech { margin: 0; }
-.provider-tech > summary {
-  cursor: pointer; list-style: none; color: var(--muted); font-size: var(--text-sm); font-weight: 500;
+.provider-tech > .connect-advanced-summary {
+  color: var(--muted); font-size: var(--text-sm); font-weight: 500;
 }
-.provider-tech > summary::-webkit-details-marker { display: none; }
-.provider-tech[open] > summary { margin-bottom: var(--space-2); }
+.provider-tech[open] > .connect-advanced-summary { margin-bottom: var(--space-2); }
 .provider-tech-body { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink); }
 .provider-tech-body ul { margin: 0; padding-left: 1.1em; }
+#panel-serverRule .provider-facts { margin-top: var(--space-2); }
 .provider-limits { display: grid; gap: var(--space-2); }
 .provider-limits > .meta { margin: 0; font-weight: 500; color: var(--ink); }
 .provider-limits-row {

@@ -5,7 +5,7 @@ import { confirmAction } from "./confirm.js";
 import { statusPill } from "./directory-connect-ui.js";
 import { emptyRow } from "./directory-nav.js";
 import { moveIndicator } from "./shell.js";
-import { chosenDirectoryProvider } from "./overview.js";
+import { chosenDirectoryProvider, priorProviderNote } from "./overview.js";
 
 export async function syncServerRuleNav() {
   await refreshServerRule();
@@ -79,7 +79,12 @@ function renderProviders(status) {
     || (!p.configured && p.last_run);
   if (hasTech) {
     const tech = el("details", "", "provider-tech");
-    tech.append(el("summary", "Technical details"));
+    const summary = el("summary", "", "connect-advanced-summary");
+    summary.append(
+      el("span", "Technical details", "connect-advanced-label"),
+      el("span", "", "connect-advanced-chevron", { "aria-hidden": "true" }),
+    );
+    tech.append(summary);
     const body = el("div", "", "provider-tech-body");
     if (p.missing.length) {
       body.append(el("div", "Missing env vars", "meta"));
@@ -171,7 +176,7 @@ function runProviderLabel(provider) {
   return { m365: "Microsoft 365", google: "Google Workspace" }[provider] || provider;
 }
 
-function runSummary(r) {
+function runSummary(r, currentProvider = "") {
   const bits = [
     `${r.created ?? 0} created`,
     `${r.updated ?? 0} updated`,
@@ -179,20 +184,22 @@ function runSummary(r) {
   ];
   if (r.shared_created) bits.push(`${r.shared_created} shared mailbox${r.shared_created === 1 ? "" : "es"} added`);
   if (r.skipped_unknown_delegates) bits.push(`${r.skipped_unknown_delegates} unknown delegate${r.skipped_unknown_delegates === 1 ? "" : "s"} skipped`);
-  return `${runProviderLabel(r.provider)} · ${r.status} · ${bits.join(", ")} · ${fmt(r.finished_at)}`;
+  const provider = runProviderLabel(r.provider);
+  return `${provider}${priorProviderNote(r.provider, currentProvider)} · ${r.status} · ${bits.join(", ")} · ${fmt(r.finished_at)}`;
 }
 
-function renderRuns(runs) {
+function renderRuns(runs, status) {
   const root = $("#runsList");
   root.replaceChildren();
   if (!runs.length) {
     root.append(el("p", "No sync runs yet.", "empty"));
     return;
   }
+  const currentProvider = chosenDirectoryProvider(status)?.provider || "";
   for (const r of runs) {
     const row = el("details", "", "run-row");
     const summary = el("summary", "", "run-summary");
-    summary.append(el("span", runSummary(r), "run-summary-text"));
+    summary.append(el("span", runSummary(r, currentProvider), "run-summary-text"));
     if (r.error) summary.append(el("span", r.error, "run-error"));
     row.append(summary);
     const facts = el("dl", "", "facts run-facts");
@@ -351,10 +358,21 @@ async function refresh() {
     api("/api/directory/groups"),
   ]);
   renderProviders(status);
-  renderRuns(runs);
+  renderRuns(runs, status);
   renderGroups(groups);
   await refreshGmail(groups);
   await refreshServerRule();
+}
+
+function factsCard(title, rows) {
+  const card = el("div", "", "card");
+  card.append(el("strong", title));
+  const facts = el("dl", "", "provider-facts");
+  for (const [label, value] of rows) {
+    facts.append(el("dt", label), el("dd", value));
+  }
+  card.append(facts);
+  return card;
 }
 
 // ---- Gmail signature push (slice 2b) ----------------------------------------
@@ -622,14 +640,13 @@ async function refreshServerRule() {
   showServerRulePlatform(google ? "google" : "m365");
   const root = $("#serverRuleStatus");
   root.replaceChildren();
-  const card = el("div", "", "card");
-  card.append(el("strong", `Rule: ${status.rule_name}`));
   const n = status.notice;
-  card.append(el("div", n ? `Active legal notice: ${n.title} (version ${n.version})` : "No active legal notice.", "meta"));
-  card.append(el("div", status.marker.state === "set"
-    ? `Legal marker: set (ends ${status.marker.hint})`
-    : "Legal marker: not set. Generate it before generating scripts.", "meta"));
-  root.append(card);
+  root.append(factsCard(`Rule: ${status.rule_name}`, [
+    ["Legal notice", n ? `${n.title} (version ${n.version})` : "No active legal notice"],
+    ["Legal marker", status.marker.state === "set"
+      ? `Set (ends ${status.marker.hint})`
+      : "Not set. Generate it before generating scripts."],
+  ]));
   const btn = $("#serverRuleMarker");
   btn.textContent = status.marker.state === "set" ? "Rotate marker" : "Generate marker";
   btn.dataset.rotate = status.marker.state === "set" ? "1" : "";
@@ -711,19 +728,19 @@ async function refreshServerRuleGoogle() {
   googleFooter = data.footer_html ? data : null;
   const root = $("#serverRuleGoogleStatus");
   root.replaceChildren();
-  const card = el("div", "", "card");
-  card.append(el("strong", `Rule: ${data.rule_description}`));
   const n = data.notice;
-  card.append(el("div", n ? `Active legal notice: ${n.title} (version ${n.version})` : "No active legal notice.", "meta"));
-  card.append(el("div", data.marker.state === "set"
-    ? `Legal marker: set (ends ${data.marker.hint})`
-    : "Legal marker: not set. Generate it before downloading the runbook.", "meta"));
-  if (data.scope) card.append(el("div", `Scope: ${data.scope.label}`, "meta"));
+  const rows = [
+    ["Legal notice", n ? `${n.title} (version ${n.version})` : "No active legal notice"],
+    ["Legal marker", data.marker.state === "set"
+      ? `Set (ends ${data.marker.hint})`
+      : "Not set. Generate it before downloading the runbook."],
+  ];
+  if (data.scope) rows.push(["Scope", data.scope.label]);
   if (data.zero_extra_permissions) {
-    card.append(el("div", "SignOps needs zero extra Google Workspace permissions for this path.", "meta"));
+    rows.push(["Permissions", "SignOps needs zero extra Google Workspace permissions for this path."]);
   }
-  for (const w of data.warnings || []) card.append(el("div", `Warning: ${w}`, "meta"));
-  root.append(card);
+  for (const w of data.warnings || []) rows.push(["Warning", w]);
+  root.append(factsCard(`Rule: ${data.rule_description}`, rows));
 
   const btn = $("#serverRuleGoogleMarker");
   btn.textContent = data.marker.state === "set" ? "Rotate marker" : "Generate marker";

@@ -13,6 +13,11 @@ def test_muted_is_remapped_to_faint_text_after_basecoat():
     assert "opacity: 1" in css_rule(".brand-tag")
 
 
+def test_active_nav_icon_uses_brand_accent_not_basecoat_surface():
+    assert "var(--so-accent)" in css_rule(".tab.active .nav-icon")
+    assert "Basecoat remaps --accent" in read("styles.css")
+
+
 def test_overview_dark_preview_reuses_designer_remap():
     panels = code("dashboard-panels.js")
     assert "darkPreviewHtml" in panels
@@ -71,16 +76,36 @@ def test_directory_provider_card_is_compact_and_single_tenant():
     assert "chosenDirectoryProvider" in code("overview.js")
     assert "provider-card" in js and "provider-card" in css
     assert "Technical details" in js
+    assert "connect-advanced-chevron" in js
     assert "Safety limits" in js
     assert "provider-limits-row" in css
     assert "provider-sync-reason" in js
     assert "fmtAudit" in js
     assert 'statusPill(p.configured ? "Configured"' in js
     assert "Previous run while credentials were present" in js
+    assert "Change directory on Connect" in html
+    assert "Connect Microsoft 365 or Google Workspace" not in html.split('id="panel-sync"', 1)[1].split("</section>", 1)[0]
+    assert "priorProviderNote" in js
+    assert "factsCard" in js
+    assert "factsCard(`Rule:" in js
+    assert "provider-facts" in js
+    assert 'el("dl", "", "provider-facts")' in js
     form = html.split('<form id="serverRuleForm"', 1)[1].split("</form>", 1)[0]
     assert 'class="check"' in form
     assert 'name="legacy_marker_exception"' in form
     assert 'class="form-actions"' in form
+
+
+def test_signatures_preview_fades_the_cropped_bottom_edge():
+    css = read("console.css")
+    block = css[css.index(".sig-preview") : css.index(".sig-preview-empty")]
+    assert "overflow: hidden" in block
+    assert ".sig-preview::after" in css
+    assert "linear-gradient(to top" in css
+
+
+def test_bootstrap_activity_is_humanized():
+    assert 'bootstrap: "Workspace created"' in code("audit.js")
 
 
 @needs_node
@@ -106,3 +131,11 @@ def test_chosen_directory_provider_prefers_configured_then_latest_run():
     status["providers"][1]["configured"] = False
     chosen = run_js("overview.js", f"m.chosenDirectoryProvider({json.dumps(status)})")
     assert chosen["provider"] == "google"
+
+
+@needs_node
+def test_prior_provider_note_labels_other_idp_runs():
+    assert run_js("overview.js", 'm.priorProviderNote("google", "m365")') == " · previous provider"
+    assert run_js("overview.js", 'm.priorProviderNote("m365", "m365")') == ""
+    assert run_js("overview.js", 'm.priorProviderNote("google", "")') == ""
+    assert run_js("audit.js", 'm.auditLabel("bootstrap")') == "Workspace created"

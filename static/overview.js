@@ -58,6 +58,13 @@ export function providerLabel(dirStatus) {
   return p.label || ({ m365: "Microsoft 365", google: "Google Workspace" }[p.provider] || p.provider);
 }
 
+/** Mark a Recent runs row when it belongs to an IdP other than the chosen one. */
+export function priorProviderNote(runProvider, currentProvider) {
+  return currentProvider && runProvider && runProvider !== currentProvider
+    ? " · previous provider"
+    : "";
+}
+
 export function deliveryChannels(channels) {
   const all = channels.filter((c) => c.delivers);
   return { live: all.filter((c) => c.kind === "ok").length, total: all.length };
