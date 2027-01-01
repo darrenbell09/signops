@@ -1,6 +1,6 @@
 # Shared mailbox auto-sync post-build security & architecture review
 
-Scope: branch `cursor/shared-mailbox-auto-sync-7e0a` at **e872b00** against main **dd2b576**. Covers Graph auto-add of shared mailboxes **(A)** and opt-in Exchange delegate read **(B)**, checked against the §5 invariants in [shared-mailbox-auto-sync-prebuild-review.md](shared-mailbox-auto-sync-prebuild-review.md).
+Scope: branch `cursor/shared-mailbox-auto-sync-7e0a` against main **dd2b576**. The initial review was at **e872b00**. Later remediations and the incomplete final verdict are recorded below. Covers Graph auto-add of shared mailboxes **(A)** and opt-in Exchange delegate read **(B)**, checked against the §5 invariants in [shared-mailbox-auto-sync-prebuild-review.md](shared-mailbox-auto-sync-prebuild-review.md).
 
 Placeholders are `example.com` / `example.onmicrosoft.com` only.
 
@@ -59,15 +59,41 @@ The same review also recorded Medium/security follow-ups N3–N11 (unknown `acco
 | N3 | Existing rows with missing/null `accountEnabled` stay effectively seen. |
 | N4 | Exchange `UserMailbox` clears `sync` and `exchange` shared badges on an `m365` + `external_id` match. |
 | N5 | Delegate removal counts use the projected shared flags, including promotions that drop a delegate. |
-| N6 | Removal limit is based on current mapping count; removing every mapping always needs the override. |
-| N7 | Preview stores a plan fingerprint; confirm applies only when the fingerprint still matches. |
+| N6 | Removal limit is based on mappings for mailboxes in the Exchange plan; removing every mapping on those mailboxes always needs the override. An unrelated CSV mapping does not hide that wipe. |
+| N7 | Preview stores a plan fingerprint of organization, planned delegate ids, current SignOps mappings, and projected shared flags; confirm applies only when the fingerprint still matches. |
 | N8 | Upgrade backfill sets existing shared rows to `shared_mailbox_flag_source=manual`. |
 | N9 | Link is limited to shared rows, allows relink, and checks Graph when Microsoft 365 is configured. |
 | N10 | Manual delegate script stops on lookup errors other than not-found, and on SMTP index collisions. |
 | N11 | Grant script stops if role-assignment lookup fails, and allows only View-Only Recipients, the custom role, and the role group. |
-| N12 | After Graph has committed, a later Exchange/DB error leaves the run successful with `exchange_status=error`. |
+| N12 | After Graph has committed, a later Exchange/DB error rolls back the Exchange step, reloads the run, and leaves it successful with `exchange_status=error`. |
 
-Final re-review verdict: pending.
+## Remediation after ddcdba2
+
+A separate Claude Opus xhigh re-review of `ddcdba2` started and then errored before a verdict. Parent probes of that tip found confirm/wipe/fingerprint holes. Those holes, plus a remaining M12 actor gap, are fixed on this branch:
+
+| ID | Resolution |
+|---|---|
+| P1 | Confirm is stored only after a successful apply. A blocked removal does not mark the org confirmed, so a later scheduled run still previews. Regression: `test_blocked_confirm_does_not_mark_org_confirmed`. |
+| P2 | Wipe and removal-limit counts use mappings on mailboxes in the Exchange plan. Regression: `test_wipe_of_planned_mappings_ignores_unrelated_csv_mapping`. |
+| P3 | Preview fingerprint includes current SignOps mappings and projected shared flags. Confirm re-previews if IT edits delegates or Exchange changes a mailbox type. Regressions: `test_confirm_repreviews_when_current_delegates_changed`, `test_confirm_repreviews_when_projected_shared_flag_changes`. |
+| P4 | The directory lease is re-checked immediately before apply. Regression: `test_apply_refuses_when_lease_is_lost_before_write`. |
+| P5 | `POST /api/employees/{id}/link-m365` no longer re-runs joiner template rules. Regression: `test_link_m365_keeps_existing_template`. |
+| P6 | Grant script assigns `Exchange.ManageAsApp` only after Exchange role checks. Regression: `test_grant_script_assigns_manage_as_app_after_role_checks`. |
+| P7 | Scheduled Graph and Exchange audits use actor `scheduler`. Regression: `test_scheduled_exchange_and_graph_audits_use_scheduler_actor`. |
+
+## Final re-review verdict: **Incomplete**
+
+The required fresh, separate, read-only Claude Opus xhigh re-review of the final tip could not be started: the Cloud Agent usage limit blocked a new reviewer, and a retry of the earlier `ddcdba2` reviewer was also refused. This document therefore does **not** record an Opus Pass.
+
+Open items that keep PR #65 from being merge-ready on review grounds:
+
+| ID | Status |
+|---|---|
+| Required Opus xhigh re-review of the final tip | Not completed. H1–H5, O1–O3, M3–M13, and P1–P7 still need that independent verdict. |
+| N13 | Worker `Test-RecipientNotFound` still treats a broad `not found` message as a missing trustee. Not re-reviewed on the final tip. |
+| UI | Employees action buttons (`Link to Microsoft 365`, Why, Preview) are ghost-styled and clip in the table at normal widths. Connect Exchange copy appears only after Microsoft 365 is connected. |
+
+Parent checks on `b687e94` (not a substitute for the required Opus review) re-ran the earlier Exchange probes: first-run preview, total wipe, CSV-mapping wipe, blocked confirm, IT edits between preview and confirm, and projected-flag change all failed closed. Local pytest on the follow-up tip: 2099 passed, 1 skipped.
 
 ## 1. Result (initial review at e872b00): **Fail**
 

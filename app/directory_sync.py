@@ -128,7 +128,7 @@ def _flag_source(emp: models.Employee) -> str:
 
 
 def _apply_shared_mailbox_flags(
-    db: Session, org_id: int, emp: models.Employee, person
+    db: Session, org_id: int, emp: models.Employee, person, *, actor: str = "it-admin"
 ) -> bool:
     """Adjust is_shared_mailbox per sync policy; returns True if the flag changed."""
     before = bool(emp.is_shared_mailbox)
@@ -143,6 +143,7 @@ def _apply_shared_mailbox_flags(
                 "shared_mailbox_flag_changed",
                 f"email={emp.email} is_shared_mailbox=True->False source=graph_sync "
                 f"flag_source=sync clears_only",
+                actor=actor,
             )
     elif mode == "force":
         if not emp.is_shared_mailbox:
@@ -230,6 +231,7 @@ def run_sync(
                     run,
                     allow_deactivations=allow_deactivations,
                     allow_shared_creates=allow_shared_creates,
+                    actor=actor,
                 )
                 db.flush()
                 leases.assert_held_in(db, lease, ttl=lease_ttl())
@@ -391,6 +393,7 @@ def apply_snapshot(
     *,
     allow_deactivations: int = 0,
     allow_shared_creates: int = 0,
+    actor: str = "it-admin",
 ) -> None:
     source = snapshot.provider
     employees = db.query(models.Employee).filter(models.Employee.organization_id == org.id).all()
@@ -527,7 +530,7 @@ def apply_snapshot(
             if not emp.active:
                 emp.active = True
                 changed = True
-            if _apply_shared_mailbox_flags(db, org.id, emp, person):
+            if _apply_shared_mailbox_flags(db, org.id, emp, person, actor=actor):
                 changed = True
             if changed:
                 run.updated += 1

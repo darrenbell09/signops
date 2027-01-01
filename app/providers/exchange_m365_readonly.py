@@ -682,6 +682,7 @@ def apply_delegate_snapshot(
                             "shared_mailbox_flag_changed",
                             f"email={emp.email} is_shared_mailbox=False->True source=exchange "
                             f"flag_source=exchange external_id={plan.mailbox_external_id}",
+                            actor=actor,
                         )
                 elif plan.recipient_type == "UserMailbox" and plan.match_kind == "m365_ext":
                     if emp.is_shared_mailbox and flag_src in ("sync", "exchange"):
@@ -759,7 +760,9 @@ def run_exchange_delegate_step(
                 f"mailboxes={preview['mailboxes']} delegate_adds={preview['delegate_adds']} "
                 f"delegate_removes={preview['delegate_removes']}"
             )
-            services.audit(db, org.id, "exchange_delegate_preview", preview_detail)
+            services.audit(
+                db, org.id, "exchange_delegate_preview", preview_detail, actor=actor
+            )
             log.info("exchange delegate preview pending confirmation: %s", preview_detail)
             _set_delegates_previewed(db)
             _set_meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY, fingerprint)
@@ -788,7 +791,9 @@ def run_exchange_delegate_step(
                 f"exchange: would remove {removals} delegate mappings (limit {limit}); "
                 f"re-run with allow_delegate_removals={removals}"
             )
-            services.audit(db, org.id, "exchange_delegate_blocked", msg[:500])
+            services.audit(
+                db, org.id, "exchange_delegate_blocked", msg[:500], actor=actor
+            )
             db.flush()
             return "error", skipped_script, msg[:500]
         leases.assert_held_in(db, lease, ttl=lease_ttl)

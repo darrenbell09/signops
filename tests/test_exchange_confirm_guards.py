@@ -496,6 +496,94 @@ def test_exchange_step_error_finalizes_graph_run(client, admin_env, monkeypatch)
     assert any(p["email"] == "alex@acme.example" for p in people)
 
 
+def test_scheduled_exchange_and_graph_audits_use_scheduler_actor(
+    client, admin_env, monkeypatch
+):
+    from app import directory_sync
+    from app.providers.base import DirectoryPerson, DirectorySnapshot
+    import app.db as dbmod
+
+    class Fake:
+        name = "m365"
+
+        def fetch(self):
+            return DirectorySnapshot(
+                provider="m365",
+                people=[
+                    DirectoryPerson(
+                        email="board@example.com",
+                        external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                        account_enabled=True,
+                        is_shared_mailbox=False,
+                    )
+                ],
+                groups=[],
+                skipped=0,
+            )
+
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    get_settings.cache_clear()
+    monkeypatch.setattr(
+        exo,
+        "fetch_delegates",
+        lambda: _payload(
+            [
+                _mailbox(
+                    "board@example.com",
+                    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    [],
+                    "UserMailbox",
+                )
+            ]
+        ),
+    )
+    monkeypatch.setattr(exo, "configuration_issues", lambda s=None: [])
+    monkeypatch.setattr(
+        exo,
+        "status",
+        lambda **k: exo.ExchangeStatus(
+            state="unavailable",
+            enabled=True,
+            configured=True,
+            missing=(),
+            reason="",
+            organization="example.onmicrosoft.com",
+        ),
+    )
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            shared_mailbox_flag_source="sync",
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        db.add(board)
+        db.commit()
+        _clear_exchange_meta(db)
+        run = directory_sync.run_sync(db, org, Fake(), trigger="schedule")
+        assert run is not None
+        events = (
+            db.query(models.AuditEvent)
+            .filter(
+                models.AuditEvent.action.in_(
+                    ("exchange_delegate_preview", "shared_mailbox_flag_changed")
+                )
+            )
+            .all()
+        )
+        assert events
+        assert all(event.actor == "scheduler" for event in events)
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_grant_script_assigns_manage_as_app_after_role_checks():
     from pathlib import Path
 
