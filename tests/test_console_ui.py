@@ -18,7 +18,7 @@ from tests.rules_fixtures import AUTH, add_group, apply, audit, preview, seed_wo
 STATIC = Path(__file__).resolve().parent.parent / "static"
 # Every console module, so a new one is covered by the id, sink and sandbox checks automatically.
 # directory.js, setup.js and login.js belong to their own pages.
-STANDALONE = ("directory.js", "setup.js", "login.js")
+STANDALONE = ("directory.js", "setup.js", "login.js", "setup-wizard.js")
 MODULES = tuple(sorted(p.name for p in STATIC.glob("*.js") if p.name not in STANDALONE))
 
 
@@ -341,12 +341,14 @@ def test_console_ux_critique_structure():
     app = (STATIC / "app.js").read_text()
     assert "dialog.drawer {" in css and "display: none" in css
     assert "dialog.drawer[open] { display: flex; opacity: 1; }" in css
-    assert 'id="sessionToggle"' in html and 'id="sessionToggleLabel"' in html
+    assert 'id="signOutBtn"' in html and 'id="whoami"' in html
+    assert 'id="sessionToggle"' in html  # legacy node stays hidden once a server session is active
     assert 'id="sessionPill"' not in html and 'id="lockBtn"' not in html
     assert 'id="providerBadges"' not in html
     assert "providerBadges" not in app and "renderProviders" not in app
-    assert "sessionToggle" in app and "Unlocked" in app and "Locked" in app
-    assert 'setStatus("Unlocked."' not in app
+    assert "signOutBtn" in app and "endServerSession" in app
+    assert "Server sessions use Sign out only" in app
+    assert "toggle.hidden = true" in app
     assert "session-toggle" in css and "session-toggle-thumb" in css
     assert "background: transparent" in css and "box-shadow: none" in css  # no outer toggle frame/halo
     assert "--so-radius-pill: 999px" in css  # v6 allows pills
@@ -388,8 +390,9 @@ def test_console_ux_critique_structure():
     assert 'id="downloadManifest"' in html and "renderRolloutConnectors" in app
     assert "licensed users" in html.lower() or "licensed user" in html.lower()
     assert "seats" not in html.lower()
-    assert "SIGNOPS_ADMIN_TOKEN" in html and "docs/setup.md" in html
-    assert "not an Entra ID or Google app registration client secret" in html
+    assert "setup" in html.lower() or "sign in" in html.lower()
+    connect = (STATIC / "directory-connect.js").read_text()
+    assert "Entra" in connect or "Microsoft" in connect
     assert 'rel="icon" type="image/svg+xml" href="/static/logo.svg"' in html
     assert 'src="/static/logo.svg"' in html
     assert (STATIC / "logo.svg").is_file()

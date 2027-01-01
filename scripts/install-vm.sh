@@ -22,7 +22,6 @@ BACKUP_DIR="/var/backups/signops"
 BACKUP_KEEP_DAYS="7"
 DATA_DIR="/var/lib/signops/data"
 ENV_FILE="/etc/signops/signops.env"
-TOKEN_FILE="/root/signops-setup-code"
 DRY_RUN=0
 SOURCE_URL=""
 
@@ -133,12 +132,6 @@ chmod 700 "$BACKUP_DIR"
 chown -R 10001:10001 "$DATA_DIR"
 chmod 750 "$DATA_DIR"
 
-if [[ ! -f "$TOKEN_FILE" ]]; then
-  openssl rand -hex 24 > "$TOKEN_FILE"
-fi
-chmod 600 "$TOKEN_FILE"
-SETUP_TOKEN="$(tr -d '\n' < "$TOKEN_FILE")"
-
 PUBLIC_HOST="${DOMAIN}"
 if [[ -z "$PUBLIC_HOST" ]]; then
   PUBLIC_HOST="${PUBLIC_IP}"
@@ -157,7 +150,6 @@ cat > "$ENV_FILE" <<EOF
 DATABASE_URL=sqlite:////app/data/signops.db
 PUBLIC_BASE_URL=${PUBLIC_BASE_URL}
 ALLOWED_HOSTS=${PUBLIC_HOST}
-SIGNOPS_SETUP_TOKEN=${SETUP_TOKEN}
 SIGNOPS_TRUSTED_PROXIES=${PROXY_IP}
 EOF
 chmod 600 "$ENV_FILE"
@@ -227,7 +219,9 @@ EOF
 chmod 700 /etc/cron.daily/signops-backup
 
 echo "HTTPS address: ${PUBLIC_BASE_URL}"
-echo "Setup code: ${SETUP_TOKEN}"
-echo "Save the setup code in a password manager. It is also stored in ${TOKEN_FILE}."
+echo "Open /setup and enter the one-time setup code from the SignOps container log:"
+echo "  docker logs signops 2>&1 | grep -F 'SignOps setup code' | tail -1"
+echo "Because SIGNOPS_TRUSTED_PROXIES is set, loopback unlock without a code is disabled."
+echo "Recovery later: docker exec signops python -m app.recover_signin --yes"
 echo "Turn on provider snapshots or backups for this VM if they are not already on."
 echo "Copy ${BACKUP_DIR} off this server. A backup that stays only on this disk is lost with the disk."

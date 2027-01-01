@@ -10,9 +10,10 @@ import pytest
 
 from app.providers.deploy_gmail import GMAIL_SCOPE, GmailDeployProvider
 from tests.directory_fixtures import decode_jwt, key_pem, make_key
+from tests.session_fixtures import enable_admin_session
 
-ADMIN = "admin-token-for-gmail-tests-0123456789"
-AUTH = {"Authorization": f"Bearer {ADMIN}"}
+ADMIN = "leftover-admin-token-for-gmail-tests-0123456789"
+AUTH = {}  # Phase 6: session cookie via enable_admin_session; bearer tokens refused
 OLD_SIG = '<div>Old signature +1 555 0100 PRIVATE-OLD-SIG</div>'
 
 
@@ -112,11 +113,8 @@ def key_file(tmp_path):
 
 @pytest.fixture()
 def env(client, monkeypatch, key_file):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE", str(key_file))
-    from app.config import get_settings
-
-    get_settings.cache_clear()
+    enable_admin_session(client, monkeypatch)
     return client
 
 
@@ -205,12 +203,11 @@ def push(client, run_id, confirm):
 # ---- access control --------------------------------------------------------
 
 
-def test_gmail_endpoints_need_admin_token(client, monkeypatch, key_file):
-    assert client.get("/api/gmail/status").status_code == 503  # no token configured: disabled
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
+def test_gmail_endpoints_need_signed_in_admin(client, monkeypatch, key_file):
+    monkeypatch.setenv("GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE", str(key_file))
     from app.config import get_settings
-
     get_settings.cache_clear()
+    assert client.get("/api/gmail/status").status_code in {401, 503}
     for method, path in [
         ("get", "/api/gmail/status"),
         ("post", "/api/gmail/preview"),
@@ -218,16 +215,19 @@ def test_gmail_endpoints_need_admin_token(client, monkeypatch, key_file):
         ("get", "/api/gmail/runs"),
         ("get", "/api/gmail/runs/1"),
     ]:
-        assert getattr(client, method)(path).status_code == 401
-        assert getattr(client, method)(path, headers={"Authorization": "Bearer nope"}).status_code == 401
+        assert getattr(client, method)(path, headers={"Authorization": f"Bearer {ADMIN}"}).status_code == 401
+    enable_admin_session(client, monkeypatch)
+    assert client.get("/api/gmail/status").status_code == 200
+    # Bearer leftovers are still refused even with a valid session.
+    assert client.get("/api/gmail/status", headers={"Authorization": f"Bearer {ADMIN}"}).status_code == 401
 
 
-def test_gmail_key_alone_makes_token_mandatory(client, monkeypatch, key_file):
+def test_gmail_key_alone_does_not_open_console(client, monkeypatch, key_file):
     monkeypatch.setenv("GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE", str(key_file))
     from app.config import get_settings
 
     get_settings.cache_clear()
-    assert client.get("/api/employees").status_code == 503
+    assert client.get("/api/employees").status_code in {401, 503}
 
 
 def test_status_lists_scope_and_env_names_only(env, key_file):
@@ -241,10 +241,7 @@ def test_status_lists_scope_and_env_names_only(env, key_file):
 
 
 def test_not_configured_is_clear(client, monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    from app.config import get_settings
-
-    get_settings.cache_clear()
+    enable_admin_session(client, monkeypatch)
     res = preview(client)
     assert res.status_code == 400 and "GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE" in res.json()["detail"]
 

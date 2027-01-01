@@ -1,5 +1,7 @@
 # SignOps admin UI redesign plan
 
+> **Phase 6 (v0.6.0) pointer:** console auth is IT sign-in only; setup tokens and shared admin tokens were removed. See [`docs/PROJECT_PLAN.md`](../PROJECT_PLAN.md) Phase 6 and [`docs/security/phase6-signin-only-prebuild-review.md`](../security/phase6-signin-only-prebuild-review.md).
+
 This plan covers the redesign of the SignOps admin console (`static/`). Information architecture, flows, screens and the button inventory come from the Studio redesign brief. The visual direction comes from the approved `signops-designer` prototype (PR #1 in that repository) and replaces the brief's styling.
 
 Copy rules for every PR: say "licensed users"; do not name competing products; keep personal and employer names out of docs and UI copy.

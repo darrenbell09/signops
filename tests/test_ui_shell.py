@@ -100,7 +100,7 @@ def test_new_modules_use_the_shared_auth_path(name):
 
 
 def test_public_paths_and_fail_closed_are_unchanged(client):
-    assert {"/", "/directory", "/api/health", "/favicon.ico"} <= PUBLIC_PATHS
+    assert {"/setup", "/login", "/api/health", "/favicon.ico"} <= PUBLIC_PATHS
     assert client.get("/api/org").status_code in (401, 503)
 
 
@@ -129,7 +129,8 @@ def test_hash_routes_only_accept_known_panels():
     assert run_js("shell.js", f'm.hashForRoute("sync", "#directory")') == "sync"
 
 
-def test_standalone_setup_pages_skip_the_sidebar_grid():
-    for page in ("setup.html", "login.html"):
-        assert '<main class="shell"' in read(page)
+def test_standalone_setup_pages_skip_the_sidebar_grid(client):
+    for path in ("/setup", "/login"):
+        html = client.get(path).text
+        assert '<main class="login-main"' in html, path
     assert "main.shell { display: block;" in read("styles.css")

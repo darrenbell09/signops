@@ -37,23 +37,21 @@ Background and sources: [`phase2-permissions.md`](phase2-permissions.md) (permis
 
 ## 0. Before you start: protect the SignOps host
 
-1. Generate an admin token and put it in the environment:
+1. **Console access is IT sign-in only** (Microsoft Entra ID or Google Workspace). There is no
+   shared admin token. First-run setup uses a one-time code in the server log or loopback unlock;
+   reopen sign-in settings with `python -m app.recover_signin` on the host (Docker:
+   `docker compose exec signops python -m app.recover_signin`).
 
-   ```bash
-   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-   # then set SIGNOPS_ADMIN_TOKEN=<that value> in the service environment, not in git
-   ```
+   What that means:
 
-   What the token does:
-
-   - **Every management API route needs it** (or IT sign-in via `SSO_PROVIDERS`): roster
+   - **Every management API route** needs a signed-in IT session after setup: roster
      (`/api/employees`), bulk export, audit log, CSV import, directory sync, and all
-     create/update routes. Without a token and without SSO the console **fails closed**
+     create/update routes. Without configured IT sign-in the console **fails closed**
      (HTTP 503) — including local CSV-only installs. Only the page shells (`/`, and `/directory`, which redirects into the console),
      static files, `/api/health` and the public signature images under `/assets/...`
      (email recipients must be able to load them) stay open.
-   - **Directory sync** (`/api/directory/*`) also uses the same guard. Synced data can only
-     exist on an install that has a token or IT sign-in.
+   - **Directory sync** (`/api/directory/*`) uses the same guard. Synced data can only exist on
+     an install where setup finished with IT sign-in configured.
    - **Images are PNG, JPEG, GIF or WebP only.** An upload is typed by its bytes, not by its
      filename or declared type; the stored file takes that type's extension (SVG and anything
      else is refused). `/assets/...` serves a file only as its stored type, with `nosniff`, an
@@ -63,19 +61,14 @@ Background and sources: [`phase2-permissions.md`](phase2-permissions.md) (permis
      stored before that check is left out of signatures. Uploads are capped at 2 MB (413, enforced
      while the upload streams in). `/assets/...` never follows a symlink, and answers `HEAD`
      with the same headers as `GET`.
-   - The console (`/`, including Directory sync at `/#sync`; `/directory` redirects there) asks for the token, keep it only in that browser
-     tab's memory, and send it as an `Authorization: Bearer` header. Because it is a header and
-     not a cookie, another website cannot make your browser send it (no CSRF).
-   - A token shorter than 24 characters **fails closed**: protected routes return 503 until it
-     is fixed.
    - **API docs** (`/docs`, `/redoc`, `/openapi.json`) are off by default. Setting
-     `ENABLE_API_DOCS=true` serves them only to an authenticated admin (same bearer or IT
-     sign-in as other API routes); they are never public.
+     `ENABLE_API_DOCS=true` serves them only to a signed-in admin; they are never public.
+   - Leftover `SIGNOPS_ADMIN_TOKEN`, `SSO_ALLOW_ADMIN_TOKEN`, and `SIGNOPS_SETUP_TOKEN` environment
+     variables are ignored (logged once without values).
 
 2. Keep SignOps on `127.0.0.1` (`uvicorn app.main:app --host 127.0.0.1 --port 8742`) or behind a
-   TLS reverse proxy restricted to IT. The token is a single shared secret, not per-user sign-in,
-   so do not expose SignOps to the internet. For per-person sign-in with your Microsoft or
-   Google accounts, roles and named audit entries, turn on IT sign-in (section 6).
+   TLS reverse proxy restricted to IT. Configure IT sign-in during setup or in section 6 before
+   exposing the console broadly.
    SignOps rejects requests whose `Host` header is not the host of `PUBLIC_BASE_URL`,
    `localhost`, `127.0.0.1` or `::1` (DNS-rebinding protection). Behind a proxy with another
    hostname, add it to `ALLOWED_HOSTS` (comma-separated).
@@ -154,7 +147,7 @@ M365_CLIENT_CERT_PATH=/etc/signops/signops-m365.pem
 # M365_CLIENT_SECRET=...          # fallback; prefer the certificate
 ```
 
-Then open Directory sync at `/#sync`, unlock with the admin token, and click **Sync now** for Microsoft 365.
+Then sign in, open Directory sync at `/#sync`, and click **Sync now** for Microsoft 365.
 
 What sync does: users without a mailbox (`mail` empty), disabled accounts and guests are
 skipped. Paging follows `@odata.nextLink` (only to `graph.microsoft.com`); 429/503/504 responses
@@ -389,8 +382,8 @@ GMAIL_PUSH_SERVICE_ACCOUNT_KEY_FILE=/etc/signops/signops-gmail-push.json
 # GMAIL_BLOCK_HTTP_LINKS=true         # reject plain http:// links (false = allow, flag only)
 ```
 
-Setting a push key also makes `SIGNOPS_ADMIN_TOKEN` mandatory (section 0). All Gmail push
-endpoints require the admin token, and they are disabled while no token is set.
+Gmail push endpoints require a signed-in admin session (section 0). They stay disabled until IT
+sign-in is configured and setup has finished.
 
 ### 3.5 How a push works
 
@@ -490,10 +483,9 @@ stored after each push, so the next preview still shows the mailbox as `unchange
   Google's `orgunits.list` never returns, is mirrored as `/` so users placed there (often the
   first admin) belong to an OU too.
 - **Scheduled sync (optional, off by default).** Set `DIRECTORY_SYNC_SCHEDULE_MINUTES` (15 to
-  10080) and `DIRECTORY_SYNC_SCHEDULE_PROVIDERS` (e.g. `google`), or call
-  `POST /api/directory/sync/{provider}` from cron with the admin token. The in-app schedule
-  also needs a guard on the directory data: IT sign-in (section 6) or `SIGNOPS_ADMIN_TOKEN`;
-  with sign-in on it doesn't need the break-glass token. Scheduled runs never
+  10080) and `DIRECTORY_SYNC_SCHEDULE_PROVIDERS` (e.g. `google`). The built-in scheduler runs
+  inside SignOps once IT sign-in is configured; there is no external cron + bearer token path.
+  Scheduled runs never
   override the mass-deactivation guard and never apply rule drift. A failed scheduled run is
   retried only after a full cadence (up to 7 days at the maximum); run a manual sync to retry
   sooner. Settings are read at startup, so changing any of them needs a restart of every
@@ -548,10 +540,10 @@ Run a single-user push first, then a pilot group of 10-20 licensed users.
 
 ---
 
-## 6. IT sign-in (Phase 2e, optional)
+## 6. IT sign-in (Phase 2e; required for the console)
 
-IT sign-in replaces the shared admin token in the console with each person's own Microsoft or
-Google account. It's off until `SSO_PROVIDERS` is set. Design and threat model:
+The console uses each person's own Microsoft or Google account. Configure it during first-run
+setup or with `SSO_PROVIDERS` in the environment. Design and threat model:
 [`phase2-it-signin.md`](phase2-it-signin.md).
 
 What changes once it's on:
@@ -563,12 +555,12 @@ What changes once it's on:
   (`/api/admins`), or, on Entra, people assigned the `SignOps.Admin` / `SignOps.Viewer` app role.
   Viewers can look at everything but change nothing.
 - Every audit entry names the person (`it.admin@example.org`) instead of `it-admin`.
-- **The admin token is refused** unless you set `SSO_ALLOW_ADMIN_TOKEN=true`. Set it only if you
-  need break-glass access or automation, for example a cron job calling
-  `POST /api/directory/sync/{provider}` with the token. Token use is audited as `admin-token`.
-  Signed-in admins can run directory sync, rules and Gmail push without the token.
+- There is **no shared admin token** or break-glass bearer (removed in v0.6.0). Signed-in admins
+  run directory sync, rules apply, and Gmail push from the console; the in-app scheduler uses the
+  same server-side guard.
 - If the sign-in settings are incomplete or invalid, every protected route answers 503 naming
-  the variable to fix (never its value). An allowed admin token still works, so you can get in.
+  the variable to fix (never its value). Run `python -m app.recover_signin` to reopen setup if you
+  need to fix IdP settings.
 
 Sign-in uses a **separate** app registration from directory sync and needs **no** Graph
 application permission or Google API scope: it only reads who signed in.
@@ -653,8 +645,9 @@ console access yet: list admins in `SSO_ADMIN_EMAILS` or add them in the console
 
 ### 6.5 Turning it off, revoking
 
-- Unset `SSO_PROVIDERS` and restart: the console goes back to the admin token. Existing sessions
-  stop working at once.
+- Unset `SSO_PROVIDERS` and restart: the console **closes** (fail closed). It does **not** fall
+  back to a shared admin token. Existing sessions stop working at once. Use
+  `python -m app.recover_signin` to configure sign-in again.
 - To lock one person out **now**:
   1. Stop new sign-ins at the source: remove their `SignOps.Admin` / `SignOps.Viewer` app role
      in Entra, take them out of `SSO_ADMIN_EMAILS` (restart), and/or disable the account at
@@ -996,9 +989,9 @@ You can assign delegates in **People → Delegates**, via the admin API, or with
   -SharedMailboxesOnly -SkipSharedFlag
 ```
 
-Admin token: `-AdminToken` (SecureString or string) or `$env:SIGNOPS_ADMIN_TOKEN`. The script
-never prints or logs the token. `SignOpsUrl` must be `https` unless the host is `localhost` /
-`127.0.0.1`.
+This script no longer uploads delegates with an admin token (removed in v0.6.0). Use the console
+**People › Delegates** while signed in, or server-side `M365_EXCHANGE_DELEGATE_SYNC` on the
+SignOps host. `SignOpsUrl` must be `https` unless the host is `localhost` / `127.0.0.1`.
 
 When a shared mailbox exists in Exchange but not yet in SignOps, the script can create it with
 `POST /api/employees/shared-mailbox` (`source=m365`, `external_id` = Entra object id). Use

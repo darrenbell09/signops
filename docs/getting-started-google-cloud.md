@@ -26,8 +26,8 @@ This path uses **Open in Cloud Shell** and a guided tutorial. It does not use a 
 4. Wait for the deploy script to finish.  
    Screenshot placeholder: script finished.
 
-5. Copy the `run.app` address and the setup code.  
-   Screenshot placeholder: Cloud Shell output.
+5. Copy the `run.app` address from the script output. Open **Cloud Run → signops → Logs** and search for `SignOps setup code`. Recovery: `python -m app.recover_signin` in the running container.  
+   Screenshot placeholder: Cloud Shell output and log line.
 
 6. Open the HTTPS address. Enter the setup code and finish the in-app wizard.  
    Screenshot placeholder: SignOps setup unlock screen.

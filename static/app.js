@@ -1,5 +1,5 @@
 import {
-  $, $$, api, button, download, el, endSession, jsonBody, num, onAuthLost, option, plural, rawFetch, reloadWhenRestored, sandboxFrame, setCsrf, setStatus, setToken, SIGN_OUT_FAILED,
+  $, $$, api, button, download, el, endSession, jsonBody, num, onAuthLost, option, plural, rawFetch, reloadWhenRestored, sandboxFrame, setCsrf, setStatus, SIGN_OUT_FAILED,
 } from "./common.js";
 import { clearPreviewCache, discardDraft, draftChanges, fillPreview, initRules, loadRules, openExplain, ruleLabel, rulesSnapshot, rulesAvailable, showRules } from "./rules.js";
 import { activeRoute, initShell, revealConsole, routeCommands, showRoute } from "./shell.js";
@@ -28,11 +28,9 @@ let state = {
   brandKits: [],
   lastHtml: "",
   lastPlain: "",
-  rulesEnabled: false, // 2c routes need SIGNOPS_ADMIN_TOKEN configured on the server
+  rulesEnabled: false, // management APIs need IT sign-in
   peoplePage: 1,
   sessionUnlocked: false,
-  localSession: false,
-  localLogin: false,
   previewIsSample: false,
   templatePreviewVariant: "full",
   outlookAddin: "off",
@@ -245,37 +243,22 @@ initRules({
   },
 });
 
-// 401/403 anywhere: the token or IT sign-in session is missing, wrong or expired. Drafts stay in memory.
+// 401/403 anywhere: the IT sign-in session is missing, wrong or expired. Drafts stay in memory.
 onAuthLost((status) => {
   if (!state.adminRequired) return;
-  if (state.localSession) {
-    // A first-admin session is always an admin, so only a 401 means it has ended.
-    if (status !== 401 || !state.sessionUnlocked) return;
-    setCsrf("");
-    $("#whoami").hidden = true;
-    $("#whoamiName").textContent = "";
-    setSessionUnlocked(false);
-    if (!$("#builderRoot").hidden) closeVisualDesigner();
-    for (const dlg of $$("dialog[open]")) dlg.close();
-    document.body.classList.add("is-locked");
-    $(".console-nav").inert = true;
-    $("#authForm").hidden = false;
-    $("#localLoginLink").hidden = !state.localLogin;
-    setStatus("Your session ended. Sign in again (unsaved edits stay in this tab until you leave it).", "err");
-    return;
-  }
-  setToken("");
+  if (status !== 401 || !state.sessionUnlocked) return;
   setCsrf("");
+  $("#whoami").hidden = true;
+  $("#whoamiName").textContent = "";
   setSessionUnlocked(false);
-  if (state.sso) {
-    $("#whoami").hidden = true;
-    $("#signinBox").hidden = false;
-    if (state.tokenAccepted) $("#authForm").hidden = false;
-    setStatus("Your session ended. Sign in again (unsaved edits stay in this tab until you leave it).", "err");
-    return;
-  }
-  $("#authForm").hidden = false;
-  setStatus("Admin token required. Unlock to manage assignment rules.", "err");
+  if (!$("#builderRoot").hidden) closeVisualDesigner();
+  for (const dlg of $$("dialog[open]")) dlg.close();
+  document.body.classList.add("is-locked");
+  $(".console-nav").inert = true;
+  const unsaved = "Unsaved changes on this page will be lost.";
+  const msg = `Your session ended. Sign in again. ${unsaved}`;
+  setStatus(msg, "err");
+  window.location.replace("/login?reason=session_expired");
 });
 
 function setSessionUnlocked(unlocked) {
@@ -292,21 +275,8 @@ function setSessionUnlocked(unlocked) {
     closeInspector();
   } else if (state.org) reloadActiveScreen();
   const toggle = $("#sessionToggle");
-  const label = $("#sessionToggleLabel");
-  // Server sessions use Sign out only; the lock toggle is for in-memory admin-token unlock.
-  if (!state.adminRequired || !$("#whoami").hidden) {
-    toggle.hidden = true;
-    return;
-  }
-  toggle.hidden = false;
-  toggle.classList.toggle("is-unlocked", !!unlocked);
-  toggle.classList.toggle("is-locked", !unlocked);
-  toggle.setAttribute("aria-pressed", unlocked ? "true" : "false");
-  toggle.setAttribute(
-    "aria-label",
-    unlocked ? "Unlocked — click to lock" : "Locked — click to unlock",
-  );
-  label.textContent = unlocked ? "Unlocked" : "Locked";
+  // Server sessions use Sign out only.
+  toggle.hidden = true;
 }
 
 let signingOut = false;
@@ -326,7 +296,7 @@ async function endServerSession() {
     }))) return;
     let next;
     try {
-      next = await endSession(state.localSession);
+      next = await endSession();
     } catch {
       setStatus(SIGN_OUT_FAILED, "err");
       return;
@@ -340,47 +310,6 @@ async function endServerSession() {
     signingOut = false;
   }
 }
-
-async function lockOrSignOutSession() {
-  if (!$("#whoami").hidden || state.localSession) {
-    await endServerSession();
-    return;
-  }
-  setToken("");
-  setCsrf("");
-  setSessionUnlocked(false);
-  if (state.sso) $("#signinBox").hidden = false;
-  if (state.tokenConfigured && state.tokenAccepted !== false) {
-    $("#authForm").hidden = false;
-  }
-  setStatus(
-    state.tokenConfigured
-      ? "Admin session locked. Enter the token again to continue."
-      : "Signed out. Sign in again to continue.",
-    "ok",
-  );
-}
-
-function openUnlockPrompt() {
-  if (state.sso) {
-    $("#signinBox").hidden = false;
-    $("#signinBox").scrollIntoView({ block: "nearest" });
-  }
-  if (state.tokenConfigured && state.tokenAccepted !== false) {
-    const form = $("#authForm");
-    form.hidden = false;
-    form.querySelector('input[name="token"]')?.focus();
-  }
-}
-
-$("#sessionToggle").addEventListener("click", () => {
-  if (!state.adminRequired) return;
-  if (state.sessionUnlocked) {
-    lockOrSignOutSession();
-    return;
-  }
-  openUnlockPrompt();
-});
 
 function normalizeHex(value) {
   const v = String(value || "").trim();
@@ -1839,7 +1768,7 @@ $("#bulkExport").addEventListener("click", async () => {
 async function startSignIn() {
   const config = await api("/auth/config");
   if (!config.ready) {
-    setStatus("IT sign-in is misconfigured on this server. Check the server log.", "err");
+    window.location.replace("/login?reason=misconfigured");
     return false;
   }
   const res = await rawFetch("/auth/me");
@@ -1853,29 +1782,8 @@ async function startSignIn() {
     if (me.role !== "admin") setStatus("You have read-only access. Ask an IT admin if you need to make changes.");
     return true;
   }
-  const buttons = $("#signinButtons");
-  buttons.replaceChildren();
-  for (const p of config.providers) {
-    const link = el("a", `Sign in with ${p.label}`, "btn primary", { href: `/auth/login/${encodeURIComponent(p.id)}` });
-    buttons.append(link, " ");
-  }
-  $("#signinBox").hidden = false;
-  setSessionUnlocked(false);
+  window.location.replace("/login");
   return false;
-}
-
-async function startLocalSession() {
-  const res = await rawFetch("/api/local-session");
-  if (!res.ok) return false;
-  const me = await res.json();
-  setCsrf(me.csrf_token);
-  state.localSession = true;
-  state.rulesEnabled = true;
-  $("#whoamiName").textContent = `${me.email} · Admin`;
-  $("#whoami").hidden = false;
-  setSessionUnlocked(true);
-  await loadAll();
-  return true;
 }
 
 $("#signOutBtn").addEventListener("click", endServerSession);
@@ -1885,45 +1793,22 @@ async function start() {
   const health = await api("/api/health");
   state.adminRequired = health.admin_required;
   state.sso = !!health.sso_enabled;
-  state.tokenConfigured = !!health.admin_token_configured;
-  state.tokenAccepted = health.admin_token_accepted !== false;
-  state.rulesEnabled = state.tokenConfigured || state.sso;
+  state.rulesEnabled = state.sso;
   state.outlookAddin = health.outlook_addin || "off";
-  state.localLogin = !!health.local_login;
   if (!health.admin_required) {
     setSessionUnlocked(true);
     return loadAll();
   }
   setSessionUnlocked(false);
-  const form = $("#authForm");
-  $("#localLoginLink").hidden = !state.localLogin;
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    state.localSession = false;
-    setToken(form.token.value);
-    form.token.value = "";
-    try {
-      await loadAll();
-      form.hidden = true;
-      setSessionUnlocked(true);
-      setStatus(""); // session state lives in the header toggle; reserve banners for real feedback
-    } catch (err) {
-      setToken("");
-      setSessionUnlocked(false);
-      form.hidden = false;
-      setStatus(err.status === 401 ? "That admin token was not accepted." : err.message, "err");
-    }
-  });
-  // Same order as the server gate: a first-admin session wins over an IT sign-in session.
-  if (state.localLogin && (await startLocalSession())) return;
-  if (state.sso) {
-    if (await startSignIn()) return;
-    if (!state.tokenAccepted || !health.admin_token_configured) return;
-  } else if (!health.admin_token_configured && !state.localLogin) {
-    setStatus("SIGNOPS_ADMIN_TOKEN must be set on the server before this console can be used.", "err");
+  if (health.setup_required && !state.sso) {
+    window.location.replace("/setup");
     return;
   }
-  form.hidden = false;
+  if (!state.sso) {
+    window.location.replace("/login?reason=not_configured");
+    return;
+  }
+  await startSignIn();
 }
 
 start().catch((err) => setStatus(err.message, "err"));

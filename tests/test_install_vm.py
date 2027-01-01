@@ -21,7 +21,8 @@ def run_installer(*args: str) -> subprocess.CompletedProcess[str]:
 def test_installer_is_executable_and_shellcheck_clean():
     assert SCRIPT.is_file()
     text = SCRIPT.read_text(encoding="utf-8")
-    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "SIGNOPS_SETUP_TOKEN" not in text
+    assert "SignOps setup code" in text or "recover_signin" in text
     assert "chmod 600" in text
     assert "sqlite:////app/data/signops.db" in text
     assert "PasswordAuthentication" not in text

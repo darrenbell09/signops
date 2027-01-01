@@ -1,7 +1,10 @@
 # Phase 2e: IT sign-in for the admin console (design)
 
-Status: implemented on `feature/it-signin`. **Off by default.** An install that does not set
-`SSO_PROVIDERS` behaves exactly as before: one shared `SIGNOPS_ADMIN_TOKEN`.
+Status: implemented on `feature/it-signin`. **Phase 6 (v0.6.0):** IT sign-in is required for the
+console; the shared `SIGNOPS_ADMIN_TOKEN` and `SSO_ALLOW_ADMIN_TOKEN` break-glass path were
+removed. See [`PROJECT_PLAN.md`](PROJECT_PLAN.md) Phase 6 and
+[`security/phase6-signin-only-prebuild-review.md`](security/phase6-signin-only-prebuild-review.md).
+The sections below that describe token-only or break-glass behavior are historical for pre–v0.6.0.
 
 ## Why
 

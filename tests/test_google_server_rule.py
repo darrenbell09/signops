@@ -171,9 +171,15 @@ def test_google_flag_off_is_404(env):
         assert env.get(path, headers=_auth()).status_code == 404
 
 
-def test_google_needs_admin(on):
-    assert on.get("/api/server-rule/google").status_code in (401, 403)
-    assert on.get("/api/server-rule/google/bundle").status_code in (401, 403)
+def test_google_needs_admin(client, monkeypatch):
+    from app.config import get_settings
+    from tests.session_fixtures import configure_sso
+
+    configure_sso(monkeypatch)
+    monkeypatch.setenv("SERVER_RULE_ENABLED", "true")
+    get_settings.cache_clear()
+    assert client.get("/api/server-rule/google").status_code in (401, 403)
+    assert client.get("/api/server-rule/google/bundle").status_code in (401, 403)
 
 
 def test_google_preview_missing_marker_and_notice(on):

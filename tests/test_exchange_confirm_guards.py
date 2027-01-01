@@ -8,14 +8,6 @@ from app.config import get_settings
 from app.providers import exchange_m365_readonly as exo
 
 
-@pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
 def _enable_exchange(monkeypatch, payload_fn):
     monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
     monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")

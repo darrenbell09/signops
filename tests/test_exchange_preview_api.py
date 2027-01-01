@@ -7,16 +7,7 @@ from app.config import get_settings
 from app.providers import exchange_m365_readonly as exo
 
 
-ADMIN = "admin-token-for-tests-0123456789abcdef"
-AUTH = {"Authorization": f"Bearer {ADMIN}"}
-
-
-@pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
+from tests.session_fixtures import configure_sso
 
 
 def _payload(mailboxes):
@@ -24,7 +15,7 @@ def _payload(mailboxes):
 
 
 def test_exchange_grant_script_endpoint(client, admin_env):
-    res = client.get("/api/connect/m365/exchange-grant-script", headers=AUTH)
+    res = client.get("/api/connect/m365/exchange-grant-script")
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is True
@@ -34,15 +25,16 @@ def test_exchange_grant_script_endpoint(client, admin_env):
     assert "BEGIN RSA" not in body["script"]
 
 
-def test_exchange_preview_requires_admin(client, admin_env):
+def test_exchange_preview_requires_admin(client, monkeypatch):
+    configure_sso(monkeypatch)
     res = client.get("/api/directory/exchange/preview")
-    assert res.status_code in (401, 403)
+    assert res.status_code == 401
 
 
 def test_exchange_preview_disabled_returns_400(client, admin_env, monkeypatch):
     monkeypatch.delenv("M365_EXCHANGE_DELEGATE_SYNC", raising=False)
     get_settings.cache_clear()
-    res = client.get("/api/directory/exchange/preview", headers=AUTH)
+    res = client.get("/api/directory/exchange/preview")
     assert res.status_code == 400
     assert "disabled" in res.json()["detail"].lower()
 
@@ -118,7 +110,7 @@ def test_exchange_preview_lists_adds_and_confirm_gate(client, admin_env, monkeyp
         db.commit()
         assert status == "preview"
 
-        res = client.get("/api/directory/exchange/preview", headers=AUTH)
+        res = client.get("/api/directory/exchange/preview")
         assert res.status_code == 200
         body = res.json()
         assert body["ok"] is True
@@ -216,7 +208,7 @@ def test_exchange_preview_permission_pill_prefers_send_as(client, admin_env, mon
         db.commit()
         assert exo.run_exchange_delegate_step(db, org, lease=type("L", (), {})(), lease_ttl=300)[0] == "preview"
         db.commit()
-        body = client.get("/api/directory/exchange/preview", headers=AUTH).json()
+        body = client.get("/api/directory/exchange/preview").json()
         add = body["adds"][0]
         assert add["permission"] == "Send As"
     finally:
@@ -292,7 +284,7 @@ def test_exchange_preview_includes_user_mailbox_delegates(client, admin_env, mon
         db.commit()
         assert exo.run_exchange_delegate_step(db, org, lease=type("L", (), {})(), lease_ttl=300)[0] == "preview"
         db.commit()
-        body = client.get("/api/directory/exchange/preview", headers=AUTH).json()
+        body = client.get("/api/directory/exchange/preview").json()
         add = next(a for a in body["adds"] if a["delegate_email"] == "alice@example.com")
         assert add["mailbox_email"] == "ceo@example.com"
         assert add["permission"] == "Send on Behalf"

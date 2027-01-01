@@ -35,28 +35,32 @@ def test_access_view_is_read_only():
 
 
 @needs_node
-def test_token_only_install():
-    s = sections({"sso": False, "tokenConfigured": True, "tokenAccepted": True}, origin="http://localhost:8000")
-    assert s["IT sign-in"]["label"] == "Off" and s["Admin token"]["label"] == "Accepted"
-    assert s["This session"]["label"] == "Admin token"
+def test_sso_off_shows_signin_disabled():
+    s = sections({"sso": False}, origin="http://localhost:8000")
+    assert s["IT sign-in"]["label"] == "Off"
+    assert s["This session"]["label"] == "None"
     assert s["Directory sync"]["label"] == "Unknown"
     assert s["Console address"]["kind"] == "warn" and s["Asset storage"]["label"] == "local"
 
 
 @needs_node
 def test_sso_install():
-    s = sections({"sso": True, "tokenConfigured": True, "tokenAccepted": False},
-                 {"providers": [{"label": "Google Workspace", "configured": True}]},
-                 config={"providers": [{"id": "google", "label": "Google"}]}, signedInAs="it@acme.example · Admin")
-    assert s["IT sign-in"]["detail"] == "Google" and s["Admin token"]["label"] == "Refused"
+    s = sections(
+        {"sso": True},
+        {"providers": [{"label": "Google Workspace", "configured": True}]},
+        config={"providers": [{"id": "google", "label": "Google"}]},
+        signedInAs="it@acme.example · Admin",
+    )
+    assert s["IT sign-in"]["detail"] == "Google" and s["IT sign-in"]["label"] == "On"
+    assert s["This session"]["label"] == "IT sign-in"
     assert s["This session"]["detail"] == "it@acme.example · Admin"
     assert s["Google Workspace"]["label"] == "Connected"
 
 
 @needs_node
-def test_local_admin_session():
-    s = sections({"sso": False, "tokenConfigured": True, "localSession": True}, signedInAs="it@acme.example · Admin")
-    assert s["This session"]["label"] == "Email and password"
+def test_signed_in_session_row():
+    s = sections({"sso": True}, signedInAs="it@acme.example · Admin")
+    assert s["This session"]["label"] == "IT sign-in"
     assert s["This session"]["detail"] == "it@acme.example · Admin"
 
 

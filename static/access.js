@@ -1,5 +1,5 @@
 // Settings › Sign-in & hosting. Read-only status; these settings live on the server.
-import { $, api, el, hasToken } from "./common.js";
+import { $, api, el } from "./common.js";
 import { pageHead, row, section } from "./ui.js";
 
 let ctx = null;
@@ -13,14 +13,13 @@ export function accessSections({ state, dirStatus }, { config, providers, origin
   const signin = [
     state.sso
       ? item("IT sign-in", names || "Configured on the server.", "On", "ok")
-      : item("IT sign-in", "Set SSO_PROVIDERS on the server. See docs/setup.md.", "Off"),
-    !state.tokenConfigured
-      ? item("Admin token", "SIGNOPS_ADMIN_TOKEN is not set.", "Not set")
-      : state.tokenAccepted === false
-        ? item("Admin token", "Set on the server but refused while IT sign-in is on.", "Refused")
-        : item("Admin token", "Shared passphrase from SIGNOPS_ADMIN_TOKEN.", "Accepted", "ok"),
-    item("This session", signedInAs || "Admin token, held in this tab's memory only.",
-      !signedInAs ? "Admin token" : state.localSession ? "Email and password" : "IT sign-in"),
+      : item("IT sign-in", "Configure Microsoft or Google sign-in on the server. See docs/setup.md.", "Off"),
+    item(
+      "This session",
+      signedInAs || "Not signed in.",
+      signedInAs ? "IT sign-in" : "None",
+      signedInAs ? "ok" : "",
+    ),
   ];
   const directories = (dirStatus?.providers || []).map((p) => item(p.label, "Read-only directory sync.",
     p.configured ? "Connected" : "Not connected", p.configured ? "ok" : ""));
@@ -53,7 +52,7 @@ export async function showAccess() {
     api("/api/providers").catch(() => null),
   ]);
   if (mine !== generation) return;
-  const signedInAs = hasToken() ? "" : $("#whoamiName").textContent;
+  const signedInAs = $("#whoamiName").textContent;
   const sections = accessSections(ctx.read(), { config, providers, origin: location.origin, signedInAs });
   root.replaceChildren(head, ...sections.map(([title, items]) => {
     const list = el("div", "", "rows");

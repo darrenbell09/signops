@@ -91,8 +91,8 @@ DOMAIN_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,253}$")
 ERROR_CODE_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 
-# Who is acting in this request: the signed-in email, or "admin-token" for a bearer request on
-# an SSO install. Read by the AuditEvent listener below; unset means the legacy "it-admin".
+# Who is acting in this request: the signed-in email. Read by the AuditEvent listener below;
+# unset means the legacy "it-admin".
 current_actor: ContextVar[str | None] = ContextVar("signops_actor", default=None)
 
 # Test seam: the HTTP client used for the token and JWKS endpoints (tests pass a MockTransport).
@@ -119,11 +119,6 @@ def enabled_providers() -> list[str]:
 
 def sso_enabled() -> bool:
     return bool(enabled_providers())
-
-
-def token_accepted() -> bool:
-    """Is the bearer admin token accepted? Always without SSO; with SSO only as break-glass."""
-    return not sso_enabled() or bool(get_settings().sso_allow_admin_token)
 
 
 def env_admins() -> set[str]:
@@ -230,8 +225,7 @@ def startup_check() -> None:
     if errors:
         log.warning("IT sign-in is misconfigured; the console is closed until fixed: %s", "; ".join(errors))
     else:
-        log.info("IT sign-in enabled: %s; admin token %s", ", ".join(enabled_providers()),
-                 "accepted (break-glass)" if token_accepted() else "refused")
+        log.info("IT sign-in enabled: %s", ", ".join(enabled_providers()))
 
 
 # ---- small helpers ---------------------------------------------------------------------------
@@ -782,7 +776,32 @@ def _evict_pending_login(db: Session, partition: str) -> None:
         db.query(S).filter(S.state_hash == oldest).delete(synchronize_session=False)
 
 
-def start_login(db: Session, provider: str, partition: str = "") -> tuple[str, str]:
+RETURN_TO_ALLOWLIST = {
+    "/",
+    "/#sync",
+    "/#connect",
+    "/#gmailPush",
+    "/#serverRule",
+    "/#serverRuleGoogle",
+}
+
+
+def normalize_return_to(value: str | None) -> str:
+    raw = (value or "").strip()
+    if not raw or raw not in RETURN_TO_ALLOWLIST:
+        return "/"
+    return raw
+
+
+def start_login(
+    db: Session,
+    provider: str,
+    partition: str = "",
+    *,
+    return_to: str = "/",
+    setup_test: bool = False,
+    setup_session_hash: str = "",
+) -> tuple[str, str]:
     """Create a pending login. Returns (IdP authorize URL, browser-binding cookie value).
     `partition` is _pending_partition(client) and decides whose login goes when the cap is full."""
     cfg = provider_config(provider)
@@ -805,9 +824,15 @@ def start_login(db: Session, provider: str, partition: str = "") -> tuple[str, s
     nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     browser = secrets.token_urlsafe(32)
-    db.add(models.SsoLoginState(state_hash=_sha256(state), provider=provider, nonce=nonce,
-                                code_verifier=verifier, browser_hash=_sha256(browser),
-                                created_at=now, expires_at=now + LOGIN_TTL_SECONDS, client_bucket=partition))
+    session_hash = setup_session_hash if setup_test else ""
+    db.add(models.SsoLoginState(
+        state_hash=_sha256(state), provider=provider, nonce=nonce,
+        code_verifier=verifier, browser_hash=_sha256(browser),
+        created_at=now, expires_at=now + LOGIN_TTL_SECONDS, client_bucket=partition,
+        return_to=normalize_return_to(return_to),
+        setup_test="1" if setup_test else "",
+        setup_session_hash=session_hash,
+    ))
     db.commit()
     params = {
         "client_id": cfg.client_id,
@@ -836,9 +861,14 @@ def _consume_state(db: Session, provider: str, state: str, browser: str) -> mode
     row = db.get(models.SsoLoginState, key)
     if row is None:
         raise TokenError("state_unknown")
-    snapshot = models.SsoLoginState(state_hash=row.state_hash, provider=row.provider, nonce=row.nonce,
-                                    code_verifier=row.code_verifier, browser_hash=row.browser_hash,
-                                    created_at=row.created_at, expires_at=row.expires_at)
+    snapshot = models.SsoLoginState(
+        state_hash=row.state_hash, provider=row.provider, nonce=row.nonce,
+        code_verifier=row.code_verifier, browser_hash=row.browser_hash,
+        created_at=row.created_at, expires_at=row.expires_at,
+        return_to=getattr(row, "return_to", "") or "",
+        setup_test=getattr(row, "setup_test", "") or "",
+        setup_session_hash=getattr(row, "setup_session_hash", "") or "",
+    )
     # Single use: whoever deletes the row owns the attempt (a racing replay gets rowcount 0).
     deleted = db.query(models.SsoLoginState).filter(models.SsoLoginState.state_hash == key).delete(
         synchronize_session=False)
@@ -871,7 +901,7 @@ def create_session(db: Session, ident: Identity) -> str:
 
 @dataclass
 class ConsoleAuth:
-    kind: str  # "session" | "token" | "open"
+    kind: str  # "session" | "open"
     role: str = "admin"
     email: str = ""
     actor: str | None = None
@@ -956,13 +986,22 @@ def authenticate_session(request: Request) -> ConsoleAuth:
 router = APIRouter()
 
 
-def _page(title: str, message: str, status: int) -> HTMLResponse:
-    # Static text only: the message is one of our reason codes, never IdP or user input.
-    safe = re.sub(r"[^A-Za-z0-9 _:.,'()-]", "", message)
-    body = (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title}</title>"
-            "<link rel=\"stylesheet\" href=\"/static/styles.css\"></head><body><main class=\"main\">"
-            f"<h1>{title}</h1><p>{safe}</p><p><a href=\"/\">Back to the console</a></p></main></body></html>")
-    return HTMLResponse(body, status_code=status, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+def _login_response(state: str, *, account: str = "", status: int = 200, wait_seconds: int | None = None) -> HTMLResponse:
+    from app.config import get_settings
+    from app.login_page import render_login
+
+    settings = get_settings()
+    response = render_login(
+        state=state,
+        providers=[p for p in enabled_providers() if p in PROVIDERS],
+        account=account,
+        admin_role=settings.sso_entra_admin_role or "SignOps.Admin",
+        viewer_role=settings.sso_entra_viewer_role or "SignOps.Viewer",
+        wait_seconds=wait_seconds,
+    )
+    if status != 200:
+        response.status_code = status
+    return response
 
 
 def _require_provider(provider: str) -> None:
@@ -978,7 +1017,6 @@ def auth_config() -> dict:
         "enabled": enabled,
         "ready": enabled and not errors,
         "providers": [{"id": p, "label": PROVIDER_LABELS[p]} for p in enabled_providers() if p in PROVIDERS],
-        "admin_token_accepted": token_accepted(),
     }
 
 
@@ -986,7 +1024,7 @@ def auth_config() -> dict:
 def login(provider: str, request: Request, db: Session = Depends(get_db)) -> Response:
     _require_provider(provider)
     if config_errors():
-        return _page("Sign-in unavailable", "IT sign-in is misconfigured on this install. Check the server log.", 503)
+        return _login_response("misconfigured", status=503)
     client = _client_ip(request)
     try:
         # Before the rate limit, so a start that can't proceed (bad key file) isn't counted.
@@ -994,10 +1032,10 @@ def login(provider: str, request: Request, db: Session = Depends(get_db)) -> Res
     except install_key.InstallKeyError as exc:
         # Path only, never key material; throttled, as every attempt re-reads the broken file.
         install_key.log_throttled(log, logging.ERROR, exc.path, "sign-in unavailable: %s", exc)
-        return _page("Sign-in unavailable", "IT sign-in is misconfigured on this install. Check the server log.", 503)
+        return _login_response("misconfigured", status=503)
     if not _login_start_allowed(client):
         log.warning("sign-in start rate-limited")
-        response = _page("Too many sign-in attempts", "Too many sign-in attempts from this address. Wait a few minutes and try again.", 429)
+        response = _login_response("rate_limited", status=429, wait_seconds=LOGIN_RATE_WINDOW_SECONDS)
         response.headers["Retry-After"] = str(LOGIN_RATE_WINDOW_SECONDS)
         return response
     old = request.cookies.get(SESSION_COOKIE, "")
@@ -1008,10 +1046,23 @@ def login(provider: str, request: Request, db: Session = Depends(get_db)) -> Res
         db.query(models.ConsoleSession).filter(models.ConsoleSession.token_hash == _sha256(old)).delete(
             synchronize_session=False)
         db.commit()
-    url, browser = start_login(db, provider, partition)
+    return_to = normalize_return_to(request.query_params.get("return_to"))
+    # Ignore setup_test query (T4). Only a live setup session can start a bound test sign-in.
+    setup_test = False
+    setup_session_hash = ""
+    if setup_wizard.wizard_active() and setup_wizard._setup_session_ok(request):
+        setup_session_hash = setup_wizard.setup_session_hash_from_request(request)
+        if setup_session_hash:
+            setup_test = True
+    url, browser = start_login(
+        db,
+        provider,
+        partition,
+        return_to=return_to,
+        setup_test=setup_test,
+        setup_session_hash=setup_session_hash,
+    )
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
-    if _fetch_site_ok(request):
-        _end_local_session(db, request, response)
     _cookie(response, LOGIN_COOKIE, browser, LOGIN_TTL_SECONDS)
     return response
 
@@ -1026,11 +1077,16 @@ def _fail(db: Session, provider: str, reason: str, email: str, bound: bool) -> H
         except Exception:  # pragma: no cover - auditing must not mask the refusal
             db.rollback()
             log.exception("could not audit a sign-in failure")
-    message = {
-        "not_authorized": "Your account isn't allowed to use this console. Ask an IT admin to add you.",
-        "identity_changed": "This account doesn't match the one first used with this email. Ask an IT admin to reset it.",
-    }.get(reason, f"Sign-in failed ({reason}). Try again from the console.")
-    response = _page("Sign-in failed", message, 403 if bound else 400)
+    state = "provider_error_entra" if provider == "entra" else "provider_error_google"
+    if reason == "not_authorized":
+        state = "not_authorized_google" if provider == "google" else "not_authorized_entra"
+    elif reason == "identity_changed":
+        state = "identity_changed"
+    elif reason in {"state_expired", "signin_expired"}:
+        state = "signin_expired"
+    elif reason.startswith("idp_error"):
+        state = "provider_error_google" if provider == "google" else "provider_error_entra"
+    response = _login_response(state, account=email, status=403 if bound else 400)
     if bound:  # an unbound (forged or stale) callback must not cancel a real pending login
         _clear_cookie(response, LOGIN_COOKIE)
     return response
@@ -1040,7 +1096,7 @@ def _fail(db: Session, provider: str, reason: str, email: str, bound: bool) -> H
 def callback(provider: str, request: Request, db: Session = Depends(get_db)) -> Response:
     _require_provider(provider)
     if config_errors():
-        return _page("Sign-in unavailable", "IT sign-in is misconfigured on this install. Check the server log.", 503)
+        return _login_response("misconfigured", status=503)
     q = request.query_params
     try:
         pending = _consume_state(db, provider, q.get("state", ""), request.cookies.get(LOGIN_COOKIE, ""))
@@ -1057,9 +1113,26 @@ def callback(provider: str, request: Request, db: Session = Depends(get_db)) -> 
         id_token = exchange_code(cfg, code, pending.code_verifier)
         claims = verify_id_token(cfg, id_token, pending.nonce)
         ident = identity_from_claims(provider, claims)
-        if resolve_role(db, ident.email, ident.idp_role) is None:
+        role = resolve_role(db, ident.email, ident.idp_role)
+        if role is None:
             raise TokenError("not_authorized", ident.email)
         _check_pin(db, ident)
+        if getattr(pending, "setup_test", "") == "1":
+            if role != "admin":
+                raise TokenError("not_authorized", ident.email)
+            session_hash = getattr(pending, "setup_session_hash", "") or ""
+            if not setup_wizard.setup_session_hash_valid(db, session_hash):
+                raise TokenError("signin_expired")
+            if setup_wizard.setup_status(db) == setup_wizard.STATUS_COMPLETE and not setup_wizard.recovery_open(db):
+                raise TokenError("signin_expired")
+            if not setup_wizard.setup_mutations_allowed(db):
+                raise TokenError("signin_expired")
+            setup_wizard.mark_signin_verified(db, ident.email, provider)
+            _audit(db, "setup_signin_verified", f"{provider}: {ident.email}", ident.email)
+            db.commit()
+            response = RedirectResponse("/setup", status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+            _clear_cookie(response, LOGIN_COOKIE)
+            return response
         old = request.cookies.get(SESSION_COOKIE)
         if old and len(old) <= 200:  # no session fixation: an old session in this browser ends
             db.query(models.ConsoleSession).filter(models.ConsoleSession.token_hash == _sha256(old)).delete(
@@ -1070,7 +1143,8 @@ def callback(provider: str, request: Request, db: Session = Depends(get_db)) -> 
     except TokenError as exc:
         db.rollback()
         return _fail(db, provider, exc.reason, exc.email, bound=True)
-    response = RedirectResponse("/", status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    dest = normalize_return_to(getattr(pending, "return_to", "/") or "/")
+    response = RedirectResponse(dest, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     _clear_cookie(response, LOGIN_COOKIE)
     _cookie(response, SESSION_COOKIE, token, max_seconds())
     return response
@@ -1102,16 +1176,8 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
         db.delete(row)
         _audit(db, "signout", f"{row.provider}: {email}", email)
         db.commit()
-        _end_local_session(db, request, response)
     _clear_cookie(response, SESSION_COOKIE)
     return response
-
-
-def _end_local_session(db: Session, request: Request, response: Response) -> None:
-    """The gate prefers a first-admin session, so one must not outlive IT sign-in or sign-out."""
-    if setup_wizard.drop_browser_session(db, request, setup_wizard.LOCAL_COOKIE, local=True):
-        db.commit()
-        setup_wizard.clear_local_cookie(response, request)
 
 
 # ---- console users (role management) ---------------------------------------------------------
@@ -1123,9 +1189,9 @@ class RoleIn(BaseModel):
 
 def require_console_admin(request: Request) -> ConsoleAuth:
     auth = getattr(request.state, "console_auth", None)
-    if auth is None or auth.kind == "open":
+    if auth is None or auth.kind != "session":
         raise HTTPException(403, {"code": "admin_required",
-                                  "message": "Managing console users needs a signed-in admin or the admin token."})
+                                  "message": "Managing console users needs a signed-in admin."})
     if auth.role != "admin":
         raise HTTPException(403, {"code": "read_only", "message": "Only admins can manage console users."})
     return auth
@@ -1176,7 +1242,7 @@ def set_console_user(email: str, body: RoleIn, db: Session = Depends(get_db),
     old = row.role if row else "none"
     if row is not None and body.role != "admin":
         _guard_last_admin(db, email, row)
-    actor = auth.email or "admin-token"
+    actor = auth.email or "unknown"
     if row is None:
         row = models.ConsoleUser(email=email, role=body.role, added_by=actor, updated_at=time.time())
         db.add(row)

@@ -129,18 +129,15 @@ def test_unhandled_exception_500_is_generic_and_carries_the_headers(client, monk
     from fastapi.testclient import TestClient
 
     from app import main
-    from tests.rules_fixtures import ADMIN, AUTH
+    from tests.session_fixtures import enable_admin_session
 
     def boom(*_a, **_k):
         raise RuntimeError("SECRET-DETAIL /home/box/secret.json")
 
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    from app.config import get_settings
-
-    get_settings.cache_clear()
+    test_client = TestClient(main.app, raise_server_exceptions=False)
+    enable_admin_session(test_client, monkeypatch)
     monkeypatch.setattr(main.services, "get_or_bootstrap_org", boom)
-    # Not used as a context manager: the app is already started by the client fixture.
-    r = TestClient(main.app, raise_server_exceptions=False).get("/api/org", headers=AUTH)
+    r = test_client.get("/api/org")
     assert r.status_code == 500
     assert r.text == "Internal Server Error"
     assert r.headers["content-type"].startswith("text/plain")

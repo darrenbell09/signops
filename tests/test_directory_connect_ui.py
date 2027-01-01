@@ -4,16 +4,13 @@ from pathlib import Path
 
 from tests.ui_helpers import code, read
 
-ADMIN = "admin-token-for-tests-0123456789abcdef"
-AUTH = {"Authorization": f"Bearer {ADMIN}"}
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
-def _token(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    from app.config import get_settings
+def _session(client, monkeypatch):
+    from tests.session_fixtures import enable_admin_session
 
-    get_settings.cache_clear()
+    enable_admin_session(client, monkeypatch)
 
 
 def test_connect_controls_point_at_console_connect_route():
@@ -189,8 +186,8 @@ def test_directory_page_redirects_legacy_connect_hash():
 
 
 def test_connect_status_and_prepare_on_durable_host(client, monkeypatch):
-    _token(monkeypatch)
-    status = client.get("/api/connect/status", headers=AUTH)
+    _session(client, monkeypatch)
+    status = client.get("/api/connect/status")
     assert status.status_code == 200
     body = status.json()
     assert body["ok"] is True
@@ -201,7 +198,7 @@ def test_connect_status_and_prepare_on_durable_host(client, monkeypatch):
     assert "project_id" in body["google"]
     assert "runtime_principal" in body["google"]
     assert "providers" in body
-    prepared = client.post("/api/connect/m365/prepare", headers=AUTH)
+    prepared = client.post("/api/connect/m365/prepare")
     assert prepared.status_code == 200
     assert "Connect-MgGraph" in prepared.json()["script"]
     assert "PRIVATE KEY" not in prepared.text
@@ -209,13 +206,13 @@ def test_connect_status_and_prepare_on_durable_host(client, monkeypatch):
 
 def test_ephemeral_host_fails_closed_without_looping(client, monkeypatch):
     """Serverless / ephemeral hosts must not offer Prepare that can never finish."""
-    _token(monkeypatch)
+    _session(client, monkeypatch)
     monkeypatch.setenv("SIGNOPS_EPHEMERAL_FS", "1")
     monkeypatch.setenv("DATABASE_URL", "sqlite:////tmp/signops-ephemeral.db")
     from app.config import get_settings
 
     get_settings.cache_clear()
-    status = client.get("/api/connect/status", headers=AUTH)
+    status = client.get("/api/connect/status")
     assert status.status_code == 200
     body = status.json()
     assert body["can_prepare_m365"] is False
@@ -225,20 +222,20 @@ def test_ephemeral_host_fails_closed_without_looping(client, monkeypatch):
     codes = {i["code"] for i in body["issues"]}
     assert "ephemeral_certificate_storage" in codes
     assert "ephemeral_database" in codes
-    refused = client.post("/api/connect/m365/prepare", headers=AUTH)
+    refused = client.post("/api/connect/m365/prepare")
     assert refused.status_code == 503
     detail = refused.json()["detail"]
     assert detail["code"] == "ephemeral_storage"
     # Same status again — does not advance or clear the error (no loop into a fake success).
-    again = client.get("/api/connect/status", headers=AUTH)
+    again = client.get("/api/connect/status")
     assert again.status_code == 200
     assert again.json()["can_prepare_m365"] is False
     assert {i["code"] for i in again.json()["issues"]} == codes
 
 
 def test_validate_incomplete_stays_on_connect_message(client, monkeypatch):
-    _token(monkeypatch)
-    res = client.post("/api/connect/m365/validate", headers=AUTH)
+    _session(client, monkeypatch)
+    res = client.post("/api/connect/m365/validate")
     assert res.status_code == 400
     message = res.json()["detail"]["message"]
     assert "not connected" in message.lower()

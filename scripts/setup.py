@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """SignOps first-run setup wizard (stdlib only; Python 3.11+).
 
-Generates a fail-closed `.env` with a strong admin token, deployment URLs/hosts,
-and a database choice — without requiring any third-party packages.
+Generates a day-one `.env` with deployment URLs/hosts and a database choice —
+without requiring any third-party packages. Console access uses Microsoft or
+Google IT sign-in configured on first run (setup code in the server log, or
+loopback /setup); there is no shared admin token.
 
   python scripts/setup.py                 # interactive
   python scripts/setup.py --defaults      # local eval + SQLite, non-interactive
@@ -20,7 +22,6 @@ import argparse
 import datetime as _dt
 import os
 import re
-import secrets
 import stat
 import sys
 from dataclasses import dataclass
@@ -34,7 +35,6 @@ DEFAULT_SQLITE_URL = "sqlite:///./data/signops.db"
 LOCAL_PUBLIC_BASE_URL = "http://127.0.0.1:8742"
 LOCAL_ALLOWED_HOSTS = "127.0.0.1,localhost"
 LOCAL_UVICORN_PORT = 8742
-MIN_TOKEN_LENGTH = 24  # matches app/auth.py
 COMPOSE_NAMES = (
     "compose.yaml",
     "compose.yml",
@@ -56,30 +56,10 @@ class SetupError(ValueError):
 
 @dataclass(frozen=True)
 class SetupConfig:
-    admin_token: str
     mode: str  # "local" | "production"
     public_base_url: str
     allowed_hosts: str
     database_url: str
-    token_was_kept: bool = False
-
-
-def generate_admin_token() -> str:
-    """Cryptographically strong token; always long enough for the fail-closed gate."""
-    return secrets.token_hex(32)
-
-
-def validate_admin_token(token: str) -> str:
-    value = (token or "").strip()
-    if not value:
-        raise SetupError(
-            "SIGNOPS_ADMIN_TOKEN cannot be empty; SignOps has no unauthenticated mode."
-        )
-    if len(value) < MIN_TOKEN_LENGTH:
-        raise SetupError(
-            f"SIGNOPS_ADMIN_TOKEN must be at least {MIN_TOKEN_LENGTH} characters."
-        )
-    return value
 
 
 def validate_production_url(url: str) -> tuple[str, str]:
@@ -171,22 +151,6 @@ def read_env_value(env_text: str, key: str) -> str | None:
     return found
 
 
-def existing_admin_token(env_path: Path) -> str | None:
-    if not env_path.is_file():
-        return None
-    try:
-        text = env_path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    token = read_env_value(text, "SIGNOPS_ADMIN_TOKEN")
-    if token is None:
-        return None
-    try:
-        return validate_admin_token(token)
-    except SetupError:
-        return None
-
-
 def render_env_file(config: SetupConfig) -> str:
     """Render a day-one .env with optional integrations left commented out."""
     lines = [
@@ -202,13 +166,19 @@ def render_env_file(config: SetupConfig) -> str:
         f"PUBLIC_BASE_URL={config.public_base_url}",
         f"ALLOWED_HOSTS={config.allowed_hosts}",
         "",
-        "# Required: management APIs fail closed without this (or IT sign-in).",
-        "# This is a SignOps admin token — not a Microsoft or Google app secret.",
-        f"SIGNOPS_ADMIN_TOKEN={config.admin_token}",
+        "# Console auth: configure Microsoft or Google IT sign-in (SSO_PROVIDERS).",
+        "# There is no shared admin token. First run uses a setup code from the server log,",
+        "# or open /setup from the server itself (loopback). Recovery: python -m app.recover_signin",
+        "",
+        "# --- IT sign-in (required for the console; see .env.example and docs/setup.md) ---",
+        "# SSO_PROVIDERS=entra",
+        "# SSO_ENTRA_TENANT_ID=",
+        "# SSO_ENTRA_CLIENT_ID=",
+        "# SSO_ENTRA_CLIENT_SECRET=",
+        "# SSO_ADMIN_EMAILS=it.admin@example.org",
+        "# or Google: SSO_PROVIDERS=google + SSO_GOOGLE_*",
         "",
         "# --- Optional integrations (enable later; see .env.example and docs/setup.md) ---",
-        "# Entra ID SSO (IT sign-in): SSO_PROVIDERS=entra + SSO_ENTRA_*",
-        "# Google SSO (IT sign-in): SSO_PROVIDERS=google + SSO_GOOGLE_*",
         "# Outlook add-in: OUTLOOK_ADDIN_ENABLED / OUTLOOK_ADDIN_CLIENT_ID / OUTLOOK_ADDIN_TENANT_ID",
         "# Gmail signature push: GMAIL_PUSH_* (and Google directory credentials)",
         "# Directory sync: M365_* and/or GOOGLE_* (docs/self-hosted-setup.md)",
@@ -265,7 +235,6 @@ def format_env_block(config: SetupConfig) -> str:
     """Copy-paste block for managed hosts (Azure Container Apps, Render, Railway, …)."""
     return "\n".join(
         [
-            f"SIGNOPS_ADMIN_TOKEN={config.admin_token}",
             f"PUBLIC_BASE_URL={config.public_base_url}",
             f"ALLOWED_HOSTS={config.allowed_hosts}",
             f"DATABASE_URL={config.database_url}",
@@ -276,19 +245,18 @@ def format_env_block(config: SetupConfig) -> str:
 def format_next_steps(config: SetupConfig, *, root: Path = ROOT, env_path: Path | None = None) -> str:
     lines = [
         "Next steps:",
-        "  1. Save SIGNOPS_ADMIN_TOKEN in your password manager.",
-        "     It is a SignOps admin token, not a Microsoft or Google app secret.",
-        "  2. Install dependencies (once):",
+        "  1. Install dependencies (once):",
         "       python3 -m venv .venv",
         "       source .venv/bin/activate   # Windows: .venv\\Scripts\\Activate.ps1",
         "       pip install -r requirements.txt",
-        "  3. Start SignOps:",
+        "  2. Start SignOps:",
     ]
     if config.mode == "local":
         lines.append(
             f"       uvicorn app.main:app --host 127.0.0.1 --port {LOCAL_UVICORN_PORT}"
         )
-        lines.append(f"     Then open {config.public_base_url}")
+        lines.append(f"     Then open {config.public_base_url}/setup on this host")
+        lines.append("     (or use the one-time setup code printed in the server log).")
     else:
         lines.append(
             "       uvicorn app.main:app --host 127.0.0.1 --port 8742"
@@ -296,6 +264,10 @@ def format_next_steps(config: SetupConfig, *, root: Path = ROOT, env_path: Path 
         )
         lines.append(
             f"     Put a TLS reverse proxy in front; PUBLIC_BASE_URL is {config.public_base_url}"
+        )
+        lines.append(
+            "     Complete first-run setup with the code from the server log"
+            " (or python -m app.recover_signin)."
         )
     compose = find_compose_file(root)
     if compose is not None:
@@ -313,8 +285,6 @@ def build_config(
     public_base_url: str | None,
     database: str,
     database_url: str | None,
-    admin_token: str | None,
-    keep_token: str | None = None,
 ) -> SetupConfig:
     mode_norm = (mode or "").strip().lower()
     if mode_norm in ("local", "eval", "evaluation"):
@@ -339,22 +309,11 @@ def build_config(
     else:
         raise SetupError("Database must be 'sqlite' or 'postgres'.")
 
-    token_kept = False
-    if admin_token:
-        token = validate_admin_token(admin_token)
-    elif keep_token:
-        token = validate_admin_token(keep_token)
-        token_kept = True
-    else:
-        token = generate_admin_token()
-
     return SetupConfig(
-        admin_token=token,
         mode=mode_norm,
         public_base_url=url,
         allowed_hosts=hosts,
         database_url=db_url,
-        token_was_kept=token_kept,
     )
 
 
@@ -373,30 +332,20 @@ def run_interactive(
     stdout: TextIO,
 ) -> SetupConfig:
     stdout.write("SignOps setup wizard\n")
-    stdout.write("Fail-closed admin auth: a strong SIGNOPS_ADMIN_TOKEN is always set.\n\n")
+    stdout.write(
+        "Console access uses Microsoft or Google IT sign-in after first-run setup.\n"
+        "There is no shared admin token.\n\n"
+    )
 
-    keep: str | None = None
     if env_path.is_file():
-        existing = existing_admin_token(env_path)
         stdout.write(f"Existing {env_path.name} found.\n")
-        if existing:
-            choice = _prompt(
-                "Admin token: [k]eep existing, [n]ew token, [a]bort",
-                input_fn=input_fn,
-                default="k",
-            ).lower()
-            if choice.startswith("a"):
-                raise SetupError("Aborted; existing .env left unchanged.")
-            if choice.startswith("k"):
-                keep = existing
-        else:
-            choice = _prompt(
-                "Overwrite existing .env? [y]es / [a]bort",
-                input_fn=input_fn,
-                default="a",
-            ).lower()
-            if not choice.startswith("y"):
-                raise SetupError("Aborted; existing .env left unchanged.")
+        choice = _prompt(
+            "Overwrite existing .env? [y]es / [a]bort",
+            input_fn=input_fn,
+            default="a",
+        ).lower()
+        if not choice.startswith("y"):
+            raise SetupError("Aborted; existing .env left unchanged.")
 
     mode_raw = _prompt(
         "Deployment mode: [1] Local evaluation  [2] Production",
@@ -433,8 +382,6 @@ def run_interactive(
         public_base_url=public_url,
         database=database,
         database_url=database_url,
-        admin_token=None,
-        keep_token=keep,
     )
 
 
@@ -445,7 +392,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--defaults",
         action="store_true",
-        help="Non-interactive: local evaluation + SQLite + new admin token.",
+        help="Non-interactive: local evaluation + SQLite.",
     )
     parser.add_argument(
         "--mode",
@@ -469,11 +416,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="Overwrite an existing .env (writes a timestamped .bak first).",
-    )
-    parser.add_argument(
-        "--keep-token",
-        action="store_true",
-        help="Keep SIGNOPS_ADMIN_TOKEN from an existing .env when overwriting.",
     )
     parser.add_argument(
         "--print-env",
@@ -515,13 +457,6 @@ def run(
         if args.defaults or args.mode or args.database or args.public_base_url:
             mode = args.mode or "local"
             database = args.database or "sqlite"
-            keep = None
-            if args.keep_token:
-                keep = existing_admin_token(env_path)
-                if keep is None:
-                    raise SetupError(
-                        "--keep-token requires an existing .env with a valid SIGNOPS_ADMIN_TOKEN."
-                    )
             if env_path.exists() and not args.force and not args.no_write:
                 raise SetupError(
                     f"{env_path} already exists; pass --force to overwrite "
@@ -532,8 +467,6 @@ def run(
                 public_base_url=args.public_base_url,
                 database=database,
                 database_url=args.database_url,
-                admin_token=None,
-                keep_token=keep,
             )
         else:
             config = run_interactive(env_path=env_path, input_fn=ask, stdout=out)
@@ -557,14 +490,10 @@ def run(
             return 1
 
     out.write("\n")
-    if config.token_was_kept:
-        out.write("Kept existing SIGNOPS_ADMIN_TOKEN from .env.\n")
-    else:
-        out.write("Generated SIGNOPS_ADMIN_TOKEN (save this in a password manager):\n")
-        out.write(f"  {config.admin_token}\n")
-        out.write(
-            "This is a SignOps admin token — not a Microsoft or Google app secret.\n"
-        )
+    out.write("Wrote day-one .env (no shared admin token).\n")
+    out.write(
+        "After start, complete IT sign-in setup from the server log code or loopback /setup.\n"
+    )
     out.write(f"Mode: {config.mode}\n")
     out.write(f"PUBLIC_BASE_URL={config.public_base_url}\n")
     out.write(f"ALLOWED_HOSTS={config.allowed_hosts}\n")

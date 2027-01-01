@@ -69,13 +69,6 @@
         "description": "Optional custom hostname. Leave empty for Easy setup."
       }
     },
-    "setupToken": {
-      "type": "securestring",
-      "defaultValue": "[format('{0}{1}', newGuid(), newGuid())]",
-      "metadata": {
-        "description": "Generated setup code. Leave the default so Azure creates it."
-      }
-    },
     "postgresPassword": {
       "type": "securestring",
       "defaultValue": "[format('A{0}z9{1}', uniqueString(newGuid(), resourceGroup().id), uniqueString(resourceGroup().id, newGuid()))]",
@@ -345,10 +338,6 @@
           },
           "secrets": [
             {
-              "name": "setup-token",
-              "value": "[parameters('setupToken')]"
-            },
-            {
               "name": "db-password",
               "value": "[parameters('postgresPassword')]"
             },
@@ -368,10 +357,6 @@
                 "memory": "[parameters('containerMemory')]"
               },
               "env": [
-                {
-                  "name": "SIGNOPS_SETUP_TOKEN",
-                  "secretRef": "setup-token"
-                },
                 {
                   "name": "DATABASE_URL",
                   "secretRef": "database-url"
@@ -445,9 +430,9 @@
     }
   ],
   "outputs": {
-    "setupCode": {
+    "setupCodeInstructions": {
       "type": "string",
-      "value": "[parameters('setupToken')]"
+      "value": "Read the one-time setup code from Container App logs after deploy. Recovery: python -m app.recover_signin"
     },
     "httpsUrl": {
       "type": "string",

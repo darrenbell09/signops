@@ -23,6 +23,14 @@ PWSH = shutil.which("pwsh")
 PWSH_SKIP = "pwsh not installed"
 needs_pwsh = pytest.mark.skipif(PWSH is None, reason=PWSH_SKIP)
 
+
+def _assert_get_exo_recipient_props(text: str) -> None:
+    assert "Get-EXORecipient -Identity $raw -Properties" in text
+    props_line = text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
+    assert "PrimarySmtpAddress" in props_line and "ExternalDirectoryObjectId" in props_line
+    assert "UserPrincipalName" not in props_line
+
+
 BANNED_EXCHANGE_CMDLET_RE = re.compile(
     r"\b(?:Set|Add|Remove|New)-(?!(?:Object|StringBuilder|StrictMode)\b)",
     re.IGNORECASE,
@@ -218,7 +226,7 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
     assert "Get-EXORecipientPermission -Identity" in text
     assert "Get-EXORecipientPermission -ResultSize Unlimited" not in text
     assert "Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited" in text
-    assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
+    _assert_get_exo_recipient_props(text)
     assert "Get-TrusteeLookupIdentity" in text
     assert "Get-EXORecipientPermission failed for in-scope mailbox" in text
     assert "Trustee '$raw' is not a unique SMTP, object id, or distinguished name" not in text
@@ -226,19 +234,23 @@ def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
 
 def test_exchange_scripts_never_pass_upn_to_get_exorecipient_properties():
     """Live EXO rejects UserPrincipalName in Get-EXORecipient -Properties (InvalidProperties)."""
-    for path in (EXCHANGE_SCRIPT, MANUAL_SCRIPT):
-        text = path.read_text(encoding="utf-8")
-        for match in re.finditer(
-            r"Get-EXORecipient\b[^\n]*-Properties\s+([^\n]+)",
-            text,
-            flags=re.IGNORECASE,
-        ):
-            props = match.group(1)
-            assert "UserPrincipalName" not in props, (
-                f"{path.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
-            )
-        assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
-        assert "UserPrincipalName" not in text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
+    text = EXCHANGE_SCRIPT.read_text(encoding="utf-8")
+    for match in re.finditer(
+        r"Get-EXORecipient\b[^\n]*-Properties\s+([^\n]+)",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        props = match.group(1)
+        assert "UserPrincipalName" not in props, (
+            f"{EXCHANGE_SCRIPT.name} must not pass UserPrincipalName to Get-EXORecipient -Properties: {match.group(0)}"
+        )
+    _assert_get_exo_recipient_props(text)
+
+
+def test_manual_delegate_script_is_phase6_shim():
+    text = MANUAL_SCRIPT.read_text(encoding="utf-8")
+    assert "v0.6.0" in text
+    assert "Get-EXORecipient" not in text
 
 
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
@@ -757,14 +769,6 @@ def test_fetch_ok_false_surfaces_json_errors_when_stderr_empty(monkeypatch, tmp_
     assert exc.value.status == "unavailable"
     assert detail in str(exc.value)
     assert "Exchange script failed" not in str(exc.value)
-
-
-@pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 EXCHANGE_MOCK_AND_RUN = r"""

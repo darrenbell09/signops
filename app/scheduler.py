@@ -12,8 +12,8 @@ syncs go through directory_sync.run_sync, which:
 - writes the directory_sync audit event with actor=scheduler and trigger=schedule.
 
 A failed run also counts as the attempt for that window, so an outage is retried once per
-cadence, not every tick. External cron is the alternative: call
-POST /api/directory/sync/{provider} with the admin bearer token. It takes the same lease.
+cadence, not every tick. Signed-in admins keep Sync now in the console. There is no shared
+admin token for external cron (Phase 6).
 """
 
 from __future__ import annotations
@@ -64,21 +64,19 @@ def disabled_reason() -> str | None:
     if not schedule_providers():
         return "DIRECTORY_SYNC_SCHEDULE_PROVIDERS names no known provider"
     if not guard_mode():
-        return "set SSO_PROVIDERS (IT sign-in) or SIGNOPS_ADMIN_TOKEN (directory data must be guarded)"
+        return "set SSO_PROVIDERS (IT sign-in must guard directory data)"
     return None
 
 
 def guard_mode() -> str:
-    """What guards the directory data the schedule writes: "sso" (IT sign-in; the break-glass
-    token is not needed and stays refused unless SSO_ALLOW_ADMIN_TOKEN=true), "token", or ""
-    (unguarded: the schedule stays off). The scheduler itself never authenticates; this only
-    makes sure it can't fill an install that has neither IT sign-in nor an admin token."""
+    """What guards the directory data the schedule writes: "sso" when IT sign-in is configured
+    without config errors, otherwise "" (unguarded: the schedule stays off). The scheduler
+    itself never authenticates."""
     from app import sso  # deferred: app.sso pulls in the web layer
 
-    if sso.sso_enabled():
+    if sso.sso_enabled() and not sso.config_errors():
         return "sso"
-    token = get_settings().signops_admin_token
-    return "token" if token is not None and token.get_secret_value() else ""
+    return ""
 
 
 def _aware(value: datetime) -> datetime:

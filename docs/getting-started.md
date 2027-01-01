@@ -29,18 +29,17 @@ Docker Compose, Python, and manual `.env` files are [Advanced setup](advanced.md
 ## After SignOps is running
 
 1. Open the SignOps address in your browser.
-2. Enter the setup code from the deploy output.
-3. Create the first admin.
-4. Confirm the public address.
-5. Connect Microsoft 365 or Google Workspace, or import a CSV of licensed users.
-6. Finish setup. Sign in at `/login` with the first admin email and password. Then switch to Microsoft or Google IT sign-in.
+2. Enter the one-time setup code from the server logs (cloud deploy logs, `docker logs signops`, or the VM installer instructions). On the same host you can also open `/setup` from loopback when your deploy allows it.
+3. Confirm the public address.
+4. Connect Microsoft 365 or Google Workspace, or import a CSV of licensed users.
+5. Finish setup. Sign in with Microsoft or Google (IT sign-in). Recovery later: `python -m app.recover_signin` on the server (Docker: `docker compose exec signops python -m app.recover_signin`).
 
 Directory connect details: [self-hosted-setup.md](self-hosted-setup.md) for Microsoft 365, [google-setup.md](google-setup.md) for Google Workspace.
 
 ## Words you will see
 
-- **Setup code.** A one-time code from the deploy output. Knowing the web address is not enough.
-- **Admin token.** A long password for the SignOps console. Save it in a password manager.
+- **Setup code.** A one-time code printed once in the SignOps server log. Knowing the web address is not enough.
+- **IT sign-in.** Microsoft or Google accounts for the console. No shared admin password.
 - **HTTPS.** The padlock in the browser. Production SignOps needs it.
 - **Licensed users.** People in your organization who get a signature.
 - **Backup.** A saved copy so you can restore SignOps if the server fails.

@@ -10,7 +10,9 @@ import pytest
 from app.security_headers import ASSET_CSP
 from app.upload_limit import MAX_UPLOAD_BYTES, MULTIPART_OVERHEAD
 from tests.image_fixtures import png
+from app import sso
 from tests.rules_fixtures import AUTH, session
+from tests.session_fixtures import csrf_headers
 
 needs_symlinks = pytest.mark.skipif(not hasattr(os, "symlink") or os.name == "nt", reason="POSIX symlinks")
 
@@ -185,14 +187,19 @@ def test_chunked_upload_is_cut_off_while_streaming(env):
     async def send(message):
         sent.append(message)
 
-    token = AUTH["Authorization"].encode()
+    session_cookie = env.cookies.get(sso.SESSION_COOKIE, "")
+    csrf = csrf_headers(env)["X-CSRF-Token"].encode()
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
-        "scheme": "http", "path": "/api/assets", "raw_path": b"/api/assets", "query_string": b"",
-        "root_path": "", "client": ("127.0.0.1", 50000), "server": ("testserver", 80),
-        "headers": [(b"host", b"testserver"), (b"authorization", token),
-                    (b"content-type", b"multipart/form-data; boundary=" + boundary),
-                    (b"transfer-encoding", b"chunked")],
+        "scheme": "https", "path": "/api/assets", "raw_path": b"/api/assets", "query_string": b"",
+        "root_path": "", "client": ("127.0.0.1", 50000), "server": ("testserver", 443),
+        "headers": [
+            (b"host", b"testserver"),
+            (b"cookie", f"{sso.SESSION_COOKIE}={session_cookie}".encode()),
+            (b"x-csrf-token", csrf),
+            (b"content-type", b"multipart/form-data; boundary=" + boundary),
+            (b"transfer-encoding", b"chunked"),
+        ],
     }
     asyncio.run(main.app(scope, receive, send))
     start = next(m for m in sent if m["type"] == "http.response.start")

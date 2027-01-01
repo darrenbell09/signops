@@ -4,8 +4,11 @@
 
 SignOps is a self-hosted IT console for email signatures. In short:
 
-- **Admin surface:** management APIs and the console require a bearer admin token and/or IT
-  sign-in (OIDC). Fail closed when neither is configured for a protected route.
+- **Admin surface:** management APIs and the console require IT sign-in (Microsoft Entra ID or
+  Google Workspace OIDC). Fail closed when sign-in is not configured for a protected route.
+  First-run setup uses a one-time code in the server log or loopback unlock; recovery is CLI-only
+  (`python -m app.recover_signin`). Legacy `SIGNOPS_ADMIN_TOKEN` / `SIGNOPS_SETUP_TOKEN` env vars
+  have no effect.
 - **Outlook add-in:** only `/addin/outlook/*`, `/.well-known/microsoft-officeaddins-allowed.json`,
   `/assets/*`, and `/` need to be internet-reachable; keep `/api/*` (except the token-protected
   add-in signature route) and the admin console on IT networks or behind proxy auth + SSO.

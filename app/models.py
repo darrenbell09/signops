@@ -504,6 +504,12 @@ class SsoLoginState(Base):
     # started it (IPv4 address or IPv6 /48), never the raw address or a plain hash of it. When the pending cap is full, the oldest login of the partition holding
     # the most pending logins is evicted (sso.start_login), so a flood evicts its own first.
     client_bucket: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    # Allowlisted console destination after sign-in (Phase 6). Empty = "/".
+    return_to: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    # When set, this login is the setup wizard's administrator test sign-in (no console session).
+    setup_test: Mapped[str] = mapped_column(String(1), nullable=False, default="", server_default="")
+    # SHA-256 of the setup session cookie that started the test sign-in (empty when not a setup test).
+    setup_session_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
 
 
 class ConsoleSession(Base):

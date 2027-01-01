@@ -29,7 +29,7 @@ You need:
    A **terminal** is the window where you type commands. On Windows, use PowerShell.  
    Screenshot placeholder: terminal in the `signops` folder.
 
-3. Create the settings file. This writes a private `.env` file and prints an admin token.
+3. Create the settings file. This writes a private `.env` file (no shared admin token).
 
    Windows PowerShell:
 
@@ -43,8 +43,7 @@ You need:
    ./scripts/setup.sh --defaults
    ```
 
-   Copy the admin token into a password manager. You will paste it when the console asks.  
-   Screenshot placeholder: setup finished and token printed.
+   Screenshot placeholder: setup finished.
 
 4. Make the data folder writable by SignOps. On Mac or Linux:
 
@@ -69,12 +68,17 @@ You need:
    The first start downloads the SignOps image. Wait until the command finishes.  
    Screenshot placeholder: `docker compose up -d` finished.
 
-6. Open [http://127.0.0.1:8742](http://127.0.0.1:8742) in your browser.
+6. Open [http://127.0.0.1:8742/setup](http://127.0.0.1:8742/setup) on this computer (loopback unlock), or read the one-time setup code from the container log:
 
-7. Paste the admin token.  
-   Screenshot placeholder: SignOps console unlock screen.
+   ```bash
+   docker logs signops 2>&1 | grep -F 'SignOps setup code' | tail -1
+   ```
 
-8. Set the organization name, upload a logo, and add people. You can import [`static/sample-employees.csv`](../static/sample-employees.csv) to try the console.
+   Screenshot placeholder: SignOps setup screen.
+
+7. Finish setup: confirm the address, connect a directory or import CSV, and configure Microsoft or Google IT sign-in.
+
+8. Sign in at `/login`. Set the organization name, upload a logo, and add people. You can import [`static/sample-employees.csv`](../static/sample-employees.csv) to try the console.
 
 ## Keep it private
 

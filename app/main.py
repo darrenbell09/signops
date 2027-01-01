@@ -31,7 +31,6 @@ from app import (
 from app.auth import (
     admin_gate,
     admin_required,
-    configured_admin_token,
     require_admin,
     require_session_admin_role,
 )
@@ -61,14 +60,18 @@ def on_startup() -> None:
     from app.config import get_settings as cached_settings
 
     cached_settings.cache_clear()
+    setup_wizard._load_signin_overlay_into_env()
     setup_wizard.apply_setup_overlay(cached_settings())
     connect_guide.apply_connect_overlay(cached_settings())
     install_key.startup_check()  # raises on a relative SIGNOPS_INSTALL_KEY_FILE
     sso.startup_check()
     outlook_addin.startup_check()
     setup_wizard.reset_runtime_state()
+    setup_wizard.warn_legacy_env()
     db = next(get_db())
     try:
+        setup_wizard.migrate_phase6(db)
+        db.commit()
         # S-a: pre-2c code (after a downgrade) can leave template_id NULL. Pin those rows to the
         # default they render now, so a later default flip cannot move them without a plan.
         for org in db.query(models.Organization).order_by(models.Organization.id):
@@ -107,8 +110,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         install_key.flush_held_back()  # held-back log counts aren't lost at shutdown
 
 
-# admin_gate: every API route needs a bearer token or IT sign-in session
-# (public: /, /directory, /static/*, /assets/*, /api/health). See app/auth.py.
+# admin_gate: every management API route needs an IT sign-in session
+# (public: /login, /setup, /static/*, /assets/*, /api/health). See app/auth.py.
 app = FastAPI(
     lifespan=lifespan,
     title="SignOps",
@@ -142,21 +145,32 @@ def _org(db: Session) -> models.Organization:
     return services.get_or_bootstrap_org(db)
 
 
-@app.get("/")
-@app.head("/", include_in_schema=False)
-def index() -> FileResponse:
-    # SupportUrl in the Outlook add-in manifest. Integrated apps probes it with HEAD and GET;
-    # FileResponse answers HEAD with these same headers and an empty body.
-    if setup_wizard.wizard_active():
-        from fastapi.responses import RedirectResponse
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+def index(request: Request):
+    # SupportUrl in the Outlook add-in manifest. Integrated apps probes with HEAD and GET.
+    # HEAD stays an empty 200. Unauthenticated GET redirects to the public login page.
+    from fastapi.responses import RedirectResponse, Response
 
+    if request.method.upper() == "HEAD":
+        return Response(status_code=200)
+    if setup_wizard.wizard_active() and not (sso.sso_enabled() and not sso.config_errors()):
         return RedirectResponse("/setup", status_code=303)
-    return FileResponse(STATIC / "index.html")
+    try:
+        sso.authenticate_session(request)
+        return FileResponse(STATIC / "index.html")
+    except HTTPException:
+        return RedirectResponse("/login", status_code=303)
 
 
 @app.get("/directory")
-def directory_page() -> FileResponse:
-    return FileResponse(STATIC / "directory.html")
+def directory_page(request: Request):
+    from fastapi.responses import RedirectResponse
+
+    try:
+        sso.authenticate_session(request)
+        return FileResponse(STATIC / "directory.html")
+    except HTTPException:
+        return RedirectResponse("/login", status_code=303)
 
 
 @app.get("/api/health")
@@ -165,14 +179,11 @@ def health() -> dict:
         "ok": True,
         "app": get_settings().app_name,
         "admin_required": admin_required(),
-        "admin_token_configured": bool(configured_admin_token()),
-        # Slice 2e: IT sign-in. Provider names only; never IDs, tenants or secrets.
+        # IT sign-in. Provider names only; never IDs, tenants or secrets.
         "sso_enabled": sso.sso_enabled(),
-        "admin_token_accepted": sso.token_accepted(),
         # Slice 2d: "off", "on" or "misconfigured". Never IDs.
         "outlook_addin": outlook_addin.status(),
         "setup_required": setup_wizard.wizard_blocks_console(),
-        "local_login": setup_wizard.local_login_available(),
     }
 
 
@@ -1283,12 +1294,10 @@ def _last_run(db: Session, org_id: int, provider: str) -> models.DirectorySyncRu
 
 
 def _admin_guard() -> str:
-    """How the directory endpoints are guarded right now: "token" (no IT sign-in), "sso" (IT
-    sign-in; the admin token is refused), or "sso+token" (IT sign-in plus the break-glass token,
-    SSO_ALLOW_ADMIN_TOKEN=true)."""
-    if not sso.sso_enabled():
-        return "token"
-    return "sso+token" if sso.token_accepted() else "sso"
+    """How the directory endpoints are guarded: "sso" when IT sign-in is configured, else "closed"."""
+    if sso.sso_enabled() and not sso.config_errors():
+        return "sso"
+    return "closed"
 
 
 @app.get(

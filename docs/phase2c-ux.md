@@ -36,7 +36,9 @@ Repo read: `darrenbell09/signops` @ `81700dc`. The console lives in `static/` at
 
 **UX call: the one new primitive.** The console has no drawer, modal or toast. Screens 2 and 4 use a native `<dialog class="drawer">` opened with `showModal()` (free focus trap, Esc to close, `::backdrop`). CSS is ~15 lines using existing tokens only: `var(--panel)` background, `var(--line)` left border, `var(--shadow)`, right-anchored, `width:min(520px,100vw)`, `height:100vh`, `padding:28px`. Footer buttons reuse `.btn`. No toasts: results go to `#status`.
 
-**Permission model (all screens).** Every 2c route is behind `require_admin` (doc §3). There are no roles until 2e, so "permission denied" means a missing, wrong or expired admin token → HTTP 401/403. Handling is the existing one: clear `adminToken`, show `#authForm`, `#status.err` = "Admin token required. Unlock to manage assignment rules." Draft state in memory is kept until reload, so re-unlocking does not lose the draft.
+**Permission model (all screens).** Every 2c route is behind `require_admin` (doc §3). After Phase 6,
+access is a signed-in IT session (admin role); missing or expired sign-in → HTTP 401/403 and
+redirect to `/login`. Draft state in memory is kept until reload.
 
 ## 1. User jobs
 

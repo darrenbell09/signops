@@ -1,7 +1,11 @@
 """Shared seeding helpers for the slice 2c rule tests."""
 
-ADMIN = "admin-token-for-tests-0123456789abcdef"
-AUTH = {"Authorization": f"Bearer {ADMIN}"}
+from tests.session_fixtures import ADMIN_EMAIL, csrf_headers, issue_session
+
+# Historical names kept so existing imports keep working. AUTH is empty: the env fixture
+# attaches a signed-in session cookie; CSRF is added by helpers that mutate.
+ADMIN = ADMIN_EMAIL
+AUTH: dict[str, str] = {}
 
 
 def session():
@@ -98,14 +102,31 @@ def employee(email):
     return out
 
 
+def _headers(client, extra=None):
+    headers = dict(AUTH)
+    if extra:
+        headers.update(extra)
+    # Mutating calls need CSRF when a session cookie is present.
+    try:
+        headers.update(csrf_headers(client))
+    except AssertionError:
+        pass
+    return headers
+
+
 def preview(client, body=None):
+    headers = _headers(client)
     if body is None:
-        return client.post("/api/rules/preview", headers=AUTH)
-    return client.post("/api/rules/preview", json=body, headers=AUTH)
+        return client.post("/api/rules/preview", headers=headers)
+    return client.post("/api/rules/preview", json=body, headers=headers)
 
 
 def apply(client, plan_id, confirm):
-    return client.post(f"/api/rules/plans/{plan_id}/apply", json={"confirm": confirm}, headers=AUTH)
+    return client.post(
+        f"/api/rules/plans/{plan_id}/apply",
+        json={"confirm": confirm},
+        headers=_headers(client),
+    )
 
 
 def audit(client, **params):

@@ -902,11 +902,14 @@ def manifest_xml(cfg: AddinConfig, provider: str) -> str:
 
 
 @router.get(MANIFEST_PATH, include_in_schema=False)
-def manifest() -> Response:
-    """Admin only (the console's admin gate applies): IT downloads it once for Integrated apps."""
+def manifest(request: Request) -> Response:
+    """Signed-in console admin only: IT downloads it once for Integrated apps."""
+    from app.auth import require_session_admin_role
+
     cfg = config()
     if cfg is None:
         return _not_found()
+    require_session_admin_role(request)
     return Response(manifest_xml(cfg, get_settings().app_name), media_type="application/xml; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="signops-outlook-manifest.xml"',
                              "Cache-Control": "no-store"})

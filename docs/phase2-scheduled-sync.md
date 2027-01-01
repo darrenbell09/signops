@@ -145,21 +145,7 @@ every worker.**
 - `GET /api/directory/status` has a `schedule` block: `enabled`, `minutes`, `providers`,
   `disabled_reason` and `next_due` per provider.
 
-## 3. External cron instead (no new endpoint)
-
-Leave the in-app schedule off and call the existing admin endpoint from cron, a systemd
-timer or a Kubernetes CronJob. It takes the same lease, so it is safe alongside the app's
-workers:
-
-```
-curl -fsS -X POST -H "Authorization: Bearer $SIGNOPS_ADMIN_TOKEN" \
-  https://signops.example.internal/api/directory/sync/google
-```
-
-A `409` means another sync or rules apply is running; the next cron run will pick it up. Keep
-the token in the cron host's secret store, never in the crontab line itself.
-
-## 4. Tests
+## 3. Tests
 
 - `tests/test_leases.py`:
   - acquire, renew and release semantics, and token matching;

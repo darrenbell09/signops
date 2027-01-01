@@ -7,14 +7,6 @@ from app.config import get_settings
 from app.providers import exchange_m365_readonly as exo
 
 
-@pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
 def test_o1_exchange_promote_only_by_external_id(client, admin_env):
     import app.db as dbmod
 

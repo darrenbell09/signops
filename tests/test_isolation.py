@@ -18,5 +18,7 @@ def test_dotenv_in_the_working_directory_is_not_read(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     get_settings.cache_clear()
     s = get_settings()
-    assert s.signops_admin_token is None
+    assert not hasattr(s, "signops_admin_token")
     assert s.allowed_hosts == ""
+    # Leftover .env tokens must not become Settings fields (extra="ignore").
+    assert "from-dotenv" not in repr(s)

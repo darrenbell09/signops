@@ -15,7 +15,8 @@ from sqlalchemy.orm import sessionmaker
 from app.config import Settings, get_settings
 
 # Test isolation: the developer's shell and .env must not change test results (an exported
-# SIGNOPS_ADMIN_TOKEN used to fail 17 tests). Tests set what they need with monkeypatch.
+# SSO_* or leftover SIGNOPS_ADMIN_TOKEN must not change outcomes). Tests set what they need
+# with monkeypatch.
 ISOLATED_PREFIXES = ("SIGNOPS_", "GOOGLE_", "M365_", "GMAIL_", "DIRECTORY_")
 ISOLATED_NAMES = {"ALLOWED_HOSTS"} | {name.upper() for name in Settings.model_fields}
 
@@ -97,12 +98,31 @@ def client(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def env(client, monkeypatch):
-    """The test client with SIGNOPS_ADMIN_TOKEN set (slice 2c rule tests)."""
-    from tests.rules_fixtures import ADMIN
+    """Signed-in admin session client (Phase 6; replaces shared admin-token fixture)."""
+    from tests.session_fixtures import enable_admin_session
 
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    from app.config import get_settings
-
+    enable_admin_session(client, monkeypatch)
+    yield client
     get_settings.cache_clear()
+
+
+@pytest.fixture()
+def admin_env(client, monkeypatch):
+    """Signed-in admin session (replaces legacy SIGNOPS_ADMIN_TOKEN env fixture)."""
+    from tests.session_fixtures import enable_admin_session
+
+    enable_admin_session(client, monkeypatch)
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture()
+def viewer_env(client, monkeypatch):
+    """Signed-in viewer session client."""
+    from tests.session_fixtures import VIEWER_EMAIL, attach_csrf, configure_sso, issue_session
+
+    configure_sso(monkeypatch, SSO_ADMIN_EMAILS="")
+    issue_session(client, email=VIEWER_EMAIL, role="viewer")
+    attach_csrf(client)
     yield client
     get_settings.cache_clear()

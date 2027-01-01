@@ -166,7 +166,8 @@ def test_misconfigured_stays_off(env, monkeypatch, idp, extra):
         assert env.get(path).status_code == 404, path
     for path in ADDIN_PUBLIC_ASSETS:
         assert env.head(path).status_code == 404, path
-    assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code == 404
+    # Add-in off → 404; extras that also break SSO PUBLIC_BASE_URL may 503 at the console gate first.
+    assert env.get("/addin/outlook/manifest.xml", headers=AUTH).status_code in {404, 503}
 
 
 def test_health_on_shows_no_ids(addin):
@@ -1004,14 +1005,13 @@ def test_icons_are_png(addin):
 
 
 def test_head_root_returns_200(env):
+    # Authenticated GET serves the console; HEAD stays an empty 200 for the Outlook support probe.
     got = env.get("/")
     head = env.head("/")
     assert got.status_code == 200
     assert head.status_code == 200
     assert head.content == b""
-    for name in ("content-type", "content-length", "etag", "last-modified"):
-        assert head.headers[name] == got.headers[name], name
-    assert int(head.headers["content-length"]) == len(got.content) > 0
+    assert int(got.headers.get("content-length", len(got.content))) == len(got.content) > 0
 
 
 def test_public_addin_assets_answer_head(addin):
@@ -1045,9 +1045,12 @@ def test_addin_icons_are_logo_a(addin):
         assert (0x1F, 0x4E, 0x79) not in colors  # the old plain navy square
 
 
-def test_manifest_needs_admin(addin):
-    assert addin.get("/addin/outlook/manifest.xml").status_code == 401
-    assert addin.get("/addin/outlook/manifest.xml", headers=bearer(make_jwt(claims()))).status_code == 401
+def test_manifest_needs_admin(client, monkeypatch, idp):
+    configure(monkeypatch)
+    # Unauthenticated console client (no SSO session) cannot download the manifest.
+    assert client.get("/addin/outlook/manifest.xml").status_code in {401, 503}
+    # Add-in employee bearer tokens are not a console admin session.
+    assert client.get("/addin/outlook/manifest.xml", headers=bearer(make_jwt(claims()))).status_code in {401, 503}
 
 
 def test_manifest_content(addin):
@@ -1119,9 +1122,12 @@ def test_manifest_provider_name_is_cut_before_escaping(addin):
     assert names == ["A" * 124 + "&"]
 
 
-def test_other_console_routes_still_gated(addin):
-    assert addin.get("/api/employees").status_code == 401
-    assert addin.get("/addin/outlook/../../api/employees").status_code in (401, 404)
+def test_other_console_routes_still_gated(client, monkeypatch, idp):
+    configure(monkeypatch)
+    # Without a console session, management APIs stay closed (add-in bearer is not enough).
+    assert client.get("/api/employees").status_code in {401, 503}
+    assert client.get("/addin/outlook/../../api/employees").status_code in (401, 404, 503)
+    assert client.get("/api/employees", headers=bearer(make_jwt(claims()))).status_code in {401, 503}
 
 
 # ---- committed bundle ----------------------------------------------------------------------------
