@@ -493,6 +493,7 @@ class EmployeeOut(BaseModel):
     template_rule_id: int | None = None
     template_assigned_at: datetime | None = None
     is_shared_mailbox: bool = False
+    shared_mailbox_sync: str = "auto"
     brand_kit_id: int | None = None
 
 
@@ -513,11 +514,12 @@ class EmployeeUpdate(BaseModel):
     photo_url: str | None = None
     active: bool | None = None
     is_shared_mailbox: bool | None = None
+    shared_mailbox_sync: Literal["auto", "exclude", "force"] | None = None
 
     # Every column behind these fields is NOT NULL; "" still clears a text field.
     @field_validator(
         "first_name", "last_name", "job_title", "department", "phone", "mobile", "linkedin_url",
-        "x_url", "photo_url", "active", "is_shared_mailbox",
+        "x_url", "photo_url", "active", "is_shared_mailbox", "shared_mailbox_sync",
     )
     @classmethod
     def _no_null(cls, value):
@@ -773,6 +775,8 @@ class DirectorySyncRunOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     trigger: str = "manual"
+    exchange_status: str = "off"
+    shared_created: int = 0
 
 
 class DirectoryScheduleOut(BaseModel):

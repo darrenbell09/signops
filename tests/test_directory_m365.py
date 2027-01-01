@@ -56,6 +56,13 @@ class Graph:
                     # Missing optional attributes entirely, null phones.
                     {"id": "u2", "mail": "jordan@acme.example", "businessPhones": [], "mobilePhone": None},
                     {"id": "disabled", "mail": "old@acme.example", "accountEnabled": False},
+                    {
+                        "id": "sharedmb",
+                        "mail": "board@acme.example",
+                        "accountEnabled": False,
+                        "assignedLicenses": [],
+                        "displayName": "Board",
+                    },
                     {"id": "nomail", "displayName": "Room 1", "mail": None},
                 ]
             },
@@ -105,14 +112,19 @@ def test_fetch_pages_users_and_groups_with_minimal_select():
     graph = Graph()
     snap = provider(graph).fetch()
 
-    assert [p.email for p in snap.people] == ["alex@acme.example", "jordan@acme.example"]
-    alex, jordan = snap.people
+    assert [p.email for p in snap.people] == [
+        "alex@acme.example",
+        "jordan@acme.example",
+        "board@acme.example",
+    ]
+    alex, jordan, board = snap.people
     assert (alex.first_name, alex.last_name, alex.display_name) == ("Alex", "Rivera", "Alex Rivera")
     assert (alex.job_title, alex.department, alex.office) == ("Head of IT", "IT", "Chicago")
     assert (alex.phone, alex.mobile, alex.company) == ("+1 555 0100", "+1 555 0101", "Acme")
     # Missing attributes come back as empty strings, not None.
     assert (jordan.first_name, jordan.phone, jordan.mobile, jordan.office) == ("", "", "", "")
-    assert snap.skipped == 3  # guest, disabled, no mailbox
+    assert snap.skipped == 3  # guest, disabled (no assignedLicenses key), no mailbox
+    assert (board.is_shared_mailbox, board.account_enabled) == (True, False)
 
     assert len(snap.groups) == 1
     assert snap.groups[0].email == "sales@acme.example"
@@ -120,6 +132,7 @@ def test_fetch_pages_users_and_groups_with_minimal_select():
 
     first_users_call = next(c for c in graph.calls if c.url.path == "/v1.0/users")
     assert first_users_call.url.params["$select"] == USER_SELECT
+    assert "assignedLicenses" in first_users_call.url.params["$select"]
     # One token for the whole run, and only GETs against Graph.
     assert len(graph.token_forms) == 1
     assert all(c.method == "GET" for c in graph.calls if c.url.host == "graph.microsoft.com")
@@ -141,7 +154,7 @@ def test_throttling_honors_retry_after(status):
     sleeps: list[float] = []
     snap = provider(graph, sleeps).fetch()
     assert sleeps == [7.0]
-    assert len(snap.people) == 2
+    assert len(snap.people) == 3
 
 
 def test_throttling_gives_up_after_max_retries():
@@ -295,5 +308,5 @@ def test_retry_wait_within_deadline_still_retries():
     sleeps: list[float] = []
     p = provider(graph, sleeps, directory_sync_timeout_seconds=10)
     p._clock = lambda: 0.0
-    assert len(p.fetch().people) == 2
+    assert len(p.fetch().people) == 3
     assert sleeps == [3.0]

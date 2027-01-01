@@ -1109,6 +1109,22 @@ async function openSharedMailbox(emp, opener) {
     "meta",
   ));
 
+  const syncField = el("div", "", "field");
+  syncField.append(el("label", "Directory sync for this address", "meta"));
+  const syncSelect = el("select", "", "input");
+  const syncModes = [
+    ["auto", "Auto — unlicensed disabled accounts may sync as shared; existing people are never promoted."],
+    ["exclude", "Exclude — never treat as shared from directory sync."],
+    ["force", "Force — keep as shared when seen in Microsoft 365 (IT override)."],
+  ];
+  for (const [value, label] of syncModes) {
+    const opt = el("option", label, "", { value });
+    syncSelect.append(opt);
+  }
+  syncSelect.value = emp.shared_mailbox_sync || "auto";
+  syncField.append(syncSelect);
+  body.append(syncField);
+
   const delegatesBox = el("div", "", "field");
   delegatesBox.append(el("p", "Licensed users who may insert this mailbox’s signature", "meta"));
   const list = el("div", "", "shared-delegate-list");
@@ -1150,7 +1166,11 @@ async function openSharedMailbox(emp, opener) {
   right.append(button("Cancel", "btn ghost", () => dlg.close()));
   right.append(button("Save", "btn primary", async () => {
     try {
-      const updated = await api(`/api/employees/${emp.id}`, jsonBody("PATCH", { is_shared_mailbox: flag.checked }));
+      const patch = {
+        is_shared_mailbox: flag.checked,
+        shared_mailbox_sync: syncSelect.value,
+      };
+      const updated = await api(`/api/employees/${emp.id}`, jsonBody("PATCH", patch));
       Object.assign(emp, updated);
       loaded = await api(
         `/api/employees/${emp.id}/shared-mailbox-delegates`,

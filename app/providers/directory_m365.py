@@ -55,6 +55,7 @@ USER_SELECT = ",".join(
         "companyName",
         "accountEnabled",
         "userType",
+        "assignedLicenses",
     ]
 )
 GROUP_SELECT = "id,displayName,mail"
@@ -266,12 +267,38 @@ class Microsoft365DirectoryProvider:
         skipped = 0
         for u in raw_users:
             mail = (u.get("mail") or "").strip()
-            if (
-                not mail
-                or u.get("accountEnabled") is False
-                or (u.get("userType") or "Member") == "Guest"
-            ):
+            if not mail or (u.get("userType") or "Member") == "Guest":
                 skipped += 1
+                continue
+            account_enabled = u.get("accountEnabled")
+            has_ae_key = "accountEnabled" in u
+            has_license_key = "assignedLicenses" in u
+            if account_enabled is False:
+                # Disabled Members with mail are included for shared / force paths; unlicensed
+                # heuristic requires both keys present and an empty license list.
+                if not has_license_key:
+                    skipped += 1
+                    continue
+                licenses = u.get("assignedLicenses") or []
+                is_shared = has_ae_key and has_license_key and len(licenses) == 0
+                phones = u.get("businessPhones") or []
+                people.append(
+                    DirectoryPerson(
+                        email=mail.lower(),
+                        external_id=u.get("id") or "",
+                        first_name=u.get("givenName") or "",
+                        last_name=u.get("surname") or "",
+                        display_name=u.get("displayName") or "",
+                        job_title=u.get("jobTitle") or "",
+                        department=u.get("department") or "",
+                        office=u.get("officeLocation") or "",
+                        phone=(phones[0] if phones else "") or "",
+                        mobile=u.get("mobilePhone") or "",
+                        company=u.get("companyName") or "",
+                        is_shared_mailbox=is_shared,
+                        account_enabled=False,
+                    )
+                )
                 continue
             phones = u.get("businessPhones") or []
             people.append(
@@ -287,6 +314,8 @@ class Microsoft365DirectoryProvider:
                     phone=(phones[0] if phones else "") or "",
                     mobile=u.get("mobilePhone") or "",
                     company=u.get("companyName") or "",
+                    is_shared_mailbox=False,
+                    account_enabled=True,
                 )
             )
 

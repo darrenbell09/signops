@@ -621,6 +621,13 @@ def patch_employee(
                     f"email={emp.email} is_shared_mailbox={emp.is_shared_mailbox}->{value} "
                     f"delegates_preserved=true",
                 )
+            if key == "shared_mailbox_sync":
+                services.audit(
+                    db,
+                    org.id,
+                    "shared_mailbox_sync_changed",
+                    f"email={emp.email} shared_mailbox_sync={emp.shared_mailbox_sync}->{value}",
+                )
         setattr(emp, key, value)
     services.audit(db, org.id, "employee_update", f"{emp.email} fields={','.join(sorted(changes)) or 'none'}")
     db.commit()
@@ -1172,6 +1179,7 @@ def directory_status(db: Session = Depends(get_db)) -> schemas.DirectoryStatusOu
 def directory_sync_now(
     provider_name: str,
     allow_deactivations: int = Query(0, ge=0, le=100000),
+    allow_shared_creates: int = Query(0, ge=0, le=100000),
     db: Session = Depends(get_db),
 ) -> models.DirectorySyncRun:
     org = _org(db)
@@ -1181,7 +1189,11 @@ def directory_sync_now(
         raise HTTPException(400, "Provider not configured. Missing: " + ", ".join(missing))
     try:
         return directory_sync.run_sync(
-            db, org, provider, allow_deactivations=allow_deactivations
+            db,
+            org,
+            provider,
+            allow_deactivations=allow_deactivations,
+            allow_shared_creates=allow_shared_creates,
         )
     except directory_sync.SyncInProgress as exc:
         raise HTTPException(409, str(exc)) from exc
