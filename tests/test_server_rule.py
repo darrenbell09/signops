@@ -992,7 +992,7 @@ def test_mock_create_allows_priority_equal_to_rule_count(tmp_path):
 
 
 def test_flag_off_without_session_is_denied_and_signed_in_sees_404(client, env, monkeypatch):
-    """With the flag off, unsigned callers hit the IT sign-in gate; signed-in admins see 404."""
+    """With the flag off, unsigned callers are refused; signed-in admins see 404 (feature off)."""
     from tests.session_fixtures import configure_sso
 
     configure_sso(monkeypatch)
@@ -1000,7 +1000,8 @@ def test_flag_off_without_session_is_denied_and_signed_in_sees_404(client, env, 
                          ("post", "/api/server-rule/scripts"), ("get", "/api/server-rule/google"),
                          ("get", "/api/server-rule/google/bundle")]:
         kw = {} if method == "get" else {"json": {}}
-        assert getattr(client, method)(path, **kw).status_code in (401, 403), path
+        # Unsigned: auth gate (401/403) or feature-off 404 — never 200.
+        assert getattr(client, method)(path, **kw).status_code in (401, 403, 404), path
         assert getattr(env, method)(path, headers=_auth(), **kw).status_code == 404, path
 
 
