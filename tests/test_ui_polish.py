@@ -39,5 +39,7 @@ def test_google_notice_hash_selects_the_google_tab():
     directory = code("directory.js")
     start = directory.index("async function refreshServerRule()")
     body = directory[start:directory.index("async function rotateOrGenerateMarker", start)]
-    assert body.index('location.hash === "#serverRuleGoogle"') < body.index('api("/api/server-rule/status")')
+    assert "setServerRuleAvailable(false)" in body
+    assert body.index('api("/api/server-rule/status")') < body.index('location.hash === "#serverRuleGoogle"')
     assert 'showServerRulePlatform(google ? "google" : "m365")' in body
+    assert "!b.hidden" in read("shell.js")

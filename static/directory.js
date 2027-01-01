@@ -5,6 +5,10 @@ import { confirmAction } from "./confirm.js";
 import { emptyRow } from "./directory-nav.js";
 import { moveIndicator } from "./shell.js";
 
+export async function syncServerRuleNav() {
+  await refreshServerRule();
+}
+
 export async function loadDirectory() {
   try {
     await refresh();
@@ -532,18 +536,28 @@ $("#serverRuleTabGoogle").addEventListener("click", () => {
   refreshServerRuleGoogle().catch((err) => setStatus(err.message, "err"));
 });
 
-async function refreshServerRule() {
+function setServerRuleAvailable(on) {
   const panel = $("#panel-serverRule");
-  // Select the tab from the hash even when the status call fails, so a deep link still lands.
-  const google = location.hash === "#serverRuleGoogle";
-  showServerRulePlatform(google ? "google" : "m365");
+  const tab = $('[data-tab="serverRule"]');
+  if (panel) panel.hidden = !on;
+  if (tab) tab.hidden = !on;
+  if (!on && (location.hash === "#serverRule" || location.hash === "#serverRuleGoogle")) {
+    location.hash = "#rollout";
+  }
+}
+
+async function refreshServerRule() {
   let status;
   try {
     status = await api("/api/server-rule/status");
   } catch {
+    // 404 (flag off) or 403 (viewer): hide the panel and its tab, same as the old Directory page.
+    setServerRuleAvailable(false);
     return;
   }
-  if (panel) panel.hidden = false;
+  setServerRuleAvailable(true);
+  const google = location.hash === "#serverRuleGoogle";
+  showServerRulePlatform(google ? "google" : "m365");
   const root = $("#serverRuleStatus");
   root.replaceChildren();
   const card = el("div", "", "card");

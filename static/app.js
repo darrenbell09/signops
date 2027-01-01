@@ -14,7 +14,7 @@ import { closeInspector, inspectEmployee } from "./inspector.js";
 import { clearGuide, initGuide, showGuide } from "./guide.js";
 import { loadAudit, openAuditWith, renderShell as renderAuditShell } from "./audit.js";
 import { renderConnectPanel } from "./directory-connect.js";
-import { loadDirectory } from "./directory.js";
+import { loadDirectory, syncServerRuleNav } from "./directory.js";
 
 const SAMPLE_VALUE = "__sample__";
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -1479,6 +1479,7 @@ async function loadAll() {
   renderEmployees();
   renderAssets();
   renderRollout();
+  await syncServerRuleNav();
   await renderRolloutConnectors();
   if (state.rulesEnabled) {
     await loadRules(); // People's "Assigned by" needs rule labels

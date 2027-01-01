@@ -23,7 +23,7 @@ export function hashForRoute(name, hash) {
 }
 
 export function knownRoutes() {
-  return [...new Set($$("[data-tab]").map((b) => b.dataset.tab))];
+  return [...new Set($$("[data-tab]").filter((b) => !b.hidden).map((b) => b.dataset.tab))];
 }
 
 export function activeRoute() {
@@ -84,7 +84,7 @@ export function routeCommands(go) {
   const out = [];
   for (const b of $$("[data-tab]")) {
     const name = b.dataset.tab;
-    if (seen.has(name)) continue;
+    if (b.hidden || seen.has(name)) continue;
     seen.add(name);
     const section = b.closest(".subnav")?.getAttribute("aria-label");
     out.push({ label: b.textContent.trim(), group: section || "Go to", run: () => goCanonical(go, name) });

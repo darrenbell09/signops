@@ -751,7 +751,7 @@ marked **UNVERIFIED**; check it in a test tenant before the full-org step.
    (`/api/server-rule/*`) answers **404** to a signed-in admin. A caller without valid sign-in
    or token gets **401** whether the flag is on or off: the console's sign-in gate runs before
    the flag check, so it doesn't reveal which features are turned on.
-2. Open **Directory** in the console as an **admin** (viewers can't see this panel or the scripts).
+2. Open **Deploy & rollout** → **Server-side notice** in the console as an **admin** (`/#serverRule`). Viewers can't see this panel or the scripts.
 3. **Generate marker.** This makes the per-org marker (`SIGNOPSLEGAL` plus 16 random characters).
    From now on the signatures SignOps renders carry this marker in a hidden span instead of the
    old shared `SIGNOPS-LEGAL`. Push the signatures again (Gmail push; the add-in picks it up on
@@ -926,8 +926,8 @@ It generates sanitized footer HTML, a plain-text fallback, and a Markdown runboo
 under Apps → Google Workspace → Gmail → Compliance. Design: [`docs/phase3-server-side.md`](phase3-server-side.md)
 section 6b. Google docs cited below were checked on **2026-12-17**.
 
-1. Turn on `SERVER_RULE_ENABLED` (same flag as Microsoft 365). Open **Directory** → Server-side
-   legal notice → **Google Workspace**.
+1. Turn on `SERVER_RULE_ENABLED` (same flag as Microsoft 365). Open **Deploy & rollout** →
+   **Server-side notice** → **Google Workspace** (`/#serverRuleGoogle`).
 2. Generate the shared per-org marker if needed (same control as Microsoft 365).
 3. Optional: set a **pilot OU** path (10–20 licensed users). Prefer a child OU before the org root.
 4. Preview the Append footer HTML (sandboxed) and plain-text fallback. Copy the dedup marker,

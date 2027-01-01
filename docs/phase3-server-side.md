@@ -541,7 +541,7 @@ What SignOps builds (behind the same `SERVER_RULE_ENABLED` flag):
    - Pilot OU of 10–20 licensed users, audit/test guidance, rollback steps.
 4. **Append footer alternative** — OU-scoped paste of the plain-text form; internal checkbox from
    `apply_internal`. No built-in dedup exception; prefer Content compliance when possible.
-5. **Console:** Directory → Server-side legal notice → **Google Workspace** tab. Preview,
+5. **Console:** Deploy & rollout → Server-side notice → **Google Workspace** tab (`/#serverRuleGoogle`). Preview,
    one-click copy (HTML / plain / marker), download Markdown bundle. Rollout card on the main
    console. Audit action `server_rule_google` (no notice body or marker in the detail).
 6. **API:** `GET /api/server-rule/google`, `GET /api/server-rule/google/bundle` (admin-only, same
