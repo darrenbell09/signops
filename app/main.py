@@ -1350,6 +1350,19 @@ def directory_sync_now(
     missing = provider.status()["missing"]
     if missing:
         raise HTTPException(400, "Provider not configured. Missing: " + ", ".join(missing))
+    # M1: dialog Confirm must match the stored preview the admin reviewed.
+    if confirm_exchange_delegates and exchange_preview_fingerprint is not None:
+        from app.providers import exchange_m365_readonly as exo
+
+        if not exo.reviewed_fingerprint_matches_stored(db, exchange_preview_fingerprint):
+            raise HTTPException(
+                409,
+                {
+                    "code": "preview_stale",
+                    "message": "The Exchange preview you reviewed is no longer current. "
+                    "Open Review delegates again, then Confirm.",
+                },
+            )
     try:
         return directory_sync.run_sync(
             db,
@@ -1383,7 +1396,7 @@ def directory_runs(db: Session = Depends(get_db)) -> list[models.DirectorySyncRu
 
 @app.get(
     "/api/directory/exchange/preview",
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin), Depends(require_session_admin_role)],
 )
 def directory_exchange_preview(db: Session = Depends(get_db)) -> dict:
     """Live Exchange delegate preview for Review delegates. Does not apply changes."""

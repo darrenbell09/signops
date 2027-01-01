@@ -248,8 +248,11 @@ async function openExchangePreview(_run) {
     try {
       // Existing confirm path: same Origin/CSRF as other POSTs via api().
       const fp = (data.preview_fingerprint || "").trim();
-      const params = new URLSearchParams({ confirm_exchange_delegates: "1" });
-      if (fp) params.set("exchange_preview_fingerprint", fp);
+      if (!fp) throw new Error("Missing preview fingerprint; reload Review delegates.");
+      const params = new URLSearchParams({
+        confirm_exchange_delegates: "1",
+        exchange_preview_fingerprint: fp,
+      });
       const run = await api(`/api/directory/sync/m365?${params.toString()}`, { method: "POST" });
       dlg.close();
       let msg;
@@ -257,14 +260,18 @@ async function openExchangePreview(_run) {
       if (run.status !== "success") {
         msg = `Sync failed: ${run.error || "unknown error"}`;
         level = "err";
-      } else if (run.exchange_status === "error" && run.error) {
-        msg = `Exchange blocked: ${run.error}`;
+      } else if (run.exchange_status === "error" || run.exchange_status === "unavailable") {
+        msg = run.error
+          ? `Exchange ${run.exchange_status}: ${run.error}`
+          : `Exchange ${run.exchange_status}.`;
         level = "err";
       } else if (run.exchange_status === "preview") {
         msg = run.error
           ? `Exchange preview refreshed: ${run.error}`
           : "Exchange preview refreshed; review again before confirming.";
-        level = "warn";
+        level = "err";
+      } else if (run.exchange_status === "connected") {
+        msg = "Sync complete: Exchange connected.";
       } else {
         msg = `Sync complete: Exchange ${run.exchange_status || "—"}.`;
       }
@@ -492,7 +499,16 @@ async function syncNow(provider, btn, opts = {}) {
     if (allowDeactivations > 0) params.set("allow_deactivations", String(allowDeactivations));
     if (allowSharedCreates > 0) params.set("allow_shared_creates", String(allowSharedCreates));
     if (allowDelegateRemovals > 0) params.set("allow_delegate_removals", String(allowDelegateRemovals));
-    if (confirmExchangeDelegates) params.set("confirm_exchange_delegates", "1");
+    if (confirmExchangeDelegates) {
+      params.set("confirm_exchange_delegates", "1");
+      try {
+        const preview = await api("/api/directory/exchange/preview");
+        const fp = (preview.preview_fingerprint || "").trim();
+        if (fp) params.set("exchange_preview_fingerprint", fp);
+      } catch {
+        /* sync POST will fail closed if fingerprint is missing */
+      }
+    }
     const qs = params.toString() ? `?${params.toString()}` : "";
     const run = await api(`/api/directory/sync/${encodeURIComponent(provider)}${qs}`, { method: "POST" });
     const exLine = run.exchange_status && run.exchange_status !== "off"

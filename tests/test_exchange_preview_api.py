@@ -126,6 +126,8 @@ def test_exchange_preview_lists_adds_and_confirm_gate(client, admin_env, monkeyp
         assert body["confirm_available"] is True
         assert body["fingerprint_matches_stored_preview"] is True
         assert body["preview_fingerprint"]
+        assert body["preview_fingerprint"] == body.get("fingerprint", body["preview_fingerprint"])
+        assert body["preview_fingerprint"]
         assert body["preview_fingerprint"] == exo._meta_value(
             db, exo.EXCHANGE_DELEGATES_PREVIEW_HASH_KEY
         )

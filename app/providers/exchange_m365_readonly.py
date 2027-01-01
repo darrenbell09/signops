@@ -741,7 +741,6 @@ def preview_exchange_delegate_changes(
         "adds": adds,
         "removes": removes,
         "skipped_unknown_delegates": skipped,
-        "fingerprint": fingerprint,
         "fingerprint_matches_stored_preview": preview_matches,
         "confirm_available": preview_matches,
         "preview_fingerprint": fingerprint,
@@ -882,13 +881,41 @@ def run_exchange_delegate_step(
         already_confirmed = _delegates_confirmed(db) and _meta_value(
             db, EXCHANGE_DELEGATES_CONFIRMED_KEY
         ) in ("1", organization)
+        stored_fingerprint = stored_preview_fingerprint(db)
         preview_matches = (
             _delegates_previewed(db)
-            and _meta_value(db, EXCHANGE_DELEGATES_PREVIEW_HASH_KEY) == fingerprint
+            and bool(stored_fingerprint)
+            and hmac.compare_digest(stored_fingerprint, fingerprint.strip().lower())
         )
-        reviewed_fingerprint = (exchange_preview_fingerprint or "").strip()
-        if confirm_exchange_delegates and reviewed_fingerprint:
-            preview_matches = preview_matches and reviewed_fingerprint == fingerprint
+        reviewed_fingerprint = (exchange_preview_fingerprint or "").strip().lower()
+        if (
+            confirm_exchange_delegates
+            and not already_confirmed
+            and stored_fingerprint
+            and _delegates_previewed(db)
+        ):
+            if not reviewed_fingerprint:
+                msg = "exchange: confirm requires exchange_preview_fingerprint from Review delegates"
+                services.audit(db, org.id, "exchange_delegate_blocked", msg[:500], actor=actor)
+                db.flush()
+                return "error", skipped_script, msg[:500]
+            if not hmac.compare_digest(reviewed_fingerprint, stored_fingerprint):
+                msg = (
+                    "exchange: reviewed preview does not match stored preview; "
+                    "open Review delegates again"
+                )
+                services.audit(db, org.id, "exchange_delegate_blocked", msg[:500], actor=actor)
+                db.flush()
+                return "error", skipped_script, msg[:500]
+            if not hmac.compare_digest(reviewed_fingerprint, fingerprint.lower()):
+                msg = (
+                    "exchange: reviewed preview does not match current Exchange plan; "
+                    "open Review delegates again"
+                )
+                services.audit(db, org.id, "exchange_delegate_blocked", msg[:500], actor=actor)
+                db.flush()
+                return "error", skipped_script, msg[:500]
+            preview_matches = True
         # First successful Exchange read is always a preview, even if confirm is set on that run.
         may_apply = already_confirmed or (confirm_exchange_delegates and preview_matches)
         if not may_apply:

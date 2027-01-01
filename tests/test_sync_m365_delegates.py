@@ -391,6 +391,54 @@ def test_l1_manual_script_refuses_missing_access_control_type_wipe(tmp_path):
     out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
-    assert data["error"] is not None
-    assert "AccessControlType" in data["error"]
-    assert not any(c["Method"].upper() == "PUT" for c in data["calls"])
+    # L2: skip PUT for the mailbox (fail closed) instead of wiping.
+    assert data["error"] is None, data
+    assert not any(
+        c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/1/shared-mailbox-delegates")
+        for c in data["calls"]
+    )
+
+
+@needs_pwsh
+def test_l2_manual_script_skips_partial_plan_when_access_control_type_omitted(tmp_path):
+    """Omitted AccessControlType must not PUT a shorter delegate list for that mailbox."""
+    runner = MOCK_AND_RUN.replace(
+        """            Trustee = 'ceo@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'""",
+        """            Trustee = 'ceo@contoso.example'
+            AccessRights = @('SendAs')""",
+    ).replace(
+        """            Trustee = 'ea@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'""",
+        """            Trustee = 'ea@contoso.example'
+            AccessRights = @('SendAs')""",
+        1,
+    ).replace(
+        """    if ($Uri -match '/api/employees/(\\d+)/shared-mailbox-delegates$' -and $Method -eq 'GET') {{
+        return [pscustomobject]@{{ shared_employee_id = [int]$Matches[1]; is_shared_mailbox = $false; delegates = @() }}
+    }}""",
+        """    if ($Uri -match '/api/employees/(\\d+)/shared-mailbox-delegates$' -and $Method -eq 'GET') {{
+        $eid = [int]$Matches[1]
+        $delegates = @()
+        if ($eid -eq 1) {{
+            $delegates = @(
+                [pscustomobject]@{{ employee_id = 2; email = 'ceo@contoso.example' }},
+                [pscustomobject]@{{ employee_id = 3; email = 'ea@contoso.example' }}
+            )
+        }}
+        return [pscustomobject]@{{ shared_employee_id = $eid; is_shared_mailbox = $false; delegates = $delegates }}
+    }}""",
+    )
+    # Send on Behalf still plans ceo → would PUT [2] and drop ea without the L2 guard.
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is None, data
+    board_puts = [
+        c
+        for c in data["calls"]
+        if c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/1/shared-mailbox-delegates")
+    ]
+    assert board_puts == []

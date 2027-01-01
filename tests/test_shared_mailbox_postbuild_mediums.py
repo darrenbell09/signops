@@ -169,12 +169,14 @@ def test_o2_preview_then_confirm(monkeypatch, client, admin_env):
         assert status == "preview"
         assert err and "preview" in err
         assert "delegate_adds=" in err and "delegate_removes=" in err
+        reviewed_fp = exo.stored_preview_fingerprint(db)
         status2, _s2, _e2 = exo.run_exchange_delegate_step(
             db,
             org,
             lease=type("L", (), {})(),
             lease_ttl=300,
             confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=reviewed_fp,
         )
         assert status2 == "connected"
         assert db.get(models.AppMeta, exo.EXCHANGE_DELEGATES_CONFIRMED_KEY) is not None
@@ -307,12 +309,14 @@ def test_o2_delegate_removal_limit_blocks_apply(monkeypatch, client, admin_env):
         )
         db.commit()
         assert preview_status == "preview"
+        reviewed_fp = exo.stored_preview_fingerprint(db)
         status, _s, err = exo.run_exchange_delegate_step(
             db,
             org,
             lease=type("L", (), {})(),
             lease_ttl=300,
             confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=reviewed_fp,
         )
         db.commit()
         db.refresh(board)
@@ -326,6 +330,7 @@ def test_o2_delegate_removal_limit_blocks_apply(monkeypatch, client, admin_env):
             lease_ttl=300,
             confirm_exchange_delegates=True,
             allow_delegate_removals=6,
+            exchange_preview_fingerprint=reviewed_fp,
         )
         db.commit()
         assert status2 == "connected"
@@ -622,6 +627,7 @@ def test_n7_confirm_requires_matching_preview_plan(monkeypatch, client, admin_en
         )
         db.commit()
         assert status == "preview"
+        reviewed_fp = exo.stored_preview_fingerprint(db)
         payloads[0] = {
             "ok": True,
             "errors": [],
@@ -641,17 +647,23 @@ def test_n7_confirm_requires_matching_preview_plan(monkeypatch, client, admin_en
             lease=type("L", (), {})(),
             lease_ttl=300,
             confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=reviewed_fp,
         )
         db.commit()
-        assert status2 == "preview"
-        assert err2 and "preview" in err2
+        assert status2 == "error"
+        assert err2 and "current Exchange plan" in err2
         assert services.list_shared_mailbox_delegates(db, org, board) == []
+        assert exo.run_exchange_delegate_step(
+            db, org, lease=type("L", (), {})(), lease_ttl=300
+        )[0] == "preview"
+        current_fp = exo.stored_preview_fingerprint(db)
         status3, _s3, err3 = exo.run_exchange_delegate_step(
             db,
             org,
             lease=type("L", (), {})(),
             lease_ttl=300,
             confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=current_fp,
         )
         db.commit()
         assert status3 == "connected"

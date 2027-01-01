@@ -136,7 +136,7 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     css = read("console.css")
     assert "Review delegates" in js
     assert "/api/directory/exchange/preview" in js
-    assert "confirm_exchange_delegates=1" in js
+    assert 'confirm_exchange_delegates: "1"' in js or 'params.set("confirm_exchange_delegates", "1")' in js
     assert "exchange_preview_fingerprint" in js
     assert "fingerprint_matches_stored_preview" in js or "confirm_available" in js
     assert "X-CSRF-Token" in js
@@ -151,6 +151,11 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "exchange-preview-summary" in css
     assert "var(--so-faint)" in css[css.index("exchange-preview-summary") :]
     assert "←" not in js
+    # L1: Confirm shows real Exchange outcome, not a false Sync complete.
+    assert "Exchange ${run.exchange_status}" in js or 'Exchange ${run.exchange_status}' in js
+    assert "run.error" in js
+    assert "Sync complete: Exchange connected." in js
+    assert 'run.exchange_status === "error"' in js or "run.exchange_status === 'error'" in js
 
 
 def test_people_actions_use_secondary_buttons_not_ghost():

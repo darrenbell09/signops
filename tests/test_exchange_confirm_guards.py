@@ -56,6 +56,13 @@ def _step(db, org, **kwargs):
     return status, skipped, err
 
 
+def _confirm(db, org, **kwargs):
+    """Confirm with the stored preview fingerprint unless a reviewed one is supplied."""
+    if kwargs.get("confirm_exchange_delegates") and "exchange_preview_fingerprint" not in kwargs:
+        kwargs["exchange_preview_fingerprint"] = exo.stored_preview_fingerprint(db)
+    return _step(db, org, **kwargs)
+
+
 def _mailbox(email, ext, delegates, rtype="SharedMailbox"):
     return {
         "smtp": email,
@@ -122,7 +129,7 @@ def test_blocked_confirm_does_not_mark_org_confirmed(monkeypatch, client, admin_
         db.commit()
         _clear_exchange_meta(db)
         assert _step(db, org)[0] == "preview"
-        status, _s, err = _step(db, org, confirm_exchange_delegates=True)
+        status, _s, err = _confirm(db, org, confirm_exchange_delegates=True)
         assert status == "error"
         assert err and "would remove 6" in err
         assert db.get(models.AppMeta, exo.EXCHANGE_DELEGATES_CONFIRMED_KEY) is None
@@ -213,7 +220,7 @@ def test_wipe_of_planned_mappings_ignores_unrelated_csv_mapping(
         ]
         _clear_exchange_meta(db)
         assert _step(db, org)[0] == "preview"
-        assert _step(db, org, confirm_exchange_delegates=True)[0] == "connected"
+        assert _confirm(db, org, confirm_exchange_delegates=True)[0] == "connected"
         boxes["mailboxes"] = [
             _mailbox(box.email, ext, []) for box, _delegate, ext in shared
         ]
@@ -228,6 +235,47 @@ def test_wipe_of_planned_mappings_ignores_unrelated_csv_mapping(
         assert [d.id for d in services.list_shared_mailbox_delegates(db, org, csv_box)] == [
             csv_delegate.id
         ]
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_confirm_without_fingerprint_errors_when_stored_preview_exists(
+    monkeypatch, client, admin_env
+):
+    import app.db as dbmod
+
+    def fetch():
+        return _payload(
+            [_mailbox("board@example.com", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ["alice@example.com"])]
+        )
+
+    _enable_exchange(monkeypatch, fetch)
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        alice = models.Employee(
+            organization_id=org.id,
+            email="alice@example.com",
+            active=True,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        db.add_all([board, alice])
+        db.commit()
+        _clear_exchange_meta(db)
+        assert _step(db, org)[0] == "preview"
+        status, _s, err = _step(db, org, confirm_exchange_delegates=True)
+        assert status == "error"
+        assert err and "exchange_preview_fingerprint" in err
     finally:
         db.close()
         get_settings.cache_clear()
@@ -283,17 +331,18 @@ def test_confirm_with_stale_dialog_fingerprint_repreviews(monkeypatch, client, a
         assert _step(db, org)[0] == "preview"
         assert services.list_shared_mailbox_delegates(db, org, board) == []
 
-        status, _skipped, _err = _step(
+        status, _skipped, err = _step(
             db,
             org,
             confirm_exchange_delegates=True,
             exchange_preview_fingerprint=dialog_fp,
         )
-        assert status == "preview"
+        assert status == "error"
+        assert err and "stored preview" in err
         assert services.list_shared_mailbox_delegates(db, org, board) == []
 
-        current_fp = exo._meta_value(db, exo.EXCHANGE_DELEGATES_PREVIEW_HASH_KEY)
-        status, _skipped, _err = _step(
+        current_fp = exo.stored_preview_fingerprint(db)
+        status, _skipped, _err = _confirm(
             db,
             org,
             confirm_exchange_delegates=True,
@@ -302,6 +351,88 @@ def test_confirm_with_stale_dialog_fingerprint_repreviews(monkeypatch, client, a
         assert status == "connected"
         bob_ids = [d.id for d in services.list_shared_mailbox_delegates(db, org, board)]
         assert bob_ids == [bob.id]
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
+def test_confirm_stale_dialog_fingerprint_http_409(monkeypatch, client, admin_env):
+    """M1 HTTP: Confirm with a reviewed fingerprint that is no longer stored returns 409."""
+    from tests.test_directory_sync import AUTH, FakeProvider
+
+    provider = FakeProvider()
+    monkeypatch.setattr("app.directory_sync.get_sync_providers", lambda: {"m365": provider})
+    mailbox_state: list[dict] = []
+
+    def fetch():
+        return _payload([mailbox_state[0]])
+
+    _enable_exchange(monkeypatch, fetch)
+    import app.db as dbmod
+
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+        alice = models.Employee(
+            organization_id=org.id,
+            email="alice@example.com",
+            active=True,
+            source="m365",
+            external_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        )
+        bob = models.Employee(
+            organization_id=org.id,
+            email="bob@example.com",
+            active=True,
+            source="m365",
+            external_id="cccccccc-cccc-cccc-cccc-cccccccccccc",
+        )
+        db.add_all([board, alice, bob])
+        db.commit()
+        _clear_exchange_meta(db)
+        mailbox_state.append(
+            _mailbox(
+                "board@example.com",
+                "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                ["alice@example.com"],
+            )
+        )
+        assert _step(db, org)[0] == "preview"
+        dialog_fp = exo._meta_value(db, exo.EXCHANGE_DELEGATES_PREVIEW_HASH_KEY)
+        mailbox_state[0] = _mailbox(
+            "board@example.com",
+            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            ["bob@example.com"],
+        )
+        assert _step(db, org)[0] == "preview"
+    finally:
+        db.close()
+
+    refused = client.post(
+        "/api/directory/sync/m365"
+        f"?confirm_exchange_delegates=1&exchange_preview_fingerprint={dialog_fp}",
+        headers=AUTH,
+    )
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert detail["code"] == "preview_stale"
+    db = dbmod.SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = (
+            db.query(models.Employee)
+            .filter(models.Employee.email == "board@example.com")
+            .one()
+        )
+        assert services.list_shared_mailbox_delegates(db, org, board) == []
     finally:
         db.close()
         get_settings.cache_clear()
@@ -340,11 +471,17 @@ def test_confirm_repreviews_when_current_delegates_changed(
         db.commit()
         _clear_exchange_meta(db)
         assert _step(db, org)[0] == "preview"
+        reviewed_fp = exo.stored_preview_fingerprint(db)
         services.replace_shared_mailbox_delegates(db, org, board, [alex.id])
         db.commit()
-        status, _s, err = _step(db, org, confirm_exchange_delegates=True)
-        assert status == "preview"
-        assert err and "preview" in err
+        status, _s, err = _step(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=reviewed_fp,
+        )
+        assert status == "error"
+        assert err and "current Exchange plan" in err
         assert [d.id for d in services.list_shared_mailbox_delegates(db, org, board)] == [
             alex.id
         ]
@@ -398,6 +535,7 @@ def test_confirm_repreviews_when_projected_shared_flag_changes(
         db.commit()
         _clear_exchange_meta(db)
         assert _step(db, org)[0] == "preview"
+        reviewed_fp = exo.stored_preview_fingerprint(db)
         boxes["mailboxes"] = [
             _mailbox(
                 "alex@example.com",
@@ -407,10 +545,15 @@ def test_confirm_repreviews_when_projected_shared_flag_changes(
             ),
             _mailbox("board@example.com", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ["alex@example.com"]),
         ]
-        status, _s, err = _step(db, org, confirm_exchange_delegates=True)
+        status, _s, err = _step(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=reviewed_fp,
+        )
         db.refresh(alex)
-        assert status == "preview"
-        assert err and "preview" in err
+        assert status == "error"
+        assert err and "current Exchange plan" in err
         assert alex.is_shared_mailbox is False
     finally:
         db.close()
@@ -478,9 +621,15 @@ def test_apply_refuses_when_lease_is_lost_before_write(monkeypatch, client, admi
         _clear_exchange_meta(db)
         monkeypatch.setattr(exo.leases, "assert_held_in", lambda *a, **k: None)
         assert _step(db, org)[0] == "preview"
+        reviewed_fp = exo.stored_preview_fingerprint(db)
         monkeypatch.setattr(exo.leases, "assert_held_in", fence)
         calls["n"] = 0
-        status, _s, err = _step(db, org, confirm_exchange_delegates=True)
+        status, _s, err = _step(
+            db,
+            org,
+            confirm_exchange_delegates=True,
+            exchange_preview_fingerprint=reviewed_fp,
+        )
         assert status == "unavailable"
         assert err and "lease" in err
         assert services.list_shared_mailbox_delegates(db, org, board) == []

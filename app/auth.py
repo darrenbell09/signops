@@ -121,6 +121,13 @@ def require_admin(request: Request, authorization: str | None = Header(default=N
     _check_bearer(authorization, expected)
 
 
+def require_session_admin_role(request: Request) -> None:
+    """Refuse viewer sessions on admin-only GETs. Bearer / token auth stays allowed."""
+    auth = getattr(request.state, "console_auth", None)
+    if auth is not None and auth.kind == "session" and auth.role != "admin":
+        raise HTTPException(403, {"code": "read_only", "message": "Your role is read-only."})
+
+
 def _authenticate(request: Request, authorization: str | None) -> "sso.ConsoleAuth":
     if not sso.sso_enabled():
         if not _raw_token():
