@@ -1,7 +1,6 @@
-/* SignOps design tokens v6 for the designer surface only.
-   Console tokens + dark remaps live in styles.css. Do not pin :root here — that
-   overrides console dark mode when this sheet loads after styles.css. */
-.sod-root {
+/* SignOps design tokens v6. Source of truth for SignOps console and designer.
+   Load before component styles. Do not edit a copy without updating this file. */
+:root {
   --so-bg: #F5F6F5;
   --so-bg-tint: #F0F2F1;
   --so-surface: #FFFFFF;

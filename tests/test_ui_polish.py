@@ -8,6 +8,7 @@ from tests.ui_helpers import code, css_rule, needs_node, read, run_js
 def test_muted_is_remapped_to_faint_text_after_basecoat():
     html = read("index.html")
     assert html.index("basecoat.css") < html.index("console.css")
+    assert html.index("designer/designer.css") < html.index("console.css")
     assert "--muted: var(--so-faint)" in read("console.css")
     assert "color: var(--so-faint)" in css_rule(".brand-tag")
     assert "opacity: 1" in css_rule(".brand-tag")
@@ -190,13 +191,10 @@ def test_dark_mode_button_tokens_and_signature_actions_row():
     assert "--color-primary: var(--so-primary-btn)" in css[css.index("html.dark") :]
     console = read("console.css")
     assert ".btn:not([data-variant])" in console
-    assert "appearance: none" in console[console.index(".btn") :][:220]
+    assert "appearance: none" in console[console.index(".btn,\n.btn:not([data-variant])") :][:280]
     assert "var(--so-btn-secondary-bg) !important" in console
     assert "var(--so-primary-btn) !important" in console
     assert "var(--so-primary-btn-text) !important" in console
-    designer = read("designer/designer.css")
-    assert designer.strip().startswith("/* SignOps design tokens")
-    assert ".sod-root {" in designer
-    assert "\n:root {" not in designer
+    assert "--so-primary-btn: #F2F4F3" in console
     assert "flex-wrap: nowrap" in console[console.index(".sig-top") :][:280]
     assert ".sig-top > .head-actions" in console

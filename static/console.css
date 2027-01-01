@@ -1,9 +1,63 @@
-/* Components added by the console redesign. Tokens come from styles.css. */
+/* Components added by the console redesign. Tokens come from styles.css.
+   Loaded after designer.css so dark remaps beat the designer light :root pin. */
 
 /* Basecoat remaps --muted to a near-white surface. Restore a text token after that sheet.
    Active nav icons use --so-accent directly (see styles.css); do not remap --accent here —
    Basecoat components still treat it as a surface. */
 :root { --muted: var(--so-faint); }
+
+/* Re-assert console dark button/surface tokens after designer.css's light :root pin.
+   html.dark already wins on specificity in styles.css; prefers-color-scheme needs order. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --so-bg: #12181A;
+    --so-bg-tint: #0E1315;
+    --so-surface: #1C2426;
+    --so-surface-2: #243033;
+    --so-surface-3: #2E393C;
+    --so-ink: #F2F4F3;
+    --so-ink-2: #C5D0D2;
+    --so-muted: #8A9693;
+    --so-faint: #8A9693;
+    --so-line: #2E393C;
+    --so-line-strong: #4A5558;
+    --so-primary-btn: #F2F4F3;
+    --so-primary-btn-hover: #FFFFFF;
+    --so-primary-btn-text: #121715;
+    --so-btn-secondary-bg: var(--so-surface-2);
+    --so-btn-secondary-bg-hover: var(--so-surface-3);
+    --primary: var(--so-primary-btn);
+    --primary-foreground: var(--so-primary-btn-text);
+    --color-primary: var(--so-primary-btn);
+    --color-primary-foreground: var(--so-primary-btn-text);
+    --so-frost: rgba(28, 36, 38, 0.92);
+    --hover: rgba(255, 255, 255, 0.06);
+  }
+}
+html.dark, :root.dark {
+  --so-bg: #12181A;
+  --so-bg-tint: #0E1315;
+  --so-surface: #1C2426;
+  --so-surface-2: #243033;
+  --so-surface-3: #2E393C;
+  --so-ink: #F2F4F3;
+  --so-ink-2: #C5D0D2;
+  --so-muted: #8A9693;
+  --so-faint: #8A9693;
+  --so-line: #2E393C;
+  --so-line-strong: #4A5558;
+  --so-primary-btn: #F2F4F3;
+  --so-primary-btn-hover: #FFFFFF;
+  --so-primary-btn-text: #121715;
+  --so-btn-secondary-bg: var(--so-surface-2);
+  --so-btn-secondary-bg-hover: var(--so-surface-3);
+  --primary: var(--so-primary-btn);
+  --primary-foreground: var(--so-primary-btn-text);
+  --color-primary: var(--so-primary-btn);
+  --color-primary-foreground: var(--so-primary-btn-text);
+  --so-frost: rgba(28, 36, 38, 0.92);
+  --hover: rgba(255, 255, 255, 0.06);
+}
 
 kbd { font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 4px; background: var(--hover); color: var(--muted); }
 
