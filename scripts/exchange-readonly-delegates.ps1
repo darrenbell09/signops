@@ -15,9 +15,10 @@
 #   { "ok": true|false, "errors": [string], "mailboxes": [
 #       { "smtp": "...", "external_id": "...", "recipient_type": "SharedMailbox"|"UserMailbox",
 #         "delegates": ["a@example.com", ...],
-#         "permissions": [{ "email": "a@example.com", "permission": "Send As"|"Send on Behalf" }] }
+#         "permissions": [{ "email": "a@example.com", "permission": "Send As"|"Send on Behalf" }, ...] }
 #     ], "skipped_unknown_delegates": N }
-#   delegates stays a flat string list for apply/fingerprint; permissions is additive UI metadata.
+#   delegates stays a flat unique SMTP list for apply/fingerprint.
+#   permissions lists every (delegate, right) pair (both rights when a delegate has both).
 #
 [CmdletBinding()]
 param(
@@ -160,16 +161,20 @@ function Register-SmtpIndexKey {
     }
 }
 
-function Test-UniqueTrusteeIdentity {
-    param([string]$Identity)
-    if ([string]::IsNullOrWhiteSpace($Identity)) { return $false }
-    $raw = $Identity.Trim()
-    $key = Normalize-Email $raw
-    if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $true }
-    if ($raw -match '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $true }
-    if ($raw -match '(?i)^(CN|OU|DC)=') { return $true }
-    if ($raw -match '(?i)(^|/)(CN|OU)=') { return $true }
-    return $false
+function Get-TrusteeLookupIdentity {
+    # GrantSendOnBehalfTo / trustees may be SMTP, GUID, DN, or a recipient object that
+    # stringifies to a display name. Prefer unique identifiers when present on the object.
+    param($Entry)
+    if ($null -eq $Entry) { return '' }
+    if ($Entry -is [string]) { return $Entry.Trim() }
+    foreach ($prop in @('ExternalDirectoryObjectId', 'Guid', 'PrimarySmtpAddress', 'UserPrincipalName', 'DistinguishedName')) {
+        if ($Entry.PSObject.Properties.Name -contains $prop -and $Entry.$prop) {
+            return ([string]$Entry.$prop).Trim()
+        }
+    }
+    $asString = [string]$Entry
+    if ([string]::IsNullOrWhiteSpace($asString)) { return '' }
+    return $asString.Trim()
 }
 
 function Resolve-TrusteeSmtp {
@@ -184,19 +189,19 @@ function Resolve-TrusteeSmtp {
     if ($key -and $SmtpByKey.ContainsKey($key)) { return $SmtpByKey[$key] }
     if ($SmtpByKey.ContainsKey($raw)) { return $SmtpByKey[$raw] }
     if ($key -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $key }
-    # Display names and aliases are not unique. Resolve only SMTP / GUID / DN.
-    if (-not (Test-UniqueTrusteeIdentity -Identity $raw)) {
-        $ErrorList.Add("Trustee '$raw' is not a unique SMTP, object id, or distinguished name; refusing to guess.")
-        return ''
-    }
+    # Names, aliases, GUIDs, and DNs: resolve only when Get-EXORecipient returns exactly one
+    # recipient (GrantSendOnBehalfTo often returns display-name-like strings on live tenants).
     try {
-        $found = @(Get-EXORecipient -Identity $raw -ErrorAction Stop)
+        # Get-EXORecipient rejects UserPrincipalName in -Properties (InvalidProperties).
+        $found = @(Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId -ErrorAction Stop)
         if ($found.Count -ne 1) {
             $ErrorList.Add("Get-EXORecipient for '$raw' returned $($found.Count) recipient(s); refusing to guess.")
             return ''
         }
         $smtp = Get-PrimarySmtp $found[0]
         if ($smtp) { return $smtp }
+        $ErrorList.Add("Get-EXORecipient for '$raw' returned a recipient without PrimarySmtpAddress.")
+        return ''
     } catch {
         if (Test-RecipientNotFound -ErrorRecord $_) {
             return ''
@@ -204,7 +209,6 @@ function Resolve-TrusteeSmtp {
         $ErrorList.Add("Get-EXORecipient failed for '$raw': " + $_.Exception.Message)
         return ''
     }
-    return ''
 }
 
 $errors = New-Object 'System.Collections.Generic.List[string]'
@@ -243,66 +247,74 @@ if ($errors.Count -gt 0) {
     exit 1
 }
 
+# Query Send As per in-scope mailbox (UserMailbox + SharedMailbox). An unlimited
+# dump also returns system/service recipients (ExchangeOnline-<guid>, etc.); those
+# Identities are not unique SMTP/object id/DN and must not enter R4 resolution.
 $sendAsByMailbox = @{}
-try {
-    $perms = @(Get-EXORecipientPermission -ResultSize Unlimited -ErrorAction Stop)
-} catch {
-    $errors.Add('Get-EXORecipientPermission -ResultSize Unlimited failed; refusing partial dump.')
-    Write-JsonResult @{
-        ok                        = $false
-        errors                    = @($errors)
-        mailboxes                 = @()
-        skipped_unknown_delegates = 0
+$sendAsDumpRows = 0
+foreach ($mb in $mailboxes) {
+    $mbSmtp = Get-PrimarySmtp $mb
+    if (-not $mbSmtp) { continue }
+    if (-not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    $lookupId = ''
+    if ($mb.PSObject.Properties.Name -contains 'ExternalDirectoryObjectId' -and $mb.ExternalDirectoryObjectId) {
+        $lookupId = [string]$mb.ExternalDirectoryObjectId
     }
-    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
-    exit 1
+    if ([string]::IsNullOrWhiteSpace($lookupId)) {
+        $lookupId = $mbSmtp
+    }
+    try {
+        $perms = @(Get-EXORecipientPermission -Identity $lookupId -ResultSize Unlimited -ErrorAction Stop)
+    } catch {
+        $errors.Add(("Get-EXORecipientPermission failed for in-scope mailbox '{0}': {1}" -f $mbSmtp, $_.Exception.Message))
+        Write-JsonResult @{
+            ok                        = $false
+            errors                    = @($errors)
+            mailboxes                 = @()
+            skipped_unknown_delegates = $skippedUnknown
+        }
+        try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+        exit 1
+    }
+    $sendAsDumpRows += $perms.Count
+    foreach ($p in $perms) {
+        $act = ''
+        if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
+            $act = [string]$p.AccessControlType
+        }
+        if ($act -notmatch '(?i)^Allow$') { continue }
+        $rights = @($p.AccessRights)
+        $hasSendAs = $false
+        foreach ($r in $rights) {
+            if ([string]$r -match '(?i)SendAs') { $hasSendAs = $true; break }
+        }
+        if (-not $hasSendAs) { continue }
+        $trustee = [string]$p.Trustee
+        if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
+        # Rows are already scoped to this mailbox; do not resolve Identity via R4.
+        $errBefore = $errors.Count
+        $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey -ErrorList $errors
+        if (-not $delegateSmtp) {
+            if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
+            continue
+        }
+        if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
+            $sendAsByMailbox[$mbSmtp] = New-Object 'System.Collections.Generic.HashSet[string]'
+        }
+        [void]$sendAsByMailbox[$mbSmtp].Add($delegateSmtp)
+    }
 }
 
-if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
+if ($mailboxes.Count -gt 0 -and $sendAsDumpRows -eq 0) {
     $errors.Add('Get-EXORecipientPermission returned no rows but mailboxes were found; refusing empty permission dump.')
     Write-JsonResult @{
         ok                        = $false
         errors                    = @($errors)
         mailboxes                 = @()
-        skipped_unknown_delegates = 0
+        skipped_unknown_delegates = $skippedUnknown
     }
     try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
     exit 1
-}
-
-foreach ($p in $perms) {
-    $act = ''
-    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $null -ne $p.AccessControlType) {
-        $act = [string]$p.AccessControlType
-    }
-    if ($act -notmatch '(?i)^Allow$') { continue }
-    $rights = @($p.AccessRights)
-    $hasSendAs = $false
-    foreach ($r in $rights) {
-        if ([string]$r -match '(?i)SendAs') { $hasSendAs = $true; break }
-    }
-    if (-not $hasSendAs) { continue }
-    $trustee = [string]$p.Trustee
-    if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
-    $mbSmtp = ''
-    if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
-        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey -ErrorList $errors
-    }
-    if (-not $mbSmtp) {
-        $errors.Add("Unresolved mailbox Identity on Send As permission: " + [string]$p.Identity)
-        continue
-    }
-    if (-not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
-    $errBefore = $errors.Count
-    $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey -ErrorList $errors
-    if (-not $delegateSmtp) {
-        if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
-        continue
-    }
-    if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
-        $sendAsByMailbox[$mbSmtp] = New-Object 'System.Collections.Generic.HashSet[string]'
-    }
-    [void]$sendAsByMailbox[$mbSmtp].Add($delegateSmtp)
 }
 
 $outMailboxes = New-Object 'System.Collections.Generic.List[object]'
@@ -311,16 +323,20 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
     $rtype = [string]$mb.RecipientTypeDetails
     if ($rtype -ne 'SharedMailbox' -and $rtype -ne 'UserMailbox') { continue }
     $set = New-Object 'System.Collections.Generic.HashSet[string]'
-    $permByEmail = @{}
+    $seenPerm = New-Object 'System.Collections.Generic.HashSet[string]'
+    $permissionRows = New-Object 'System.Collections.Generic.List[object]'
     if ($sendAsByMailbox.ContainsKey($smtp)) {
-        foreach ($d in $sendAsByMailbox[$smtp]) {
+        foreach ($d in ($sendAsByMailbox[$smtp] | Sort-Object)) {
             [void]$set.Add($d)
-            $permByEmail[$d] = 'Send As'
+            $pairKey = "$d|Send As"
+            if ($seenPerm.Add($pairKey)) {
+                $permissionRows.Add([pscustomobject]@{ email = $d; permission = 'Send As' })
+            }
         }
     }
     if ($mb.PSObject.Properties.Name -contains 'GrantSendOnBehalfTo' -and $null -ne $mb.GrantSendOnBehalfTo) {
         foreach ($entry in @($mb.GrantSendOnBehalfTo)) {
-            $id = [string]$entry
+            $id = Get-TrusteeLookupIdentity -Entry $entry
             if ([string]::IsNullOrWhiteSpace($id)) { continue }
             $errBefore = $errors.Count
             $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey -ErrorList $errors
@@ -329,9 +345,10 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
                 continue
             }
             [void]$set.Add($delegateSmtp)
-            # Prefer Send As when both rights exist for the same delegate.
-            if (-not $permByEmail.ContainsKey($delegateSmtp)) {
-                $permByEmail[$delegateSmtp] = 'Send on Behalf'
+            # List every right; do not collapse Send on Behalf when Send As also exists.
+            $pairKey = "$delegateSmtp|Send on Behalf"
+            if ($seenPerm.Add($pairKey)) {
+                $permissionRows.Add([pscustomobject]@{ email = $delegateSmtp; permission = 'Send on Behalf' })
             }
         }
     }
@@ -340,9 +357,7 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
         $ext = [string]$mb.ExternalDirectoryObjectId
     }
     $permissions = @(
-        foreach ($d in ($set | Sort-Object)) {
-            [ordered]@{ email = $d; permission = $permByEmail[$d] }
-        }
+        $permissionRows | Sort-Object -Property email, permission
     )
     $outMailboxes.Add([ordered]@{
         smtp            = $smtp

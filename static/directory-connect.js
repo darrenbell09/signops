@@ -156,7 +156,7 @@ export function renderConnectPanel(root, {
     head.append(titleRow, statusPill(on ? "On" : "Off", on ? "ok" : ""));
     card.append(
       head,
-      para("Refreshes Send As and Send on Behalf into SignOps during directory sync."),
+      para("Refreshes mailbox delegates (user and shared) for Send As and Send on Behalf during directory sync."),
       para("Read-only, never changes mailboxes, permissions or mail flow."),
     );
     const setupBody = el("div", "", "connect-exchange-setup");
@@ -167,11 +167,12 @@ export function renderConnectPanel(root, {
       try {
         const script = await loadGrantScript();
         setupBody.replaceChildren(
-          para("On a Windows PC with Entra and Exchange admin rights, run this script with your Client ID."),
+          para("On Windows, macOS, or Linux with a desktop browser and Entra + Exchange admin rights, run this script with your Client ID."),
           scriptBlock(script, setStatus, {
             title: "scripts/grant-m365-exchange-read.ps1",
             filename: "grant-m365-exchange-read.ps1",
           }),
+          para("Permissions can take a few minutes to propagate after the grant finishes."),
           para("The first Exchange pass is a preview; confirm it on Directory sync before delegates change."),
         );
         setupBody.dataset.loaded = "1";

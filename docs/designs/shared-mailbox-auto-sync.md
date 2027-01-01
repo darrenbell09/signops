@@ -19,7 +19,7 @@ Amended after `docs/security/shared-mailbox-auto-sync-prebuild-review.md` (**Pas
 | Exchange Online PowerShell (optional) | Untrusted mailbox metadata | Env opt-in; certificate only; `Exchange.ManageAsApp` + narrow custom RBAC (§ below); Get-EXO\* only; `pwsh -File` argv; fail-closed |
 | SignOps DB employees / delegates | Trusted after validation | Never delete employees; mass-deactivation **and** mass-create guards on effective sets; shared rows stay active while effectively seen |
 | Admin Connect UI / APIs | Admin session or bearer | Existing auth/CSRF; status names/booleans only; AppMeta ack ≠ enable |
-| Grant script (`scripts/grant-m365-exchange-read.ps1`) | Interactive Entra/EXO admin | Browser sign-in; never passes `-Device`; refuse Cloud Shell / WSL / Linux / non-interactive; documented `Get-ConnectionInformation` fields cannot distinguish device code from a browser session; never posts Exchange tokens to SignOps |
+| Grant script (`scripts/grant-m365-exchange-read.ps1`) | Interactive Entra/EXO admin | Browser sign-in on Windows/macOS/Linux with a desktop browser; never passes `-Device`; refuse Cloud Shell / WSL without a browser / non-interactive; documented `Get-ConnectionInformation` fields cannot distinguish device code from a browser session; never posts Exchange tokens to SignOps |
 | Manual `sync-m365-delegates.ps1` | Interactive EXO admin | Creates via dedicated admin API (`source=m365` + object id); WhatIf + `-SkipCreateMissing` |
 
 ## Data model
@@ -99,6 +99,9 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 - Completeness: script must return `ok: true` and `errors: []` or Python applies **nothing**.
 - Never call Get-EXO\* with empty Identity.
 - Skip trustees not in SignOps; report counts. No self-delegate; shared cannot be a delegate.
+  Shared-mailbox trustees and other unresolved trustees appear in preview as
+  `skipped_unknown_delegates` (intended). Worker `permissions` lists every `(delegate, right)`
+  pair; flat `delegates` stays unique for apply/fingerprint.
 
 ### Runtime
 
@@ -111,7 +114,8 @@ Worker cmdlets only: `Get-EXOMailbox`, `Get-EXORecipientPermission`, `Get-EXORec
 - Prefer (A) for auto-create.
 - Dedicated admin POST (CSRF-gated): create shared mailbox employee with `source=m365`, `external_id` = directory object id (stored lower case), `is_shared_mailbox=true`, validated email. Used by `sync-m365-delegates.ps1` when creating missing SharedMailbox rows. When Microsoft 365 is configured, SignOps looks the object id up in Graph and rejects a missing id, an id with empty mail and UPN, or an id whose mail does not match the posted email.
 - **Link to Microsoft 365** (O3): admin `POST /api/employees/{id}/link-m365` attaches an Entra object id to an existing shared row so directory sync stops reporting a conflict. Only shared rows can be linked. Relink is allowed. When Microsoft 365 is configured, SignOps looks the object id up in Graph and rejects a missing id, an id with empty mail and UPN, or an id whose mail does not match the row. Linking does not re-run joiner template rules, so an existing template pin stays in place.
-- `-WhatIf` / `-SkipCreateMissing` on the script. A successful but empty Send As dump fails closed and does not PUT an empty delegate list. Trustee lookup uses unique SMTP, object id, or distinguished name only. Missing `AccessControlType` is not treated as Allow. If omitted `AccessControlType` leaves zero usable Send As rows for a mailbox that already has SignOps delegates, the script fails closed and does not PUT an empty list.
+- `-WhatIf` / `-SkipCreateMissing` on the script. A successful but empty Send As dump fails closed and does not PUT an empty delegate list. Trustees resolve by SMTP/object id/DN when present, otherwise by a unique `Get-EXORecipient` hit (live `GrantSendOnBehalfTo` often returns names). Ambiguous lookups fail closed. Missing `AccessControlType` is not treated as Allow. If omitted `AccessControlType` leaves zero usable Send As rows for a mailbox that already has SignOps delegates, the script fails closed and does not PUT an empty list.
+- Worker Send As reads every in-scope mailbox from `Get-EXOMailbox` (`UserMailbox` and `SharedMailbox`) via per-mailbox `Get-EXORecipientPermission -Identity` (ExternalDirectoryObjectId or PrimarySmtpAddress). Unlimited dumps that include system recipients (`ExchangeOnline-<guid>`, etc.) are not used; out-of-scope Identities are ignored, never R4 errors. A failed lookup for an in-scope mailbox still fails the run.
 
 ## Connect UI
 

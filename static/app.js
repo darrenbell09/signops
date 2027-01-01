@@ -1118,7 +1118,7 @@ async function openSharedMailbox(emp, opener) {
   body.append(el(
     "p",
     "Authorize licensed users who may insert this address’s signature when they compose From: it "
-    + "(shared mailboxes or delegated user mailboxes such as Send As / Send on Behalf). "
+    + "(mailbox delegates, user and shared — Send As / Send on Behalf). "
     + "Without an explicit delegate, a colleague’s address can never be used to fetch their signature.",
     "lede",
   ));

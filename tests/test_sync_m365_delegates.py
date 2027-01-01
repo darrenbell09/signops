@@ -40,7 +40,8 @@ def test_sync_m365_delegates_fails_closed_on_lookup_and_collision():
     assert "Test-RecipientNotFound" in text
     assert "ErrorCategory]::ObjectNotFound" in text
     assert "Refusing to treat this as no Send As" in text
-    assert "Test-UniqueTrusteeIdentity" in text
+    assert "Get-TrusteeLookupIdentity" in text
+    assert "Test-UniqueTrusteeIdentity" not in text
     assert "not found|couldn.t be found|ManagementObjectNotFound" not in text
 
 
@@ -122,9 +123,12 @@ function global:Get-EXORecipientPermission {{
 }}
 
 function global:Get-EXORecipient {{
-    param([string]$Identity)
-    if ($Identity -eq 'Casey Executive') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example' }}
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example'; UserPrincipalName = 'ceo@contoso.example' }}
+    }}
+    if ($Identity -eq 'ea@contoso.example') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
     }}
     throw "recipient not found: $Identity"
 }}
@@ -303,14 +307,17 @@ def test_r2_manual_script_throttle_not_found_fails_closed(tmp_path):
         "GrantSendOnBehalfTo = @('CN=Casey,OU=missing')",
     ).replace(
         """function global:Get-EXORecipient {{
-    param([string]$Identity)
-    if ($Identity -eq 'Casey Executive') {{
-        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example' }}
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example'; UserPrincipalName = 'ceo@contoso.example' }}
+    }}
+    if ($Identity -eq 'ea@contoso.example') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
     }}
     throw "recipient not found: $Identity"
 }}""",
         """function global:Get-EXORecipient {{
-    param([string]$Identity)
+    param([string]$Identity, $Properties)
     $ex = [System.Exception]::new('The server is busy and the object was not found in cache')
     $rec = [System.Management.Automation.ErrorRecord]::new(
         $ex,
@@ -330,15 +337,53 @@ def test_r2_manual_script_throttle_not_found_fails_closed(tmp_path):
 
 
 @needs_pwsh
-def test_r4_manual_script_refuses_display_name_trustee(tmp_path):
+def test_r4_manual_script_resolves_unique_display_name_trustee(tmp_path):
+    runner = MOCK_AND_RUN.replace(
+        "GrantSendOnBehalfTo = @('ceo@contoso.example')",
+        "GrantSendOnBehalfTo = @('Support Test')",
+    )
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is None, data
+    assert any(c["Method"].upper() == "PUT" for c in data["calls"])
+
+
+@needs_pwsh
+def test_r4_manual_script_refuses_ambiguous_display_name_trustee(tmp_path):
     runner = MOCK_AND_RUN.replace(
         "GrantSendOnBehalfTo = @('ceo@contoso.example')",
         "GrantSendOnBehalfTo = @('Alex Rivera')",
+    ).replace(
+        """function global:Get-EXORecipient {{
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@contoso.example'; UserPrincipalName = 'ceo@contoso.example' }}
+    }}
+    if ($Identity -eq 'ea@contoso.example') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
+    }}
+    throw "recipient not found: $Identity"
+}}""",
+        """function global:Get-EXORecipient {{
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'Alex Rivera') {{
+        return @(
+            [pscustomobject]@{{ PrimarySmtpAddress = 'alex1@example.com' }},
+            [pscustomobject]@{{ PrimarySmtpAddress = 'alex2@example.com' }}
+        )
+    }}
+    if ($Identity -eq 'ea@contoso.example') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@contoso.example'; UserPrincipalName = 'ea@contoso.example' }}
+    }}
+    throw "recipient not found: $Identity"
+}}""",
     )
     out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
     assert data["error"] is not None
+    assert "returned 2 recipient" in data["error"]
     assert "Refusing to guess" in data["error"]
     assert not any(c["Method"].upper() == "PUT" for c in data["calls"])
 
