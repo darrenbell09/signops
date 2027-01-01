@@ -21,6 +21,11 @@
     --so-faint: #8A9693;
     --so-line: #2E393C;
     --so-line-strong: #4A5558;
+    /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
+    --so-accent-text: #7CC3A2;
+    --so-accent-text-hover: #9FD4BC;
+    --so-badge-muted-bg: var(--so-surface-3);
+    --so-badge-muted-text: var(--so-ink-2);
     --so-primary-btn: #F2F4F3;
     --so-primary-btn-hover: #FFFFFF;
     --so-primary-btn-text: #121715;
@@ -46,6 +51,11 @@ html.dark, :root.dark {
   --so-faint: #8A9693;
   --so-line: #2E393C;
   --so-line-strong: #4A5558;
+  /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
+  --so-accent-text: #7CC3A2;
+  --so-accent-text-hover: #9FD4BC;
+  --so-badge-muted-bg: var(--so-surface-3);
+  --so-badge-muted-text: var(--so-ink-2);
   --so-primary-btn: #F2F4F3;
   --so-primary-btn-hover: #FFFFFF;
   --so-primary-btn-text: #121715;
@@ -285,8 +295,11 @@ th { color: var(--so-muted); background: var(--so-surface-2); }
   display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: flex-start;
   gap: var(--space-3);
 }
-.sig-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
-.sig-title h2 { margin: 0; }
+.sig-title { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
+.sig-title h2 {
+  margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sig-title .badge { flex: 0 0 auto; }
 .sig-top > .head-actions { flex: 0 0 auto; margin-left: auto; justify-content: flex-end; }
 @media (max-width: 1000px) {
   .sig-card { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }

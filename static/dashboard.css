@@ -146,14 +146,14 @@
 .link-btn, .link-quiet {
   font: inherit;
   font-size: var(--so-text-sm);
-  color: var(--so-accent);
+  color: var(--so-accent-text);
   background: none;
   border: 0;
   padding: 0;
   cursor: pointer;
   text-decoration: none;
 }
-.link-btn:hover, .link-quiet:hover { color: var(--so-accent-hover); text-decoration: underline; }
+.link-btn:hover, .link-quiet:hover { color: var(--so-accent-text-hover); text-decoration: underline; }
 
 .ov-cov { min-width: 0; display: flex; flex-direction: column; gap: var(--so-space-3); }
 .hero-label-row { display: flex; align-items: center; gap: var(--so-space-3); }
@@ -176,7 +176,7 @@
   padding: 2px 7px;
   border-radius: var(--so-radius-sm);
   background: var(--so-accent-soft);
-  color: var(--so-accent);
+  color: var(--so-accent-text);
   font-size: var(--so-text-md);
 }
 
@@ -245,13 +245,14 @@
   flex: none;
   font: inherit;
   font-size: var(--so-text-sm);
-  color: var(--so-accent);
+  color: var(--so-accent-text);
   background: none;
   border: 0;
   cursor: pointer;
   text-decoration: none;
   padding: 4px 6px;
 }
+.nc-action:hover { color: var(--so-accent-text-hover); text-decoration: underline; }
 .nc-detail { padding: 0 8px 10px 28px; color: var(--so-ink-2); font-size: var(--so-text-sm); }
 .nc-more { color: var(--so-muted); }
 .nc-empty { padding: 8px 4px; }

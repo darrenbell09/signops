@@ -198,3 +198,36 @@ def test_dark_mode_button_tokens_and_signature_actions_row():
     assert "--so-primary-btn: #F2F4F3" in console
     assert "flex-wrap: nowrap" in console[console.index(".sig-top") :][:280]
     assert ".sig-top > .head-actions" in console
+
+
+def _contrast_ratio(fg: str, bg: str) -> float:
+    def lum(hex_color: str) -> float:
+        h = hex_color.lstrip("#")
+        channels = [int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+
+        def channel(c: float) -> float:
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+        r, g, b = (channel(c) for c in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_dark_mode_accent_text_and_muted_pill_contrast():
+    css = read("styles.css")
+    console = read("console.css")
+    dashboard = read("dashboard.css")
+    assert "--so-accent-text: #7CC3A2" in css
+    assert "--so-accent-text-hover: #9FD4BC" in css
+    assert "--so-badge-muted-text: var(--so-ink-2)" in css
+    assert "--so-accent-text: #7CC3A2" in console
+    assert "var(--so-accent-text)" in dashboard[dashboard.index(".link-btn") :][:220]
+    assert "color: var(--so-accent-text)" in css_rule("a") or "color: var(--so-accent-text)" in css
+    assert "var(--so-badge-muted-text)" in css_rule(".badge")
+    # #7CC3A2 on dark surface #1C2426 must meet WCAG AA for normal text.
+    assert _contrast_ratio("#7CC3A2", "#1C2426") >= 4.5
+    assert _contrast_ratio("#C5D0D2", "#2E393C") >= 4.5  # muted pill ink-2 on surface-3
+    assert "flex-wrap: nowrap" in console[console.index(".sig-title") :][:200]
+    assert "text-overflow: ellipsis" in console[console.index(".sig-title h2") :][:220]
