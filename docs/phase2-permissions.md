@@ -44,6 +44,19 @@ Consent: only an admin can consent to application permissions. Delegated permiss
 - **Entra roles for EXO app-only:** the supported roles include Exchange Administrator, Exchange Recipient Administrator, Global Reader, and others. "You can't customize or scope these roles." Microsoft recommends **custom role groups on a service principal** (`New-ServicePrincipal` + `Add-RoleGroupMember`) when you need to restrict commands or use a write scope ([EXO app-only auth](https://learn.microsoft.com/en-us/powershell/exchange/app-only-auth-powershell-v2?view=exchange-ps)). For SignOps that means a custom role group that holds only `Transport Rules`, rather than Exchange Administrator.
 - **RBAC for Applications** (scope an app to a set of mailboxes with a management scope or administrative unit) "replaces Application Access Policies" ([application RBAC](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac)). It scopes Graph/EWS mailbox-data roles such as `Application MailboxSettings.ReadWrite` and `Application Mail.Read`. **SignOps' recommended paths (add-in and transport rule) need none of those mailbox-data permissions**, so this only matters if someone proposes a mailbox-data permission. In that case, scope it this way and don't grant it unscoped in Entra.
 
+### 1.4 Optional shared-mailbox delegate sync (read-only Exchange)
+
+Off by default (`M365_EXCHANGE_DELEGATE_SYNC=0`). Graph directory sync stays on `User.Read.All` + `GroupMember.Read.All` only and auto-creates shared mailbox employees from the disabled + empty-`assignedLicenses` heuristic (see `docs/designs/shared-mailbox-auto-sync.md`). When (B) is enabled:
+
+| Need | Permission / role | Why this is the narrowest documented option |
+|---|---|---|
+| App-only `Connect-ExchangeOnline` | Office 365 Exchange Online application permission **`Exchange.ManageAsApp`** | Only documented application permission for unattended EXO PowerShell ([App-only auth](https://learn.microsoft.com/en-us/powershell/exchange/app-only-auth-powershell-v2)) |
+| Read recipients / mailboxes | Built-in **View-Only Recipients** on a custom role group | Read recipient properties; no recipient writes |
+| Enumerate Send As | Custom management role **parented on Mail Recipients**, stripped to **`Get-RecipientPermission` only** | `Get-RecipientPermission` is not on View-Only Recipients; you cannot add a role entry that is missing from the parent ([Add-ManagementRoleEntry](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/add-managementroleentry)) |
+| Avoid | Exchange Administrator, Exchange Recipient Administrator, Global Reader, full Mail Recipients / Recipient Management | Cannot trim Entra built-ins; unstripped Mail Recipients includes write cmdlets |
+
+Grant with `scripts/grant-m365-exchange-read.ps1` (interactive Windows browser sign-in). Worker uses `scripts/exchange-readonly-delegates.ps1` (Get-EXO\* only). Certificate auth required; client secret alone is refused. Manual fallback remains `scripts/sync-m365-delegates.ps1`.
+
 ---
 
 ## 2. Google Workspace

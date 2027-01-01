@@ -328,6 +328,8 @@ README.md               How to run; feature overview
 
 ## Open decisions
 
+- ~~Production shared-mailbox handling: automatic vs manual script only?~~ **Decided (owner):** automatic. **(A)** Scheduled/manual M365 directory sync auto-adds shared mailboxes from Graph under existing `User.Read.All` + `GroupMember.Read.All` (no new Graph permissions). **(B)** Opt-in read-only Exchange Online access (`Exchange.ManageAsApp` + custom role group `SignOps Exchange Recipient Read` = View-Only Recipients + Mail Recipients child stripped to `Get-RecipientPermission`) keeps Send As / Send on Behalf delegates current when `M365_EXCHANGE_DELEGATE_SYNC=1`. Off by default; when off, behaviour equals (A) and `scripts/sync-m365-delegates.ps1` remains the manual path. Design [`docs/designs/shared-mailbox-auto-sync.md`](designs/shared-mailbox-auto-sync.md); pre-build review [`docs/security/shared-mailbox-auto-sync-prebuild-review.md`](security/shared-mailbox-auto-sync-prebuild-review.md). **Status:** in progress on PR #65.
+
 - ~~Primary mail stack for Phase 2~~ Decided 2026-10-20: both Microsoft 365 and Google Workspace.
 - ~~Merge Phase 1b to main before starting Phase 2?~~ Decided 2026-10-20: yes; merged as GitHub #2.
 - ~~SharePoint Graph integration in Phase 2?~~ Decided 2026-10-20: not needed; URL registration is enough for now.
