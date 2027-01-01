@@ -440,16 +440,45 @@ def test_new_shared_candidate_created_active(client, admin_env, fake):
 
 
 def test_existing_licensed_not_promoted_to_shared(client, admin_env, fake):
-    fake.people = [DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True)]
+    fake.people = [
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=True),
+        DirectoryPerson(email="other@acme.example", external_id="u2", account_enabled=True),
+    ]
     fake.groups = []
     _sync(client)
     fake.people = [
-        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=False, is_shared_mailbox=True)
+        DirectoryPerson(email="other@acme.example", external_id="u2", account_enabled=True),
+        DirectoryPerson(email="alex@acme.example", external_id="u1", account_enabled=False, is_shared_mailbox=True),
     ]
     run = _sync(client)
     assert (run["status"], run["deactivated"]) == ("success", 1)
     alex = next(e for e in client.get("/api/employees", headers=AUTH).json() if e["email"] == "alex@acme.example")
     assert (alex["is_shared_mailbox"], alex["active"]) == (False, False)
+
+
+def test_small_org_all_disabled_fails_guard_not_wipe(client, admin_env, fake):
+    """H1: with ≤5 people, limit is 5; raw returned_ids must not bypass empty effective_seen."""
+    fake.people = [
+        DirectoryPerson(email=f"u{i}@acme.example", external_id=f"u{i}", account_enabled=True)
+        for i in range(4)
+    ]
+    fake.groups = []
+    _sync(client)
+    assert len(client.get("/api/employees", headers=AUTH).json()) == 4
+    fake.people = [
+        DirectoryPerson(
+            email=f"u{i}@acme.example",
+            external_id=f"u{i}",
+            account_enabled=False,
+            is_shared_mailbox=True,
+        )
+        for i in range(4)
+    ]
+    run = _sync(client)
+    assert run["status"] == "failed"
+    assert "would deactivate 4 of 4" in run["error"]
+    active = [e for e in client.get("/api/employees", headers=AUTH).json() if e["active"]]
+    assert len(active) == 4
 
 
 def test_license_strip_guard_counts_effective_seen(client, admin_env, fake):

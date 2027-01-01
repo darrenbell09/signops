@@ -88,6 +88,28 @@ function Normalize-Email([string]$Value) {
     return $Value.Trim().ToLowerInvariant()
 }
 
+function Register-SmtpIndexKey {
+    param(
+        [string]$Key,
+        [string]$Smtp,
+        [hashtable]$Index
+    )
+    if ([string]::IsNullOrWhiteSpace($Key)) { return }
+    $variants = @([string]$Key)
+    $norm = Normalize-Email $Key
+    if ($norm -and $norm -ne $Key) { $variants += $norm }
+    foreach ($v in $variants) {
+        if ([string]::IsNullOrWhiteSpace($v)) { continue }
+        if ($Index.ContainsKey($v)) {
+            if ($Index[$v] -ne $Smtp) {
+                Write-SyncWarn ("SMTP index collision: key '{0}' maps to {1}; not remapping to {2}" -f $v, $Index[$v], $Smtp)
+            }
+        } else {
+            $Index[$v] = $Smtp
+        }
+    }
+}
+
 function Get-SignOpsHeaders {
     param([string]$Token)
     return @{
@@ -176,18 +198,18 @@ Write-SyncInfo ("Reading Exchange mailboxes ({0})…" -f ($types -join ', '))
 $mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -RecipientTypeDetails $types -Properties GrantSendOnBehalfTo, ExternalDirectoryObjectId)
 Write-SyncInfo ("  {0} mailbox(es)" -f $mailboxes.Count)
 
-# Index for SMTP resolution (email, UPN, alias, display name, distinguished name → primary SMTP).
+# Index for SMTP resolution (unique identifiers only → primary SMTP).
 $smtpByKey = @{}
 $mbBySmtp = @{}
+$indexProps = @('PrimarySmtpAddress', 'UserPrincipalName', 'Guid', 'ExternalDirectoryObjectId', 'DistinguishedName')
 foreach ($mb in $mailboxes) {
     $smtp = Get-PrimarySmtp $mb
     if (-not $smtp) { continue }
     $mbBySmtp[$smtp] = $mb
-    $smtpByKey[$smtp] = $smtp
-    foreach ($prop in @('UserPrincipalName', 'Alias', 'Name', 'DisplayName', 'Identity', 'DistinguishedName', 'Guid')) {
+    Register-SmtpIndexKey -Key $smtp -Smtp $smtp -Index $smtpByKey
+    foreach ($prop in $indexProps) {
         if ($mb.PSObject.Properties.Name -contains $prop -and $mb.$prop) {
-            $smtpByKey[(Normalize-Email ([string]$mb.$prop))] = $smtp
-            $smtpByKey[([string]$mb.$prop)] = $smtp
+            Register-SmtpIndexKey -Key ([string]$mb.$prop) -Smtp $smtp -Index $smtpByKey
         }
     }
 }
@@ -212,6 +234,10 @@ try {
 }
 
 foreach ($p in $perms) {
+    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $p.AccessControlType) {
+        $act = [string]$p.AccessControlType
+        if ($act -and $act -notmatch '(?i)^Allow$') { continue }
+    }
     $rights = @($p.AccessRights)
     $hasSendAs = $false
     foreach ($r in $rights) {

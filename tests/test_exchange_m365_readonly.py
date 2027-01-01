@@ -107,6 +107,22 @@ def test_grant_script_refuses_linux_host_patterns():
     assert "UseDeviceCode" not in text
 
 
+def test_grant_script_enforces_exact_role_group_and_sp_assignments():
+    text = GRANT_SCRIPT.read_text(encoding="utf-8")
+    assert "Compare-Object" in text
+    assert "Get-ManagementRoleAssignment" in text
+    assert "exactly View-Only Recipients" in text
+
+
+def test_exchange_script_uses_typed_mailbox_array_and_safe_index():
+    text = EXCHANGE_SCRIPT.read_text(encoding="utf-8")
+    assert ".ToArray()" in text
+    assert "Register-SmtpIndexKey" in text
+    assert "AccessControlType" in text
+    assert "'DisplayName'" not in text
+    assert "'Alias'" not in text
+
+
 def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
     monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
     monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
@@ -312,6 +328,150 @@ def test_apply_delegate_snapshot_rolls_back_partial(client, admin_env, monkeypat
         db.close()
 
 
+def test_fetch_rejects_string_ok_and_missing_delegates(monkeypatch, tmp_path):
+    monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
+    monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
+    monkeypatch.setenv("M365_TENANT_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("M365_CLIENT_ID", "22222222-2222-2222-2222-222222222222")
+    pem = tmp_path / "m365.pem"
+    pem.write_bytes(b"placeholder")
+    monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
+
+    def fake_run_string_ok(argv, **kwargs):
+        out = json.dumps(
+            {
+                "ok": "true",
+                "errors": [],
+                "mailboxes": [{"smtp": "a@example.com", "recipient_type": "SharedMailbox", "delegates": []}],
+            }
+        )
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(shutil, "which", lambda _: "/bin/pwsh")
+    monkeypatch.setattr(exo, "_resolve_cert_path", lambda s: ("/tmp/fake.pfx", None))
+    monkeypatch.setattr(exo.subprocess, "run", fake_run_string_ok)
+    with pytest.raises(exo.ExchangeSyncError):
+        exo.fetch_delegates()
+
+    def fake_run_missing_delegates(argv, **kwargs):
+        out = json.dumps({"ok": True, "errors": [], "mailboxes": [{"smtp": "a@example.com", "recipient_type": "SharedMailbox"}]})
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(exo.subprocess, "run", fake_run_missing_delegates)
+    with pytest.raises(exo.ExchangeSyncError):
+        exo.fetch_delegates()
+
+
+def test_apply_delegate_snapshot_missing_delegates_key(client, admin_env):
+    from app import models
+    from app.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=True,
+            source="m365",
+            external_id="b1",
+        )
+        db.add(board)
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "mailboxes": [{"smtp": "board@example.com", "recipient_type": "SharedMailbox"}],
+        }
+        with pytest.raises(exo.ExchangeSyncError):
+            exo.apply_delegate_snapshot(db, org, payload)
+    finally:
+        db.close()
+
+
+def test_apply_delegate_snapshot_sets_shared_flags_before_delegate_checks(client, admin_env):
+    """M2: Exchange SharedMailbox row must be flagged before delegate resolution skips it."""
+    from app import models, services
+    from app.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        org = db.query(models.Organization).first()
+        board = models.Employee(
+            organization_id=org.id,
+            email="board@example.com",
+            active=True,
+            is_shared_mailbox=False,
+            source="m365",
+            external_id="b1",
+        )
+        ceo = models.Employee(
+            organization_id=org.id,
+            email="ceo@example.com",
+            active=True,
+            is_shared_mailbox=False,
+            source="m365",
+            external_id="c1",
+        )
+        db.add_all([board, ceo])
+        db.commit()
+        payload = {
+            "ok": True,
+            "errors": [],
+            "skipped_unknown_delegates": 0,
+            "mailboxes": [
+                {"smtp": "board@example.com", "recipient_type": "SharedMailbox", "delegates": []},
+                {"smtp": "ceo@example.com", "recipient_type": "UserMailbox", "delegates": ["board@example.com"]},
+            ],
+        }
+        exo.apply_delegate_snapshot(db, org, payload)
+        db.commit()
+        db.refresh(board)
+        db.refresh(ceo)
+        assert board.is_shared_mailbox is True
+        assert services.list_shared_mailbox_delegates(db, org, ceo) == []
+    finally:
+        db.close()
+
+
+def test_run_exchange_delegate_step_commits_before_fetch(monkeypatch):
+    from unittest.mock import MagicMock
+
+    db = MagicMock()
+    org = MagicMock()
+    lease = MagicMock()
+    order: list[str] = []
+
+    monkeypatch.setattr(
+        exo,
+        "status",
+        lambda **k: exo.ExchangeStatus(
+            state="unavailable",
+            enabled=True,
+            configured=True,
+            missing=(),
+            reason="",
+            organization="example.onmicrosoft.com",
+        ),
+    )
+    monkeypatch.setattr(exo.leases, "assert_held_in", lambda *a, **k: order.append("lease"))
+    monkeypatch.setattr(
+        exo,
+        "fetch_delegates",
+        lambda: (
+            order.append("fetch"),
+            {"ok": True, "errors": [], "mailboxes": [], "skipped_unknown_delegates": 0},
+        )[1],
+    )
+    monkeypatch.setattr(exo, "apply_delegate_snapshot", lambda *a, **k: 0)
+    db.commit.side_effect = lambda: order.append("commit")
+
+    status = exo.run_exchange_delegate_step(db, org, lease, lease_ttl=300)
+    assert status == "connected"
+    assert order.index("commit") < order.index("fetch")
+
+
 def test_fetch_ok_false_raises_missing_permission(monkeypatch, tmp_path):
     monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
     monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")
@@ -339,3 +499,159 @@ def admin_env(monkeypatch):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+EXCHANGE_MOCK_AND_RUN = r"""
+$ErrorActionPreference = 'Stop'
+$global:ModuleStubs = $true
+
+function global:Get-Module {{
+    param([string[]]$Name, [switch]$ListAvailable)
+    if ($ListAvailable -and 'ExchangeOnlineManagement' -in $Name) {{
+        return @([pscustomobject]@{{ Name = 'ExchangeOnlineManagement' }})
+    }}
+    return @()
+}}
+
+function global:Import-Module {{ param([string[]]$Name) }}
+
+function global:Connect-ExchangeOnline {{
+    param($AppId, $Organization, $CertificateFilePath, $ShowBanner, $CertificatePassword)
+}}
+
+function global:Disconnect-ExchangeOnline {{
+    param([switch]$Confirm)
+}}
+
+function global:Get-EXOMailbox {{
+    param($ResultSize, $RecipientTypeDetails, $Properties)
+  @(
+    [pscustomobject]@{{
+      PrimarySmtpAddress = 'board@contoso.example'
+      UserPrincipalName = 'board@contoso.example'
+      Guid = '11111111-1111-1111-1111-111111111111'
+      ExternalDirectoryObjectId = 'aaaaaaaa-1111-2222-3333-444444444444'
+      DistinguishedName = 'CN=Board,OU=x'
+      RecipientTypeDetails = 'SharedMailbox'
+      GrantSendOnBehalfTo = @('delegate@contoso.example')
+    }}
+  )
+}}
+
+function global:Get-EXORecipientPermission {{
+    param($ResultSize)
+    @(
+        [pscustomobject]@{{
+            Identity = 'board@contoso.example'
+            Trustee = 'NT AUTHORITY\SELF'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
+        }},
+        [pscustomobject]@{{
+            Identity = 'board@contoso.example'
+            Trustee = 'delegate@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
+        }},
+        [pscustomobject]@{{
+            Identity = 'board@contoso.example'
+            Trustee = 'denied@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Deny'
+        }}
+    )
+}}
+
+function global:Get-EXORecipient {{
+    param([string]$Identity)
+    if ($Identity -eq 'delegate@contoso.example') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'delegate@contoso.example' }}
+    }}
+    throw "not found: $Identity"
+}}
+
+$certPath = Join-Path $env:TEMP ('signops-exo-test-{0}.cer' -f [guid]::NewGuid())
+Set-Content -LiteralPath $certPath -Value 'stub' -NoNewline
+$jsonLine = $null
+$exitCode = 0
+try {{
+    $jsonLine = & '{script}' `
+        -AppId '11111111-1111-1111-1111-111111111111' `
+        -Organization 'example.onmicrosoft.com' `
+        -CertificateFilePath $certPath 2>&1 |
+        Where-Object {{ $_ -match '^\{{' }} |
+        Select-Object -Last 1
+}} catch {{
+    $exitCode = 1
+    $jsonLine = $_.Exception.Message
+}} finally {{
+    Remove-Item -LiteralPath $certPath -Force -ErrorAction SilentlyContinue
+}}
+@{{ exitCode = $exitCode; json = $jsonLine }} | ConvertTo-Json -Compress
+"""
+
+
+def _pwsh_file(code: str, tmp_path: Path) -> subprocess.CompletedProcess:
+    path = tmp_path / "run.ps1"
+    path.write_text(code, encoding="utf-8")
+    return subprocess.run(
+        [PWSH, "-NoProfile", "-NonInteractive", "-File", str(path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+@needs_pwsh
+def test_exchange_readonly_script_mock_success(tmp_path):
+    runner = EXCHANGE_MOCK_AND_RUN.format(script=EXCHANGE_SCRIPT.as_posix())
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True
+    assert payload["errors"] == []
+    assert len(payload["mailboxes"]) == 1
+    delegates = payload["mailboxes"][0]["delegates"]
+    assert "delegate@contoso.example" in delegates
+    assert "denied@contoso.example" not in delegates
+
+
+EXCHANGE_ZERO_PERMS_RUN = EXCHANGE_MOCK_AND_RUN.replace(
+    """function global:Get-EXORecipientPermission {{
+    param($ResultSize)
+    @(
+        [pscustomobject]@{{
+            Identity = 'board@contoso.example'
+            Trustee = 'NT AUTHORITY\\SELF'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
+        }},
+        [pscustomobject]@{{
+            Identity = 'board@contoso.example'
+            Trustee = 'delegate@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Allow'
+        }},
+        [pscustomobject]@{{
+            Identity = 'board@contoso.example'
+            Trustee = 'denied@contoso.example'
+            AccessRights = @('SendAs')
+            AccessControlType = 'Deny'
+        }}
+    )
+}}""",
+    "function global:Get-EXORecipientPermission { param($ResultSize) @() }",
+)
+
+
+@needs_pwsh
+def test_exchange_readonly_script_fails_on_zero_permissions(tmp_path):
+    runner = EXCHANGE_ZERO_PERMS_RUN.format(script=EXCHANGE_SCRIPT.as_posix())
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] != 0
+    payload = json.loads(data["json"])
+    assert payload["ok"] is False

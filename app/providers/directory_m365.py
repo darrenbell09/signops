@@ -275,12 +275,15 @@ class Microsoft365DirectoryProvider:
             has_license_key = "assignedLicenses" in u
             if account_enabled is False:
                 # Disabled Members with mail are included for shared / force paths; unlicensed
-                # heuristic requires both keys present and an empty license list.
+                # heuristic requires assignedLicenses present as a real empty list (null ≠ empty).
                 if not has_license_key:
                     skipped += 1
                     continue
-                licenses = u.get("assignedLicenses") or []
-                is_shared = has_ae_key and has_license_key and len(licenses) == 0
+                licenses = u.get("assignedLicenses")
+                if not isinstance(licenses, list):
+                    skipped += 1
+                    continue
+                is_shared = has_ae_key and len(licenses) == 0
                 phones = u.get("businessPhones") or []
                 people.append(
                     DirectoryPerson(
@@ -300,6 +303,8 @@ class Microsoft365DirectoryProvider:
                     )
                 )
                 continue
+            # Missing or null accountEnabled: include as a normal person for roster continuity,
+            # but never as a shared candidate (heuristic requires accountEnabled is False).
             phones = u.get("businessPhones") or []
             people.append(
                 DirectoryPerson(

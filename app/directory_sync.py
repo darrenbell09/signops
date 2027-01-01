@@ -228,6 +228,12 @@ def run_sync(
                                 "directory sync for %s: Graph saved but Exchange step lost the lease",
                                 provider.name,
                             )
+                        except Exception:
+                            run.exchange_status = "error"
+                            log.exception(
+                                "directory sync for %s: Graph saved but Exchange step failed unexpectedly",
+                                provider.name,
+                            )
                     else:
                         run.exchange_status = "off"
                     db.flush()
@@ -307,7 +313,9 @@ def apply_snapshot(
     active_synced = [e for e in employees if e.source == source and e.external_id and e.active]
     pending = [e for e in active_synced if e.external_id not in effective_seen_ids]
     limit = deactivation_limit(len(active_synced))
-    if pending and (not returned_ids or len(pending) > limit) and len(pending) > allow_deactivations:
+    # Empty *effective* set (not raw Graph ids): disabled shared candidates can fill
+    # returned_ids while effective_seen_ids stays empty for a small license-strip wipe.
+    if pending and (not effective_seen_ids or len(pending) > limit) and len(pending) > allow_deactivations:
         raise DirectoryError(
             f"{source}: this sync would deactivate {len(pending)} of {len(active_synced)} synced "
             f"people (limit {limit}). Nothing was changed. Check the directory permissions/scope; "

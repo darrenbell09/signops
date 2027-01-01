@@ -119,12 +119,14 @@ if (-not $rg) {
     Write-Host "Creating role group '$RoleGroupName'…"
     New-RoleGroup -Name $RoleGroupName -Roles 'View-Only Recipients', $CustomRoleName | Out-Null
 } else {
-    $roles = @($rg.Roles)
-    if ($roles -notcontains 'View-Only Recipients') {
-        throw "Role group '$RoleGroupName' exists but is missing View-Only Recipients. Fix it manually."
-    }
-    if ($roles -notcontains $CustomRoleName) {
-        throw "Role group '$RoleGroupName' exists but is missing '$CustomRoleName'. Fix it manually."
+    $roles = @($rg.Roles | ForEach-Object { [string]$_ })
+    $expected = @('View-Only Recipients', $CustomRoleName) | Sort-Object
+    $actual = @($roles | Sort-Object)
+    if ($actual.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject $actual)) {
+        throw (
+            "Role group '$RoleGroupName' must contain exactly View-Only Recipients and '$CustomRoleName'. "
+            + "Found: $($roles -join ', '). Remove extra roles before re-running."
+        )
     }
 }
 
@@ -150,6 +152,18 @@ foreach ($m in @(Get-RoleGroupMember -Identity $RoleGroupName -ResultSize Unlimi
         break
     }
 }
+$otherAssignments = @(
+    Get-ManagementRoleAssignment -RoleAssignee $exoAppSp.Identity -ErrorAction SilentlyContinue |
+        Where-Object { $_.Role -ne $RoleGroupName }
+)
+if ($otherAssignments.Count -gt 0) {
+    $names = ($otherAssignments | ForEach-Object { $_.Role }) -join ', '
+    throw (
+        "Service principal already has Exchange role assignment(s) outside '$RoleGroupName': $names. "
+        + "Resolve these before granting SignOps read-only access."
+    )
+}
+
 if (-not $already) {
     Write-Host "Adding service principal to '$RoleGroupName'…"
     Add-RoleGroupMember -Identity $RoleGroupName -Member $exoAppSp.Identity

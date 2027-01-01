@@ -293,14 +293,30 @@ def fetch_delegates(settings: Settings | None = None) -> dict:
             status_name = _classify_failure(completed.returncode, stderr, data)
             raise ExchangeSyncError(status_name, stderr or "Exchange script failed")
 
-        if not data.get("ok") or data.get("errors"):
+        if data.get("ok") is not True:
             status_name = _classify_failure(1, stderr, data)
             raise ExchangeSyncError(
                 status_name,
                 "; ".join(str(e) for e in (data.get("errors") or []))[:500] or "Exchange script reported errors",
             )
-        if data.get("errors") is None:
-            raise ExchangeSyncError("unavailable", "Exchange script omitted errors field")
+        errors_field = data.get("errors")
+        if not isinstance(errors_field, list) or errors_field:
+            status_name = _classify_failure(1, stderr, data)
+            raise ExchangeSyncError(
+                status_name,
+                "; ".join(str(e) for e in (errors_field or []))[:500] or "Exchange script reported errors",
+            )
+        mailboxes = data.get("mailboxes")
+        if not isinstance(mailboxes, list):
+            raise ExchangeSyncError("unavailable", "Exchange script mailboxes must be a list")
+        for mb in mailboxes:
+            if not isinstance(mb, dict):
+                raise ExchangeSyncError("unavailable", "invalid mailbox entry in Exchange JSON")
+            if "delegates" not in mb:
+                raise ExchangeSyncError("unavailable", "Exchange mailbox entry missing delegates")
+            delegates = mb["delegates"]
+            if not isinstance(delegates, list) or not all(isinstance(d, str) for d in delegates):
+                raise ExchangeSyncError("unavailable", "Exchange delegates must be a list of strings")
         return data
     except subprocess.TimeoutExpired:
         raise ExchangeSyncError("unavailable", "Exchange script timed out") from None
@@ -331,12 +347,16 @@ def apply_delegate_snapshot(
     Plans every mailbox first, then writes under a savepoint so a mid-apply failure
     leaves existing delegates unchanged (no partial replace).
     """
-    if not payload.get("ok") or (payload.get("errors") or []):
+    if payload.get("ok") is not True:
+        raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
+    errors_field = payload.get("errors")
+    if not isinstance(errors_field, list) or errors_field:
         raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
     mailboxes = payload.get("mailboxes") or []
     if not isinstance(mailboxes, list):
         raise ExchangeSyncError("unavailable", "invalid mailboxes in Exchange JSON")
 
+    parsed_mailboxes: list[tuple[models.Employee, str, list[str]]] = []
     employees = (
         db.query(models.Employee)
         .filter(models.Employee.organization_id == org.id, models.Employee.active.is_(True))
@@ -345,10 +365,14 @@ def apply_delegate_snapshot(
     by_email = {e.email.lower(): e for e in employees}
     skipped = int(payload.get("skipped_unknown_delegates") or 0) + skipped_unknown_external
 
-    planned: list[tuple[models.Employee, str, list[int]]] = []
     for mb in mailboxes:
         if not isinstance(mb, dict):
-            continue
+            raise ExchangeSyncError("unavailable", "invalid mailbox entry in Exchange JSON")
+        if "delegates" not in mb:
+            raise ExchangeSyncError("unavailable", "mailbox entry missing delegates key")
+        delegates_raw = mb["delegates"]
+        if not isinstance(delegates_raw, list) or not all(isinstance(d, str) for d in delegates_raw):
+            raise ExchangeSyncError("unavailable", "delegates must be a list of strings")
         rtype = str(mb.get("recipient_type") or "")
         if rtype not in ("SharedMailbox", "UserMailbox"):
             continue
@@ -358,24 +382,12 @@ def apply_delegate_snapshot(
         emp = by_email.get(smtp)
         if emp is None:
             continue
-        delegate_emails = [str(d).strip().lower() for d in (mb.get("delegates") or []) if d]
-        delegate_ids: list[int] = []
-        for d_email in delegate_emails:
-            if d_email == smtp:
-                continue
-            delegate = by_email.get(d_email)
-            if delegate is None:
-                skipped += 1
-                continue
-            if delegate.is_shared_mailbox:
-                skipped += 1
-                continue
-            delegate_ids.append(delegate.id)
-        planned.append((emp, rtype, delegate_ids))
+        delegate_emails = [str(d).strip().lower() for d in delegates_raw if d]
+        parsed_mailboxes.append((emp, rtype, delegate_emails))
 
     try:
         with db.begin_nested():
-            for emp, rtype, delegate_ids in planned:
+            for emp, rtype, _delegate_emails in parsed_mailboxes:
                 mode = _shared_sync_mode(emp)
                 if rtype == "SharedMailbox" and mode != "exclude":
                     if not emp.is_shared_mailbox:
@@ -387,6 +399,23 @@ def apply_delegate_snapshot(
                             f"email={emp.email} is_shared_mailbox=False->True source=exchange_sync "
                             "delegates_preserved=false",
                         )
+            planned: list[tuple[models.Employee, list[int]]] = []
+            for emp, rtype, delegate_emails in parsed_mailboxes:
+                smtp = emp.email.lower()
+                delegate_ids: list[int] = []
+                for d_email in delegate_emails:
+                    if d_email == smtp:
+                        continue
+                    delegate = by_email.get(d_email)
+                    if delegate is None:
+                        skipped += 1
+                        continue
+                    if delegate.is_shared_mailbox:
+                        skipped += 1
+                        continue
+                    delegate_ids.append(delegate.id)
+                planned.append((emp, delegate_ids))
+            for emp, delegate_ids in planned:
                 try:
                     services.replace_shared_mailbox_delegates(db, org, emp, delegate_ids)
                 except ValueError as exc:
@@ -417,6 +446,7 @@ def run_exchange_delegate_step(
         return "unavailable"
     try:
         leases.assert_held_in(db, lease, ttl=lease_ttl)
+        db.commit()
         payload = fetch_delegates()
         leases.assert_held_in(db, lease, ttl=lease_ttl)
         apply_delegate_snapshot(db, org, payload)

@@ -97,6 +97,13 @@ function Normalize-Email([string]$Value) {
     return $Value.Trim().ToLowerInvariant()
 }
 
+function Test-RecipientNotFound {
+    param($Exception)
+    if ($null -eq $Exception) { return $false }
+    $msg = [string]$Exception.Message
+    return $msg -match "(?i)(couldn't be found|not found|does not exist|wasn't found|no recipient|object .+ not found)"
+}
+
 function Get-PrimarySmtp {
     param($Mailbox)
     if ($null -eq $Mailbox) { return '' }
@@ -109,10 +116,34 @@ function Get-PrimarySmtp {
     return ''
 }
 
+function Register-SmtpIndexKey {
+    param(
+        [string]$Key,
+        [string]$Smtp,
+        [hashtable]$Index,
+        [System.Collections.Generic.List[string]]$ErrorList
+    )
+    if ([string]::IsNullOrWhiteSpace($Key)) { return }
+    $variants = @([string]$Key)
+    $norm = Normalize-Email $Key
+    if ($norm -and $norm -ne $Key) { $variants += $norm }
+    foreach ($v in $variants) {
+        if ([string]::IsNullOrWhiteSpace($v)) { continue }
+        if ($Index.ContainsKey($v)) {
+            if ($Index[$v] -ne $Smtp) {
+                $ErrorList.Add("SMTP index collision: key '$v' maps to both $($Index[$v]) and $Smtp")
+            }
+        } else {
+            $Index[$v] = $Smtp
+        }
+    }
+}
+
 function Resolve-TrusteeSmtp {
     param(
         [string]$Identity,
-        [hashtable]$SmtpByKey
+        [hashtable]$SmtpByKey,
+        [System.Collections.Generic.List[string]]$ErrorList
     )
     if ([string]::IsNullOrWhiteSpace($Identity)) { return '' }
     $raw = $Identity.Trim()
@@ -125,6 +156,10 @@ function Resolve-TrusteeSmtp {
         $smtp = Get-PrimarySmtp $rec
         if ($smtp) { return $smtp }
     } catch {
+        if (Test-RecipientNotFound -Exception $_.Exception) {
+            return ''
+        }
+        $ErrorList.Add("Get-EXORecipient failed for '$raw': " + $_.Exception.Message)
         return ''
     }
     return ''
@@ -142,17 +177,28 @@ try {
 
 $smtpByKey = @{}
 $mbBySmtp = @{}
+$indexProps = @('PrimarySmtpAddress', 'UserPrincipalName', 'Guid', 'ExternalDirectoryObjectId', 'DistinguishedName')
 foreach ($mb in $mailboxes) {
     $smtp = Get-PrimarySmtp $mb
     if (-not $smtp) { continue }
     $mbBySmtp[$smtp] = $mb
-    $smtpByKey[$smtp] = $smtp
-    foreach ($prop in @('UserPrincipalName', 'Alias', 'Name', 'DisplayName', 'Identity', 'DistinguishedName', 'Guid', 'ExternalDirectoryObjectId')) {
+    Register-SmtpIndexKey -Key $smtp -Smtp $smtp -Index $smtpByKey -ErrorList $errors
+    foreach ($prop in $indexProps) {
         if ($mb.PSObject.Properties.Name -contains $prop -and $mb.$prop) {
-            $smtpByKey[(Normalize-Email ([string]$mb.$prop))] = $smtp
-            $smtpByKey[([string]$mb.$prop)] = $smtp
+            Register-SmtpIndexKey -Key ([string]$mb.$prop) -Smtp $smtp -Index $smtpByKey -ErrorList $errors
         }
     }
+}
+
+if ($errors.Count -gt 0) {
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = 0
+    }
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    exit 1
 }
 
 $sendAsByMailbox = @{}
@@ -170,7 +216,23 @@ try {
     exit 1
 }
 
+if ($mailboxes.Count -gt 0 -and $perms.Count -eq 0) {
+    $errors.Add('Get-EXORecipientPermission returned no rows but mailboxes were found; refusing empty permission dump.')
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = 0
+    }
+    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+    exit 1
+}
+
 foreach ($p in $perms) {
+    if ($p.PSObject.Properties.Name -contains 'AccessControlType' -and $p.AccessControlType) {
+        $act = [string]$p.AccessControlType
+        if ($act -and $act -notmatch '(?i)^Allow$') { continue }
+    }
     $rights = @($p.AccessRights)
     $hasSendAs = $false
     foreach ($r in $rights) {
@@ -181,13 +243,17 @@ foreach ($p in $perms) {
     if ($trustee -match '(?i)^NT AUTHORITY\\SELF$') { continue }
     $mbSmtp = ''
     if ($p.PSObject.Properties.Name -contains 'Identity' -and $p.Identity) {
-        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey
-        if (-not $mbSmtp) { $mbSmtp = Normalize-Email ([string]$p.Identity) }
+        $mbSmtp = Resolve-TrusteeSmtp -Identity ([string]$p.Identity) -SmtpByKey $smtpByKey -ErrorList $errors
     }
-    if (-not $mbSmtp -or -not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
-    $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey
+    if (-not $mbSmtp) {
+        $errors.Add("Unresolved mailbox Identity on Send As permission: " + [string]$p.Identity)
+        continue
+    }
+    if (-not $mbBySmtp.ContainsKey($mbSmtp)) { continue }
+    $errBefore = $errors.Count
+    $delegateSmtp = Resolve-TrusteeSmtp -Identity $trustee -SmtpByKey $smtpByKey -ErrorList $errors
     if (-not $delegateSmtp) {
-        $skippedUnknown++
+        if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
         continue
     }
     if (-not $sendAsByMailbox.ContainsKey($mbSmtp)) {
@@ -209,9 +275,10 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
         foreach ($entry in @($mb.GrantSendOnBehalfTo)) {
             $id = [string]$entry
             if ([string]::IsNullOrWhiteSpace($id)) { continue }
-            $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey
+            $errBefore = $errors.Count
+            $delegateSmtp = Resolve-TrusteeSmtp -Identity $id -SmtpByKey $smtpByKey -ErrorList $errors
             if (-not $delegateSmtp) {
-                $skippedUnknown++
+                if ($errors.Count -eq $errBefore) { $skippedUnknown++ }
                 continue
             }
             [void]$set.Add($delegateSmtp)
@@ -231,11 +298,20 @@ foreach ($smtp in ($mbBySmtp.Keys | Sort-Object)) {
 
 try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
 
+if ($errors.Count -gt 0) {
+    Write-JsonResult @{
+        ok                        = $false
+        errors                    = @($errors)
+        mailboxes                 = @()
+        skipped_unknown_delegates = $skippedUnknown
+    }
+    exit 1
+}
+
 Write-JsonResult @{
-    ok                        = ($errors.Count -eq 0)
-    errors                    = @($errors)
-    mailboxes                 = @($outMailboxes)
+    ok                        = $true
+    errors                    = @()
+    mailboxes                 = $outMailboxes.ToArray()
     skipped_unknown_delegates = $skippedUnknown
 }
-if ($errors.Count -gt 0) { exit 1 }
 exit 0
