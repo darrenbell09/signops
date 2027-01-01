@@ -8,6 +8,7 @@ import textwrap
 
 import pytest
 
+import app.db as dbmod
 from app import models
 from app.config import get_settings
 from app.providers import exchange_m365_readonly as exo
@@ -48,8 +49,6 @@ def _preview_env(monkeypatch):
 
 
 def test_r9_preview_detail_includes_mailbox_and_delegate_emails(client, admin_env, monkeypatch):
-    import app.db as dbmod
-
     _preview_env(monkeypatch)
 
     def fetch():
@@ -133,8 +132,6 @@ def test_r9_preview_detail_truncates_with_more_suffix():
 
 
 def test_l3_preview_counts_skipped_shared_mailbox_trustee(client, admin_env, monkeypatch):
-    import app.db as dbmod
-
     _preview_env(monkeypatch)
 
     def fetch():
@@ -535,3 +532,101 @@ def test_l1_manual_script_source_still_omits_upn_from_properties():
     assert "Get-EXORecipient -Identity $raw -Properties PrimarySmtpAddress, ExternalDirectoryObjectId" in text
     props_line = text.split("Get-EXORecipient -Identity $raw -Properties", 1)[1].splitlines()[0]
     assert "UserPrincipalName" not in props_line
+
+
+def _worker_with_permission_identity(identity: str) -> str:
+    return _exchange_mock_runner(EXCHANGE_MOCK_AND_RUN).replace(
+        "Identity = 'board@example.com'",
+        f"Identity = '{identity}'",
+    )
+
+
+@needs_pwsh
+def test_worker_accepts_send_as_identity_display_name(tmp_path):
+    """Live EXO may return Send As Identity as the mailbox display name."""
+    out = _pwsh_file(_worker_with_permission_identity("Board Mailbox"), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True, payload
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    assert "delegate@example.com" in by_smtp["board@example.com"]["delegates"]
+
+
+@needs_pwsh
+def test_worker_accepts_send_as_identity_canonical_onmicrosoft_path(tmp_path):
+    """Live EXO may return Identity as example.onmicrosoft.com/<alias-or-name>."""
+    out = _pwsh_file(_worker_with_permission_identity("example.onmicrosoft.com/board"), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data["exitCode"] == 0, data
+    payload = json.loads(data["json"])
+    assert payload["ok"] is True, payload
+    by_smtp = {mb["smtp"]: mb for mb in payload["mailboxes"]}
+    assert "delegate@example.com" in by_smtp["board@example.com"]["delegates"]
+
+
+@needs_pwsh
+def test_worker_refuses_send_as_identity_of_another_mailbox(tmp_path):
+    runner = _exchange_mock_runner(EXCHANGE_MOCK_AND_RUN).replace(
+        """                Identity = 'board@example.com'
+                Trustee = 'delegate@example.com'""",
+        """                Identity = 'ceo@example.com'
+                Trustee = 'delegate@example.com'""",
+        1,
+    )
+    out = _pwsh_file(runner, tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    payload = json.loads(data["json"])
+    assert payload["ok"] is False
+    assert any("dump-all" in err.lower() for err in payload["errors"])
+    assert payload["mailboxes"] == []
+
+
+@needs_pwsh
+def test_l1_manual_runtime_get_exorecipient_properties_omit_upn(tmp_path):
+    """L1: manual script runtime stub rejects UserPrincipalName in Get-EXORecipient -Properties."""
+    from tests.test_sync_m365_delegates import MOCK_AND_RUN, SCRIPT, _pwsh
+
+    runner = MOCK_AND_RUN.replace(
+        "GrantSendOnBehalfTo = @('ceo@example.com')",
+        "GrantSendOnBehalfTo = @('Support Test')",
+    ).replace(
+        """function global:Get-EXORecipient {{
+    param([string]$Identity, $Properties)
+    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; UserPrincipalName = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
+    }}
+    if ($Identity -eq 'ea@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com'; UserPrincipalName = 'ea@example.com' }}
+    }}
+    throw "recipient not found: $Identity"
+}}""",
+        """function global:Get-EXORecipient {{
+    param([string]$Identity, $Properties)
+    $props = @($Properties)
+    if ($props -contains 'UserPrincipalName') {{
+        throw 'UserPrincipalName must not be passed to Get-EXORecipient -Properties'
+    }}
+    if ($Identity -eq 'Casey Executive' -or $Identity -eq 'Support Test') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ceo@example.com'; DisplayName = $Identity; Name = $Identity }}
+    }}
+    if ($Identity -eq 'ea@example.com') {{
+        return [pscustomobject]@{{ PrimarySmtpAddress = 'ea@example.com' }}
+    }}
+    throw "recipient not found: $Identity"
+}}""",
+    )
+    out = _pwsh(runner.format(script=SCRIPT.as_posix(), extra_args=""), tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    data = json.loads([ln for ln in out.stdout.strip().splitlines() if ln.strip()][-1])
+    assert data["error"] is None, data
+    board_puts = [
+        c
+        for c in data["calls"]
+        if c["Method"].upper() == "PUT" and c["Uri"].endswith("/api/employees/1/shared-mailbox-delegates")
+    ]
+    assert board_puts, data
+    assert 2 in board_puts[0]["Body"]["delegate_ids"]

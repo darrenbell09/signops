@@ -132,11 +132,11 @@ Placeholders only: `example.com` / `example.onmicrosoft.com`.
 | R11 | Helpers split out of `app/providers/exchange_m365_readonly.py` into `exchange_meta.py`, `exchange_fetch.py`, `exchange_plan.py`, and `exchange_apply.py`. Inline imports in `app/directory_sync.py` and the Exchange cert helper are at module top. Public imports stay on `exchange_m365_readonly`. |
 | R12 | Grant-script extra-role cases run as pwsh harnesses: extra role-group roles and service-principal assignments outside the role group fail closed. Regressions: `test_r12_grant_role_group_extra_roles_fail_closed`, `test_r12_grant_sp_assignments_outside_role_group_fail_closed`. |
 | R13 | Viewer `read_only` and missing-CSRF `csrf` tests for `POST /api/employees/shared-mailbox` and `POST /api/employees/{id}/link-m365` use an SSO session. |
-| PR #71 L1 | Runtime stub records `Get-EXORecipient -Properties` and fails if `UserPrincipalName` is requested. Regression: `test_l1_worker_runtime_get_exorecipient_properties_omit_upn`. |
+| PR #71 L1 | Runtime stubs record `Get-EXORecipient -Properties` on the worker and the manual script and fail if `UserPrincipalName` is requested. Regressions: `test_l1_worker_runtime_get_exorecipient_properties_omit_upn`, `test_l1_manual_runtime_get_exorecipient_properties_omit_upn`. |
 | PR #71 L2 | Manual unique-name regression removes Send As so PUT success proves Send on Behalf resolution alone. |
 | PR #71 L3 | Preview asserts `skipped_unknown_delegates` increments when a shared-mailbox trustee is skipped. Regression: `test_l3_preview_counts_skipped_shared_mailbox_trustee`. |
 | PR #71 L4 | Grant dehydrated-org, strip, New-RoleGroup, and host allow/refuse paths have pwsh stub tests. |
-| PR #71 L6 | Name/GUID/DN `ObjectNotFound` fails the run. A unique `Get-EXORecipient` hit is accepted only when a returned identifier matches the lookup key, closing the tiny-org dump-all edge. SMTP-shaped trustees still skip lookup and can count as unknown in SignOps. Permission rows whose Identity is not the mailbox being read fail closed. |
+| PR #71 L6 | Name/GUID/DN `ObjectNotFound` fails the run. A unique `Get-EXORecipient` hit is accepted only when a returned identifier matches the lookup key, closing the tiny-org dump-all edge. SMTP-shaped trustees still skip lookup and can count as unknown in SignOps. A Send As row fails closed only when Identity resolves to a different in-scope mailbox. Live Identity values such as display name or `example.onmicrosoft.com/<alias>` are kept when they match this mailbox or stay unrecognized after a scoped `-Identity` query. |
 
 Intentional residual: SMTP-shaped trustees that are missing from SignOps still increment `skipped_unknown_delegates`. Shared-mailbox trustees stay skipped the same way.
 

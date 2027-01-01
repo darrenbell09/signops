@@ -161,6 +161,76 @@ function Register-SmtpIndexKey {
     }
 }
 
+function Get-MailboxPermissionIdentityKeys {
+    # Live Get-EXORecipientPermission Identity may be SMTP, GUID, DN, Name, Alias,
+    # DisplayName, domain\user, or a canonical path. Index this mailbox only.
+    param(
+        $Mailbox,
+        [string]$Smtp,
+        [string]$LookupId
+    )
+    $keys = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($v in @($Smtp, $LookupId)) {
+        if (-not [string]::IsNullOrWhiteSpace($v)) { [void]$keys.Add($v.Trim()) }
+    }
+    if ($null -eq $Mailbox) { return $keys }
+    foreach ($prop in @(
+            'PrimarySmtpAddress', 'UserPrincipalName', 'Name', 'Alias', 'DisplayName',
+            'DistinguishedName', 'Guid', 'ExternalDirectoryObjectId', 'Identity'
+        )) {
+        if ($Mailbox.PSObject.Properties.Name -contains $prop -and $Mailbox.$prop) {
+            [void]$keys.Add(([string]$Mailbox.$prop).Trim())
+        }
+    }
+    if ($Smtp -and $Smtp.Contains('@')) {
+        [void]$keys.Add($Smtp.Split('@')[0])
+    }
+    return $keys
+}
+
+function Get-PermissionIdentityTail([string]$Identity) {
+    $raw = $Identity.Trim()
+    if ($raw -match '[\\/]([^\\/]+)$') { return $Matches[1].Trim() }
+    return $raw
+}
+
+function Test-PermissionIdentityMatchesMailbox {
+    param(
+        [string]$Identity,
+        $Keys
+    )
+    if ([string]::IsNullOrWhiteSpace($Identity) -or $null -eq $Keys) { return $false }
+    $raw = $Identity.Trim()
+    if ($Keys.Contains($raw)) { return $true }
+    $norm = Normalize-Email $raw
+    if ($norm -and $Keys.Contains($norm)) { return $true }
+    $tail = Get-PermissionIdentityTail $raw
+    if ($tail -and $Keys.Contains($tail)) { return $true }
+    $tailNorm = Normalize-Email $tail
+    if ($tailNorm -and $Keys.Contains($tailNorm)) { return $true }
+    return $false
+}
+
+function Resolve-PermissionIdentityOtherMailbox {
+    # Unique index hits only (SMTP/UPN/GUID/DN). Display names are not unique.
+    param(
+        [string]$Identity,
+        [hashtable]$SmtpByKey,
+        [string]$ThisSmtp
+    )
+    if ([string]::IsNullOrWhiteSpace($Identity)) { return '' }
+    $candidates = @($Identity.Trim(), (Get-PermissionIdentityTail $Identity))
+    foreach ($candidate in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+        $norm = Normalize-Email $candidate
+        $hit = ''
+        if ($norm -and $SmtpByKey.ContainsKey($norm)) { $hit = $SmtpByKey[$norm] }
+        elseif ($SmtpByKey.ContainsKey($candidate)) { $hit = $SmtpByKey[$candidate] }
+        if ($hit -and $hit -ne $ThisSmtp) { return $hit }
+    }
+    return ''
+}
+
 function Get-TrusteeLookupIdentity {
     # GrantSendOnBehalfTo / trustees may be SMTP, GUID, DN, or a recipient object that
     # stringifies to a display name. Prefer unique identifiers when present on the object.
@@ -318,21 +388,22 @@ foreach ($mb in $mailboxes) {
             $permIdentity = [string]$p.Identity
         }
         if ($permIdentity) {
-            $permKey = Normalize-Email $permIdentity
-            $resolvedMb = ''
-            if ($permKey -and $smtpByKey.ContainsKey($permKey)) { $resolvedMb = $smtpByKey[$permKey] }
-            elseif ($smtpByKey.ContainsKey($permIdentity)) { $resolvedMb = $smtpByKey[$permIdentity] }
-            elseif ($permKey -eq $mbSmtp -or $permIdentity -eq $lookupId) { $resolvedMb = $mbSmtp }
-            if ($resolvedMb -ne $mbSmtp) {
-                $errors.Add(("Get-EXORecipientPermission for '{0}' returned a row for '{1}'; refusing dump-all." -f $mbSmtp, $permIdentity))
-                Write-JsonResult @{
-                    ok                        = $false
-                    errors                    = @($errors)
-                    mailboxes                 = @()
-                    skipped_unknown_delegates = $skippedUnknown
+            $mbKeys = Get-MailboxPermissionIdentityKeys -Mailbox $mb -Smtp $mbSmtp -LookupId $lookupId
+            if (-not (Test-PermissionIdentityMatchesMailbox -Identity $permIdentity -Keys $mbKeys)) {
+                $otherMb = Resolve-PermissionIdentityOtherMailbox -Identity $permIdentity -SmtpByKey $smtpByKey -ThisSmtp $mbSmtp
+                if ($otherMb) {
+                    $errors.Add(("Get-EXORecipientPermission for '{0}' returned a row for '{1}'; refusing dump-all." -f $mbSmtp, $permIdentity))
+                    Write-JsonResult @{
+                        ok                        = $false
+                        errors                    = @($errors)
+                        mailboxes                 = @()
+                        skipped_unknown_delegates = $skippedUnknown
+                    }
+                    try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
+                    exit 1
                 }
-                try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { }
-                exit 1
+                # Unrecognized Identity that does not resolve to another mailbox: keep the
+                # row. The query was already scoped with -Identity $lookupId.
             }
         }
         $act = ''

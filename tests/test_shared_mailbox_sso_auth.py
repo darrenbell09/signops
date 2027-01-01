@@ -1,5 +1,7 @@
 """R13: viewer and missing-CSRF gates for shared-mailbox create and link-m365."""
 
+import app.db as dbmod
+from app import models
 from tests.test_it_signin import add_user, csrf, idp, sign_in, sso_client  # noqa: F401
 
 CREATE_BODY = {
@@ -29,9 +31,6 @@ def test_create_shared_mailbox_requires_csrf(sso_client, idp):
 
 
 def _shared_csv_row(sso_client):
-    import app.db as dbmod
-    from app import models
-
     db = dbmod.SessionLocal()
     try:
         org = db.query(models.Organization).first()

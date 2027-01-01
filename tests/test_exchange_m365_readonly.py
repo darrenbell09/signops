@@ -795,6 +795,9 @@ function global:Get-EXOMailbox {{
     [pscustomobject]@{{
       PrimarySmtpAddress = 'board@example.com'
       UserPrincipalName = 'board@example.com'
+      Name = 'Board'
+      Alias = 'board'
+      DisplayName = 'Board Mailbox'
       Guid = '11111111-1111-1111-1111-111111111111'
       ExternalDirectoryObjectId = 'aaaaaaaa-1111-2222-3333-444444444444'
       DistinguishedName = 'CN=Board,OU=x'
@@ -804,6 +807,9 @@ function global:Get-EXOMailbox {{
     [pscustomobject]@{{
       PrimarySmtpAddress = 'ceo@example.com'
       UserPrincipalName = 'ceo@example.com'
+      Name = 'Ceo'
+      Alias = 'ceo'
+      DisplayName = 'Casey Executive'
       Guid = '22222222-2222-2222-2222-222222222222'
       ExternalDirectoryObjectId = 'bbbbbbbb-1111-2222-3333-444444444444'
       DistinguishedName = 'CN=Ceo,OU=x'
