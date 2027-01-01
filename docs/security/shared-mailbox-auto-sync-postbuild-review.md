@@ -4,7 +4,23 @@ Scope: branch `cursor/shared-mailbox-auto-sync-7e0a` at **e872b00** against main
 
 Placeholders are `example.com` / `example.onmicrosoft.com` only.
 
-## 1. Result: **Fail**
+## Remediation (a9dccd2)
+
+High findings H1–H5 and coupled M1/M2 were fixed on this same PR branch in `a9dccd2`:
+
+| ID | Fix tip |
+|---|---|
+| H1 | Deactivation guard uses `not effective_seen_ids` (regression: `test_small_org_all_disabled_fails_guard_not_wipe`) |
+| H2 | Read-only script fails on incomplete lookups / zero perms; Python requires `ok is True`, empty `errors`, and `delegates: list[str]` |
+| H3 | SMTP index unique ids only; skip non-Allow `AccessControlType`; collision fails closed |
+| H4 | Grant script requires exact two roles + no other SP role assignments |
+| H5 | `db.commit()` before long `fetch_delegates()`; lease re-checked before apply |
+| M1 | `$outMailboxes.ToArray()` |
+| M2 | Shared flags applied before delegate ID resolution |
+
+Re-review remaining Medium items (M3–M13) and owner decisions O1–O3 before calling merge-ready. This tip is **not** a clean Pass until a follow-up review confirms Highs stay closed.
+
+## 1. Result (initial review at e872b00): **Fail**
 
 Five High findings. Pre-build §5 says a PR that violates any invariant fails review; invariants 4, 9 and 10 are violated, and several others hold only in part (section 4).
 
