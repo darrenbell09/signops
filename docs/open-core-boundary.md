@@ -43,9 +43,9 @@ Everything currently in the repository stays in the open core:
 - **Docker / GHCR:** Published image `ghcr.io/darrenbell09/signops` (`:latest` and version tags); Compose defaults to the image
 - Provider architecture for additional deployment targets
 
-#### Authentication & Access Control (Phase 2e)
-- **Admin SSO:** OIDC sign-in with Entra ID and Google Workspace
-- **Static bearer token:** Automation and break-glass access
+#### Authentication & Access Control (Phase 2e / Phase 6)
+- **Admin SSO:** OIDC sign-in with Entra ID and Google Workspace (required for console and management APIs)
+- **Setup / recovery:** One-time setup code in server logs; `python -m app.recover_signin` CLI (no shared bearer token)
 - **Basic roles:** Admin and viewer roles
 - **Session management:** Server-side sessions with CSRF protection
 

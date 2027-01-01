@@ -190,11 +190,6 @@ else
     --project "$PROJECT"
 fi
 
-if gcloud secrets describe signops-setup-token --project "$PROJECT" >/dev/null 2>&1; then
-  SETUP_TOKEN="$(gcloud secrets versions access latest --secret=signops-setup-token --project "$PROJECT")"
-else
-  SETUP_TOKEN="$(openssl rand -hex 24)"
-fi
 CONN="$(gcloud sql instances describe "$INSTANCE" --format='value(connectionName)' --project "$PROJECT")"
 DATABASE_URL="postgresql://${DB_USER}:${DB_PASS}@/${DB_NAME}?host=/cloudsql/${CONN}"
 
@@ -211,7 +206,6 @@ upsert_secret() {
     --project "$PROJECT" >/dev/null
 }
 
-upsert_secret signops-setup-token "$SETUP_TOKEN"
 upsert_secret signops-db-password "$DB_PASS"
 upsert_secret signops-database-url "$DATABASE_URL"
 
@@ -234,14 +228,15 @@ gcloud run deploy signops \
   --subnet="$SUBNET" \
   --add-volume="name=data,type=nfs,location=${FILESTORE_IP}:/signops" \
   --add-volume-mount="volume=data,mount-path=/app/data" \
-  --set-secrets="SIGNOPS_SETUP_TOKEN=signops-setup-token:latest,DATABASE_URL=signops-database-url:latest" \
+  --set-secrets="DATABASE_URL=signops-database-url:latest" \
   --set-env-vars="SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" \
   --project "$PROJECT"
 
 URL="$(gcloud run services describe signops --region="$REGION" --format='value(status.url)' --project "$PROJECT")"
 gcloud run services update signops --region="$REGION" --update-env-vars="PUBLIC_BASE_URL=${URL},SIGNOPS_TRUSTED_PROXIES=169.254.0.0/16" --project "$PROJECT" >/dev/null
 echo "HTTPS address: ${URL}"
-echo "Setup code: ${SETUP_TOKEN}"
+echo "First-run setup code: printed once in Cloud Run logs (search for 'SignOps setup code')."
+echo "Recovery later: gcloud run jobs execute or an interactive shell on the service, then: python -m app.recover_signin"
 
 BACKUP_SA="signops-backup@${PROJECT}.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$BACKUP_SA" --project "$PROJECT" >/dev/null 2>&1; then
@@ -317,8 +312,9 @@ gcloud filestore backups create "$BACKUP_NAME" \
 
 echo "Filestore address for assets: ${FILESTORE_IP}:/signops"
 echo "HTTPS address: ${URL}"
-echo "Setup code: ${SETUP_TOKEN}"
+echo "First-run setup code: Cloud Run logs → search for 'SignOps setup code'."
+echo "Recovery: python -m app.recover_signin inside the running container."
 if [[ -n "$CUSTOM_DOMAIN" ]]; then
   echo "Custom domain ${CUSTOM_DOMAIN} needs DNS and a load balancer after first run."
 fi
-echo "Save the setup code in a password manager. Open the HTTPS address and finish setup."
+echo "Open the HTTPS address and finish setup with that code."

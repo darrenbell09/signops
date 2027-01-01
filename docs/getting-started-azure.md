@@ -21,10 +21,10 @@ You do not edit a `.env` file on the Easy path.
 2. Confirm the short form. Resource group and region are the main choices. Other values are already filled. Click create.  
    Screenshot placeholder: Azure Easy form.
 
-3. When Azure finishes, open **Outputs**. Copy the setup code and the HTTPS address.  
-   Screenshot placeholder: Azure Outputs.
+3. When Azure finishes, open **Outputs**. Copy the **httpsUrl**. Read **setupCodeInstructions** in Outputs, then open **Container App → Log stream** and search for `SignOps setup code` after the replica starts. Recovery: `python -m app.recover_signin` in the container console.  
+   Screenshot placeholder: Azure Outputs and log line.
 
-4. Open the HTTPS address. Enter the setup code. Create the first admin. Confirm the address. Connect Microsoft 365 or skip and use a CSV. Finish setup.  
+4. Open the HTTPS address. Enter the setup code. Confirm the address. Connect Microsoft 365 or skip and use a CSV. Finish setup with IT sign-in.  
    Screenshot placeholder: SignOps setup unlock screen.
 
 ## What Easy setup turns on

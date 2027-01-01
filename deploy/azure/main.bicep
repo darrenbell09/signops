@@ -27,10 +27,6 @@ param imageTag string = '0.5.0'
 param customDomain string = ''
 
 @secure()
-@description('Generated setup code. Leave the default so Azure creates it.')
-param setupToken string = '${newGuid()}${newGuid()}'
-
-@secure()
 @description('Generated database password. Leave the default so Azure creates it.')
 param postgresPassword string = 'A${uniqueString(newGuid(), resourceGroup().id)}z9${uniqueString(resourceGroup().id, newGuid())}'
 
@@ -241,7 +237,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: false
       }
       secrets: [
-        { name: 'setup-token', value: setupToken }
         { name: 'db-password', value: postgresPassword }
         { name: 'database-url', value: 'postgresql://${dbUser}:${postgresPassword}@${postgres.properties.fullyQualifiedDomainName}:5432/${dbName}?sslmode=require' }
       ]
@@ -256,7 +251,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             memory: containerMemory
           }
           env: [
-            { name: 'SIGNOPS_SETUP_TOKEN', secretRef: 'setup-token' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'PUBLIC_BASE_URL', value: 'https://${appName}.${env.properties.defaultDomain}' }
             { name: 'SIGNOPS_TRUSTED_PROXIES', value: '100.100.0.0/16,10.20.0.0/23' }
@@ -303,7 +297,9 @@ resource backupItem 'Microsoft.RecoveryServices/vaults/backupFabrics/protectionC
   }
 }
 
-output setupCode string = setupToken
+// First-run setup code is minted by the app and printed once in Container App logs (search for "SignOps setup code").
+// Recovery on the replica: python -m app.recover_signin (Container App console or equivalent).
+output setupCodeInstructions string = 'Read the one-time setup code from Container App logs after deploy. Recovery: python -m app.recover_signin'
 output httpsUrl string = 'https://${app.properties.configuration.ingress.fqdn}'
 output customDomainRequested string = customDomain
 output postgresHost string = postgres.properties.fullyQualifiedDomainName

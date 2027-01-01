@@ -10,9 +10,9 @@ Start with the host you chose in [Getting started](getting-started.md). Docker C
 
 **What you see.** Setup says the code is not valid, or asks you to enter the setup code first.
 
-**What it means.** SignOps needs the one-time setup code from the deploy output. Knowing the web address is not enough.
+**What it means.** SignOps needs the one-time setup code the app printed in the server log (or loopback unlock on the same host). Knowing the web address is not enough.
 
-**What to do.** Copy the setup code from Azure Outputs, CloudFormation Outputs, Cloud Shell, or the VM installer output. On a VPS, open browser SSH and run `sudo cat /root/signops-setup-code`. Paste it with no extra spaces. If setup already finished, `/setup` is closed.
+**What to do.** Search container or service logs for `SignOps setup code` (AWS: CloudWatch log group from stack Outputs; Azure: Container App logs; Google Cloud: Cloud Run logs; VPS/Docker: `docker logs signops 2>&1 | grep -F 'SignOps setup code'`). Paste it with no extra spaces. If you lost it, run recovery on the server: `python -m app.recover_signin` (Docker: `docker compose exec signops python -m app.recover_signin`). If setup already finished, `/setup` is closed until recovery.
 
 ## Microsoft 365 has not approved SignOps
 
@@ -47,45 +47,25 @@ Start with the host you chose in [Getting started](getting-started.md). Docker C
 3. If the error mentions `data` or permission, make that folder writable. On Mac or Linux: `mkdir -p data/assets && sudo chown -R 10001:10001 data`.
 4. If it still fails, copy the error text and check [Advanced setup](advanced.md).
 
-## The console says a token is required (503)
+## The console is closed (503) or setup is required
 
-**What you see.** The page or API answers 503 and mentions `SIGNOPS_ADMIN_TOKEN`.
+**What you see.** HTTP 503, a login page that says sign-in is not configured, or setup asks for a code.
 
-**What it means.** SignOps refuses to open until an admin token or IT sign-in is set. There is no open local mode.
-
-**What to do.**
-
-1. Run the setup script again if you never created `.env`: `.\scripts\setup.ps1 --defaults` on Windows, or `./scripts/setup.sh --defaults` on Mac or Linux.
-2. Restart SignOps: `docker compose up -d`.
-3. Paste the token from the setup output.
-
-## The token is too short (503)
-
-**What you see.** 503 and “too short”.
-
-**What it means.** The admin token must be at least 24 characters.
-
-**What to do.** Run the setup script again and let it generate a new token. Restart SignOps. Save the new token.
-
-## The console says the token is wrong (401)
-
-**What you see.** 401, or the unlock screen stays up.
-
-**What it means.** The token you pasted does not match the one SignOps loaded.
+**What it means.** Management routes fail closed until first-run setup finishes with Microsoft or Google IT sign-in. There is no shared admin token.
 
 **What to do.**
 
-1. Copy the token again from your password manager. Do not add spaces.
-2. If you changed the token, restart SignOps, then reload the page.
-3. Paste the token again.
+1. If setup never finished: get the setup code from the server log (see above) or open `/setup` from loopback on the host.
+2. If IT sign-in settings are wrong or were removed: run `python -m app.recover_signin` on the server, use the new code, and fix `SSO_PROVIDERS` in the wizard.
+3. On Docker Compose Advanced: ensure `.env` exists (`./scripts/setup.sh --defaults`), then restart: `docker compose up -d`.
 
-## IT sign-in is on, and the token is refused
+## Sign-in is required (401)
 
-**What you see.** 401 `token_refused` or `signin_required`.
+**What you see.** 401 or `signin_required`.
 
-**What it means.** IT sign-in is turned on. People should use Microsoft or Google. The shared token is off unless break-glass is enabled.
+**What it means.** You need a Microsoft or Google IT session.
 
-**What to do.** Sign in with your IT account. If sign-in itself is broken, an admin can set `SSO_ALLOW_ADMIN_TOKEN=true`, restart, and use the token while fixing sign-in.
+**What to do.** Open `/login` and sign in with an allowed account. If the IdP redirect fails, check `PUBLIC_BASE_URL` and callback URLs in [self-hosted-setup.md](self-hosted-setup.md) section 6.
 
 ## Microsoft or Google sign-in loops or fails
 

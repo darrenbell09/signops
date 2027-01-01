@@ -20,11 +20,12 @@ def test_azure_template_keeps_sqlite_off_azure_files():
     assert "sqlite" not in text.lower()
     assert "backupRetentionDays" in text
     assert "minReplicas: 1" in text
-    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "SIGNOPS_SETUP_TOKEN" not in text
+    assert "recover_signin" in text
     assert "uid=10001" in text
     assert "AzureFileShare" in text or "backupVault" in text
     assert "0.5.0" in text
-    assert compiled["outputs"]["setupCode"]
+    assert "setupCodeInstructions" in compiled["outputs"]
     assert compiled["outputs"]["httpsUrl"]
     dumped = json.dumps(compiled)
     assert "Microsoft.DBforPostgreSQL/flexibleServers" in dumped
@@ -48,7 +49,10 @@ def test_aws_template_uses_rds_efs_and_backups_not_apprunner():
     assert "PubliclyAccessible: false" in text
     assert "AWS::AppRunner" not in text
     assert "AWS::RDS::DBInstance" in text
-    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "SIGNOPS_SETUP_TOKEN" not in text
+    assert "SIGNOPS_ADMIN_TOKEN" not in text
+    assert "recover_signin" in text
+    assert "SignOps setup code" in text
     assert "MinValue: 7" in text
     assert "AWS::EFS::AccessPoint" in text
     assert "AWS::CloudFront::Distribution" in text
@@ -71,7 +75,10 @@ def test_gcp_script_enables_sql_backups_and_avoids_fuse_sqlite():
     assert "--enable-point-in-time-recovery" in text
     assert "--retained-backups-count" in text
     assert "filestore" in text
-    assert "SIGNOPS_SETUP_TOKEN" in text
+    assert "SIGNOPS_SETUP_TOKEN" not in text
+    assert "signops-setup-token" not in text
+    assert "recover_signin" in text
+    assert "SignOps setup code" in text
     assert "gcsfuse" not in text.lower()
     assert "DATABASE_URL=" in text
     assert "postgresql://" in text

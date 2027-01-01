@@ -86,13 +86,13 @@ Logos sit on a plate that stays transparent in light mode and turns light in cli
 | Google Cloud | 6 steps | [docs/getting-started-google-cloud.md](docs/getting-started-google-cloud.md) |
 | A VPS, for example AWS Lightsail | 7 steps | [docs/getting-started-vps.md](docs/getting-started-vps.md) |
 
-After deploy, open the HTTPS address, enter the setup code, and finish the in-app wizard.
+After deploy, open the HTTPS address, enter the one-time setup code from the service logs, and finish the in-app wizard.
 
 Docker Compose, Python, manual `.env`, PostgreSQL, and production HTTPS: [docs/advanced.md](docs/advanced.md).
 
-There is no open console. Management routes stay closed until setup finishes, or until an admin token (at least 24 characters) or IT sign-in is configured.
+There is no open console. Management routes stay closed until setup finishes with Microsoft or Google IT sign-in configured.
 
-**Sign out** ends an email/password or IT sign-in session on the server and returns to sign-in. If the server can't confirm that, the page stays open and says so. The lock toggle appears only for the admin token, which it clears from the tab's memory.
+**Sign out** ends the IT sign-in session on the server and returns to sign-in. If the server can't confirm that, the page stays open and says so.
 
 ### Tests
 

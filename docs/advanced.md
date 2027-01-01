@@ -65,15 +65,9 @@ uvicorn app.main:app --host 127.0.0.1 --port 8742
 
 Hash-checked install: `pip install --require-hashes -r requirements.lock`.
 
-## Manual admin token
+## Console access (IT sign-in only)
 
-There is no open console. Management routes fail closed (HTTP 503) until `SIGNOPS_ADMIN_TOKEN` is at least 24 characters, or IT sign-in is configured.
-
-```bash
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Put the value in `.env` as `SIGNOPS_ADMIN_TOKEN`. Never commit it. Never set `ALLOWED_HOSTS=*`.
+There is no open console and no shared admin token. Management routes fail closed (HTTP 503) until Microsoft or Google IT sign-in is configured (`SSO_PROVIDERS`). First-run setup uses a one-time code in the server log (or loopback `/setup` where allowed). To reopen sign-in settings later, run `python -m app.recover_signin` on the server. Never set `ALLOWED_HOSTS=*`.
 
 ## Database
 
@@ -90,7 +84,7 @@ Do not put SQLite on a network share.
 2. Keep the console reachable by IT only, unless the Outlook add-in needs its public HTTPS routes.
 3. Set `PUBLIC_BASE_URL` to the exact address people use, scheme and host, no path.
 4. Set `ALLOWED_HOSTS` to exact hostnames if a proxy forwards another name.
-5. Prefer IT sign-in (`SSO_PROVIDERS=entra`, `google`, or `entra,google`) over a shared admin token.
+5. Configure IT sign-in (`SSO_PROVIDERS=entra`, `google`, or `entra,google`) during setup or in `.env`.
 6. Store credential files outside the repo, readable only by the SignOps account (`chmod 600`).
 
 Behind a proxy, run uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy IP>`. Never `*`.

@@ -15,7 +15,7 @@ is no SignOps-hosted service in this repository.
 | IT studio UI | Static HTML, CSS and vanilla JavaScript pages served by FastAPI (no runtime build). The optional Visual Signature Designer is a committed, pinned `signops-designer` build under `static/designer/` (Node is build-time / CI only) | `static/` (`index.html`, `directory.html`, `*.js`); `static/designer/` |
 | Data | SQLAlchemy 2. SQLite by default (`data/signops.db`); optional PostgreSQL through `DATABASE_URL` (psycopg 3) | `app/db.py`, `app/models.py` |
 | Rendering | Table-based, email-safe HTML plus plain text, built in Python (Classic, Visual, and Raw HTML modes); visual dark-mode meta/CSS through the sanitizer allowlist; advisory deliverability checks on preview | `app/render.py`, `app/signature_html.py`, `app/dark_mode.py`, `app/visual*.py`, `app/deliverability.py` |
-| Admin auth | Fail-closed admin token (`SIGNOPS_ADMIN_TOKEN`) and/or OpenID Connect IT sign-in with Microsoft Entra ID or Google | `app/auth.py`, `app/sso.py` |
+| Admin auth | Fail-closed OpenID Connect IT sign-in (Microsoft Entra ID or Google); first-run setup code + recovery CLI | `app/auth.py`, `app/sso.py`, `app/setup_wizard.py`, `app/recover_signin.py` |
 | Directory | CSV import; read-only Microsoft Graph sync; read-only Google Admin SDK sync | `app/providers/directory_*.py`, `app/directory_sync.py` |
 | Assets | Local image storage; registered https image URLs | `app/providers/assets_*.py`, `app/images.py` |
 | Delivery | HTML export; Gmail signature push (Gmail API `sendAs`); Outlook add-in; Exchange Online mail flow rule scripts; Google Workspace Content compliance / Append footer runbook | `app/providers/deploy_*.py`, `app/gmail_push.py`, `app/outlook_addin.py`, `app/server_rule.py`, `app/google_server_rule.py` |
@@ -130,7 +130,7 @@ docs/                 Setup, architecture, troubleshooting and design documents
 
 ## 3. Security model in brief
 
-- Every management route requires `SIGNOPS_ADMIN_TOKEN` (at least 24 characters) or IT sign-in.
+- Every management route requires a signed-in IT session after setup (Microsoft or Google OIDC).
   Without either, protected routes answer 503. There is no unauthenticated mode.
 - Requests whose `Host` header isn't `localhost`, `127.0.0.1`, `::1`, the host of
   `PUBLIC_BASE_URL` or an entry in `ALLOWED_HOSTS` are refused with 400 (DNS-rebinding

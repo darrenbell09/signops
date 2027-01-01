@@ -38,8 +38,8 @@ bash install-vm.sh --release v0.5.0 --source-url https://raw.githubusercontent.c
 5. Open the instance **Networking** tab. Add an **HTTPS** rule for TCP port 443 on the IPv4 firewall and the IPv6 firewall. A new Lightsail Linux instance opens SSH and HTTP only. SignOps first-run uses HTTPS.  
    Screenshot placeholder: Lightsail HTTPS firewall rule.
 
-6. Open the instance and use the browser SSH button. Run `sudo cat /root/signops-setup-code` and copy the setup code. The installer also prints the HTTPS address. Those lines are in `/var/log/cloud-init-output.log`. Open the HTTPS address.  
-   Screenshot placeholder: setup code and address.
+6. Open the instance with browser SSH. Copy the HTTPS address from `/var/log/cloud-init-output.log`. Read the one-time setup code from the SignOps container log: `docker logs signops 2>&1 | grep -F 'SignOps setup code' | tail -1`. Recovery: `docker exec signops python -m app.recover_signin --yes`. Open the HTTPS address.  
+   Screenshot placeholder: setup code in docker logs and address.
 
 7. Enter the setup code and finish the in-app wizard.  
    Screenshot placeholder: SignOps setup unlock screen.

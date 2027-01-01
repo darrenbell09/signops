@@ -82,7 +82,7 @@ Outlook compose  --OnNewMessageCompose / OnMessageFromChanged / OnMessageRecipie
 
 | URL | What |
 |---|---|
-| `/addin/outlook/manifest.xml` | The XML manifest, generated from settings (host, client ID). **Admin only** (console sign-in or admin token). IT downloads it once and uploads it in Integrated apps. |
+| `/addin/outlook/manifest.xml` | The XML manifest, generated from settings (host, client ID). **Admin only** (signed-in IT session). IT downloads it once and uploads it in Integrated apps. |
 | `/addin/outlook/commands.html` | Runtime page for web, new Outlook, Mac and mobile: loads Office.js from Microsoft's CDN and `launchevent.js`. |
 | `/addin/outlook/launchevent.js` | The handler (MSAL bundled in, one file, no imports, as classic Windows requires), with the host, client ID and tenant prepended as a JSON config line. |
 | `/addin/outlook/icon-{16,32,64,80,128}.png` | Plain icons the manifest requires. |
@@ -254,7 +254,7 @@ suppressing it for an unresolved external party).
 ## 4. The endpoint
 
 `GET /api/addin/outlook/signature` (also `OPTIONS` for preflight). Bearer token required; no
-admin token or console session is accepted. Optional query parameters: `from_email` (section 3.6)
+signed-in admin session is accepted. Optional query parameters: `from_email` (section 3.6)
 and `compose_type` (`new`|`reply`|`forward`, default `new`; unknown values fall back to `new`).
 Response (default / `same` / empty domains — byte-identical to earlier releases):
 
@@ -316,7 +316,7 @@ every add-in URL is 404 and `/api/health` reports `outlook_addin: "off"` or `"mi
 - The add-in files must be served over **HTTPS with a publicly trusted certificate** from a hostname Outlook clients can reach (including phones off the corporate network). SignOps serves them itself from `PUBLIC_BASE_URL`; no separate static host or CDN.
 - **Reverse-proxy split (recommended for internet-exposed installs).** Put a reverse proxy in front of SignOps and expose only what Outlook needs publicly:
   - Public (internet / Outlook clients): `/addin/outlook/*`, `/.well-known/microsoft-officeaddins-allowed.json`, `/assets/*` (signature images), and `/` (SupportUrl probe). The signature API `/api/addin/outlook/signature` is token-protected (NAA bearer) and may also be public.
-  - Private (IT networks, or the same host behind proxy auth + SSO): the admin console (`/directory`, `/static/*`) and management APIs (`/api/*` except the add-in signature route). Do not publish `SIGNOPS_ADMIN_TOKEN` or the IT console to the open internet.
+  - Private (IT networks, or the same host behind proxy auth + SSO): the admin console (`/directory`, `/static/*`) and management APIs (`/api/*` except the add-in signature route). Do not expose the IT console to the open internet without SSO and network controls.
 - A real pilot needs that public HTTPS front door (reverse proxy + certificate, e.g. a small VM or container service with a free ACME certificate).
 
 ## 8. Customer setup (IT, about 15 minutes)

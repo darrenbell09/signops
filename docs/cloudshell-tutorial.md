@@ -12,10 +12,10 @@ Pick or create a project and confirm billing if Google asks.
 bash deploy/gcp/deploy.sh --project "$(gcloud config get-value project)" --mode easy
 ```
 
-Wait for the script to finish. Copy the HTTPS address and the setup code.
+Wait for the script to finish. Copy the HTTPS address. In **Cloud Run → Logs**, search for `SignOps setup code`. Recovery: `python -m app.recover_signin` inside the container.
 
 ## Finish in the browser
 
-Open the HTTPS address. Enter the setup code. Create the first admin. Confirm the address. Connect Google Workspace or skip and use a CSV. Finish setup.
+Open the HTTPS address. Enter the setup code. Confirm the address. Connect Google Workspace or skip and use a CSV. Finish setup with IT sign-in.
 
 A custom domain is Advanced setup, or a later step.

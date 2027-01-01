@@ -19,8 +19,8 @@ You do not edit a `.env` file on the Easy path.
    **IAM** is AWS permission control. The template needs it to create the SignOps pieces.  
    Screenshot placeholder: IAM acknowledgement.
 
-4. When the stack finishes, open **Outputs**. Copy the HTTPS address and the setup code.  
-   Screenshot placeholder: CloudFormation Outputs.
+4. When the stack finishes, open **Outputs**. Copy the **Url** (HTTPS address). After the ECS task starts, find the one-time setup code in **CloudWatch Logs** (Outputs → **LogGroup**; search for `SignOps setup code`). Recovery: `python -m app.recover_signin` inside the task (ECS Exec).  
+   Screenshot placeholder: CloudFormation Outputs and log line.
 
 5. Open the HTTPS address. Enter the setup code and finish the in-app wizard.  
    Screenshot placeholder: SignOps setup unlock screen.
@@ -42,4 +42,4 @@ Advanced setup lets you choose database size, compute size, region, custom domai
 
 ## After setup
 
-Connect Microsoft 365 or Google Workspace. Switch from the first local admin to IT sign-in before production use.
+Connect Microsoft 365 or Google Workspace during setup. Sign in with IT accounts after setup finishes.
