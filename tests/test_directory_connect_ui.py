@@ -120,7 +120,9 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     assert "connect-exchange-card" in css
     assert "connect-connected-actions" in css
     # Stepper states: no opacity; done = hard accent fill (basecoat remaps --accent).
-    connect_css = css[css.index("/* Directory connect"):]
+    connect_start = css.index("/* Directory connect")
+    connect_end = css.index("/* Directory sync: Exchange delegate preview")
+    connect_css = css[connect_start:connect_end]
     assert "opacity" not in connect_css
     assert "is-done" in css and "is-current" in css and "is-upcoming" in css
     assert "#5F6965" in css
@@ -149,7 +151,9 @@ def test_directory_review_delegates_uses_existing_confirm_path():
     assert "width: min(520px" in css
     assert "margin: auto" in css
     assert "exchange-preview-summary" in css
-    assert "var(--so-faint)" in css[css.index("exchange-preview-summary") :]
+    preview_css = css[css.index("exchange-preview-summary") :]
+    assert "var(--so-faint)" in preview_css
+    assert "opacity: 1" in preview_css
     assert "←" not in js
     # L1: Confirm shows real Exchange outcome, not a false Sync complete.
     assert "Exchange ${run.exchange_status}" in js or 'Exchange ${run.exchange_status}' in js

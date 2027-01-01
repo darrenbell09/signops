@@ -420,11 +420,14 @@ dialog.modal.exchange-preview-dialog {
   overflow: auto;
   box-sizing: border-box;
 }
-.exchange-preview-summary,
-.exchange-preview-empty {
+/* .modal p uses --muted; Basecoat remaps that to a near-white surface. */
+dialog.modal.exchange-preview-dialog .exchange-preview-summary,
+dialog.modal.exchange-preview-dialog .exchange-preview-empty {
   margin: 0;
-  color: var(--so-faint); /* #5F6965, unattenuated */
+  color: var(--so-faint); /* #5F6965 */
+  opacity: 1;
   font-size: var(--text-sm);
+  font-weight: 400; /* same weight as .exchange-preview-line */
 }
 .exchange-preview-h { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
 .exchange-preview-ul {
