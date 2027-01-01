@@ -56,17 +56,10 @@ export function setStatus(message, kind = "", action = null) {
   }
 }
 
-let adminToken = ""; // memory only; never written to storage
-let csrfToken = ""; // IT sign-in session (2e): sent on unsafe requests; the cookie itself is HttpOnly
+let csrfToken = ""; // IT sign-in session: sent on unsafe requests; the cookie itself is HttpOnly
 let authLost = null;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export function setToken(token) {
-  adminToken = token || "";
-}
-export function hasToken() {
-  return !!adminToken;
-}
 export function onAuthLost(fn) {
   authLost = fn;
 }
@@ -91,7 +84,6 @@ export class ApiError extends Error {
 
 export async function rawFetch(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
   const method = String(options.method || "GET").toUpperCase();
   if (csrfToken && !SAFE_METHODS.has(method)) headers["X-CSRF-Token"] = csrfToken;
   return fetch(path, { ...options, headers, cache: "no-store" });
@@ -101,10 +93,10 @@ export const SIGN_OUT_FAILED = "Couldn't sign out, so you may still be signed in
 
 // Ends this browser's server session and returns where to sign in again. Throws unless the
 // server confirms the session is gone, so a failed logout never looks like a successful one.
-export async function endSession(local, csrf = csrfToken) {
-  const [logoutPath, sessionPath, next] = local
-    ? ["/api/local-logout", "/api/local-session", "/login"]
-    : ["/auth/logout", "/auth/me", "/"];
+export async function endSession(csrf = csrfToken) {
+  const logoutPath = "/auth/logout";
+  const sessionPath = "/auth/me";
+  const next = "/login?reason=signed_out";
   const opts = { cache: "no-store", redirect: "error" };
   const post = (token) => fetch(logoutPath, {
     ...opts, method: "POST", headers: token ? { "X-CSRF-Token": token } : {},
@@ -116,10 +108,7 @@ export async function endSession(local, csrf = csrfToken) {
     if (me.ok) res = await post((await me.json()).csrf_token);
     else if (me.status === 401) res = await post("");
   }
-  const ended = local
-    ? res.status === 200 && (await res.json().catch(() => null))?.ok === true
-    : res.status === 204;
-  if (!ended) throw new ApiError(SIGN_OUT_FAILED, res.status);
+  if (res.status !== 204) throw new ApiError(SIGN_OUT_FAILED, res.status);
   return next;
 }
 
@@ -183,7 +172,7 @@ export function jsonBody(method, body) {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
-// Downloads that need the admin token (a plain link can't send the Authorization header).
+// Authenticated downloads (cookie session + CSRF where required).
 export async function download(path, filename) {
   const res = await rawFetch(path);
   if (!res.ok) {

@@ -830,7 +830,7 @@ class DirectoryScheduleOut(BaseModel):
 
 
 class DirectoryStatusOut(BaseModel):
-    admin_guard: str  # "token" | "sso" | "sso+token" (IT sign-in with the break-glass token allowed)
+    admin_guard: str  # "sso" | "closed"
     providers: list[DirectoryProviderStatus]
     synced_people: int
     groups: int

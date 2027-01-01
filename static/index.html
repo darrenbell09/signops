@@ -67,21 +67,6 @@
       <p class="status" id="status" role="status" hidden></p>
       <div id="liveRegion" class="sr-only" aria-live="polite"></div>
 
-      <div id="signinBox" class="inline-form" hidden>
-        <span class="empty">Sign in with your IT account to manage signatures.</span>
-        <span id="signinButtons"></span>
-      </div>
-
-      <form id="authForm" class="inline-form auth-form" autocomplete="off" hidden>
-        <label>Admin token
-          <input type="password" name="token" required autocomplete="off" spellcheck="false" />
-          <span class="meta auth-token-hint">This is the <code>SIGNOPS_ADMIN_TOKEN</code> passphrase you generate and set in the server’s <code>.env</code> or environment variables — not an Entra ID or Google app registration client secret. See <code>docs/setup.md</code>.</span>
-        </label>
-        <button type="submit" class="btn primary">Unlock</button>
-        <span class="empty">It is kept in this tab’s memory only.</span>
-        <p id="localLoginLink" hidden><a href="/login">Sign in with the first admin email and password</a></p>
-      </form>
-
       <nav class="subnav" aria-label="Setup" hidden>
         <button type="button" class="subtab" data-tab="setup">Easy setup</button>
         <button type="button" class="subtab" data-tab="connect">Connect directory</button>

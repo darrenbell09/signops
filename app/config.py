@@ -27,11 +27,8 @@ class Settings(BaseSettings):
     # CloudFront and then the load balancer each append an address. Other hosts use 1.
     signops_trusted_proxy_hops: int = 1
     # Interactive API docs (/docs, /redoc, /openapi.json). Off by default; when enabled they
-    # still require a valid admin token or IT sign-in session (same gate as other API routes).
+    # still require an IT sign-in session (same gate as other API routes).
     enable_api_docs: bool = False
-
-    # Admin guard for directory sync endpoints. Unset = those endpoints stay disabled.
-    signops_admin_token: SecretStr | None = None
 
     # Directory sync safety limits.
     # A run may deactivate at most max(5, this % of currently active synced people)
@@ -48,10 +45,10 @@ class Settings(BaseSettings):
 
     # Scheduled directory sync (in-app scheduler). Off by default. To enable it, set BOTH a
     # cadence and the providers to sync, e.g. DIRECTORY_SYNC_SCHEDULE_MINUTES=360 and
-    # DIRECTORY_SYNC_SCHEDULE_PROVIDERS=google. It also needs a guard for the directory data: IT sign-in
-    # (SSO_PROVIDERS) or SIGNOPS_ADMIN_TOKEN. Cadence is clamped to 15..10080 minutes. Scheduled runs never override the
+    # DIRECTORY_SYNC_SCHEDULE_PROVIDERS=google. It also needs valid IT sign-in (SSO_PROVIDERS).
+    # Cadence is clamped to 15..10080 minutes. Scheduled runs never override the
     # mass-deactivation guard and never apply rule drift (it waits for IT review).
-    # An external cron can call POST /api/directory/sync/{provider} with the admin token instead.
+    # Signed-in admins keep Sync now in the console; there is no shared admin token for cron.
     directory_sync_schedule_minutes: int = 0
     directory_sync_schedule_providers: str = ""
 
@@ -114,9 +111,10 @@ class Settings(BaseSettings):
     # Reject (not just flag) signatures containing plain http:// links.
     gmail_block_http_links: bool = True
 
-    # IT sign-in (slice 2e, OIDC). Off unless SSO_PROVIDERS is set ("entra", "google" or
-    # "entra,google"). See docs/phase2-it-signin.md. Sign-in uses its own app registration,
-    # never the directory-sync one, and requests only "openid email profile".
+    # IT sign-in (OIDC). Required for the console (Phase 6). Set SSO_PROVIDERS to one IdP
+    # ("entra" or "google"). Dual values remain a tested edge case only. See docs/phase2-it-signin.md
+    # and docs/PROJECT_PLAN.md Phase 6. Sign-in uses its own app registration, never the
+    # directory-sync one, and requests only "openid email profile" (Entra: openid profile).
     sso_providers: str = ""
     sso_entra_tenant_id: str = ""  # GUID; the only tenant whose users may sign in
     sso_entra_client_id: str = ""
@@ -135,8 +133,6 @@ class Settings(BaseSettings):
     # first use; the default is data/install.key. Set this only to move it; it must be an
     # absolute path (startup fails on a relative one).
     signops_install_key_file: str = ""
-    # Break-glass/automation: with SSO on, the bearer admin token is refused unless this is true.
-    sso_allow_admin_token: bool = False
 
     # Outlook add-in (slice 2d, event-based signature insertion). Off by default. See
     # docs/phase2d-outlook-addin.md. Uses its own app registration (public client, no secret, no

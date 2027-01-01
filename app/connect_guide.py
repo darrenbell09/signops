@@ -442,8 +442,10 @@ def _require_admin_or_setup(request: Request) -> None:
                 )
         return
     auth = getattr(request.state, "console_auth", None)
-    if auth is None:
-        raise HTTPException(401, "Admin token required")
+    if auth is None or getattr(auth, "kind", None) != "session":
+        raise HTTPException(401, {"code": "signin_required", "message": "Sign in with your IT account."})
+    if getattr(auth, "role", None) != "admin":
+        raise HTTPException(403, {"code": "read_only", "message": "Your role is read-only."})
 
 
 def _assert_safe_script(script: str) -> None:
