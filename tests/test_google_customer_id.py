@@ -220,17 +220,18 @@ def test_existing_root_row_keyed_by_orgunit_id_is_rekeyed_not_duplicated(client)
 def test_sync_endpoint_reports_customer_id_missing(client, monkeypatch, tmp_path):
     from app.config import get_settings
 
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN_TOKEN)
+    from tests.session_fixtures import enable_admin_session
+
+    enable_admin_session(client, monkeypatch)
     monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_KEY_FILE", str(tmp_path / "sa.json"))
     monkeypatch.setenv("GOOGLE_CUSTOMER_ID", "my_customer")
     get_settings.cache_clear()
-    auth = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
 
-    res = client.post("/api/directory/sync/google", headers=auth)
+    res = client.post("/api/directory/sync/google")
     assert res.status_code == 400
     assert "GOOGLE_CUSTOMER_ID" in res.json()["detail"]
 
-    status = client.get("/api/directory/status", headers=auth).json()
+    status = client.get("/api/directory/status").json()
     google = next(p for p in status["providers"] if p["provider"] == "google")
     assert google["configured"] is False and "GOOGLE_CUSTOMER_ID" in google["missing"]
     assert any("my_customer only works with GOOGLE_ADMIN_SUBJECT" in w for w in google["warnings"])

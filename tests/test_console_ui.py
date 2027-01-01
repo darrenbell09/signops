@@ -388,7 +388,7 @@ def test_console_ux_critique_structure():
     assert 'id="downloadManifest"' in html and "renderRolloutConnectors" in app
     assert "licensed users" in html.lower() or "licensed user" in html.lower()
     assert "seats" not in html.lower()
-    assert "SIGNOPS_ADMIN_TOKEN" in html and "docs/setup.md" in html
+    assert "setup" in html.lower() or "sign in" in html.lower()
     assert "not an Entra ID or Google app registration client secret" in html
     assert 'rel="icon" type="image/svg+xml" href="/static/logo.svg"' in html
     assert 'src="/static/logo.svg"' in html

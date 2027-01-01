@@ -129,7 +129,9 @@ def test_partial_configuration_stays_off_and_says_why(client, monkeypatch, caplo
     monkeypatch.setenv("DIRECTORY_SYNC_SCHEDULE_MINUTES", minutes)
     monkeypatch.setenv("DIRECTORY_SYNC_SCHEDULE_PROVIDERS", providers)
     if token:
-        monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
+        from tests.session_fixtures import configure_sso
+
+        configure_sso(monkeypatch)
     get_settings.cache_clear()
     assert scheduler.disabled_reason() == reason
     with caplog.at_level(logging.WARNING, logger="signops.scheduler"):
@@ -504,9 +506,13 @@ def test_processes_racing_manual_syncs_run_exactly_one(scheduled):
 
 
 def test_processes_ticking_the_scheduler_sync_once(scheduled):
+    from tests.session_fixtures import DEFAULT_SSO_ENV
+
     outcomes = _workers(3, "tick", extra_env={
-        "SIGNOPS_ADMIN_TOKEN": ADMIN, "DIRECTORY_SYNC_SCHEDULE_MINUTES": "60",
-        "DIRECTORY_SYNC_SCHEDULE_PROVIDERS": "google"})
+        **DEFAULT_SSO_ENV,
+        "DIRECTORY_SYNC_SCHEDULE_MINUTES": "60",
+        "DIRECTORY_SYNC_SCHEDULE_PROVIDERS": "google",
+    })
     assert outcomes.count("success") == 1
     assert set(outcomes) - {"success"} <= {"busy", "not_due", "skipped"}
     assert [r[:3] for r in runs()] == [("google", "success", "schedule")]

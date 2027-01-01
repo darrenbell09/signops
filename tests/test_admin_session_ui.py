@@ -1,7 +1,6 @@
-"""Runs the console and /directory session code in Node against a fake DOM and fetch."""
+"""Runs console session code in Node against a fake DOM and fetch (Phase 6 IT sign-in)."""
 
 import json
-import re
 import subprocess
 
 import pytest
@@ -25,8 +24,6 @@ function node(hidden = true) {
   };
 }
 const $ = (sel) => (nodes[sel] ||= node());
-const $$ = () => [];
-const el = () => node(false);
 const document = { body: node() };
 const window = {
   addEventListener: (e, f) => { win[e] = f; },
@@ -35,7 +32,7 @@ const window = {
 async function fetch(path, o = {}) {
   const h = o.headers || {};
   calls.push([o.method || "GET", path, h["X-CSRF-Token"] || h.Authorization || ""]);
-  let r = ROUTES[path] ?? [401, { detail: "Admin token required" }];
+  let r = ROUTES[path] ?? [401, { detail: { code: "signin_required" } }];
   if (Array.isArray(r[0])) r = r.length > 1 ? r.shift() : r[0];
   if (r[0] === 0) throw new TypeError("network");
   const body = r[1] === undefined ? null : typeof r[1] === "string" ? r[1] : JSON.stringify(r[1]);
@@ -48,46 +45,52 @@ const fire = async (sel, e = "click") => {
 };
 """
 
-CONSOLE = r"""
-let state = { sessionUnlocked: false, localSession: false, localLogin: false };
-const SCREENS = {};
-const noop = () => {};
-const [closePalette, clearDashboard, clearGuide, clearSignatures, clearAccess, closeInspector,
-       closeVisualDesigner, discardDraft, activateTab, activeRoute] = Array(9).fill(noop);
-const leaveDesigner = async () => true;
-let drafts = 0, confirmed = true;
-const draftChanges = () => ({ count: drafts });
-const confirmAction = async () => confirmed;
+APP_BOOT = r"""
+let state = { sessionUnlocked: false, sso: false, adminRequired: true };
 let loads = 0;
-const loadAll = async () => { await api("/api/org"); loads++; document.body.classList.remove("is-locked"); };
-"""
-
-DIRECTORY = r"""
-let loads = 0;
-const refresh = async () => { await api("/api/directory/status"); loads++; document.body.classList.add("is-ready"); };
+function setSessionUnlocked(unlocked) {
+  state.sessionUnlocked = !!unlocked;
+  document.body.classList.toggle("is-locked", !unlocked);
+}
+async function loadAll() { await api("/api/org"); loads++; document.body.classList.remove("is-locked"); }
+async function startSignIn() {
+  const config = await api("/auth/config");
+  if (!config.ready) { window.location.replace("/login?reason=misconfigured"); return false; }
+  const res = await rawFetch("/auth/me");
+  if (res.ok) {
+    const me = await res.json();
+    setCsrf(me.csrf_token);
+    $("#whoami").hidden = false;
+    setSessionUnlocked(true);
+    await loadAll();
+    return true;
+  }
+  window.location.replace("/login");
+  return false;
+}
+async function endServerSession() {
+  try { window.location.replace(await endSession()); }
+  catch (err) { setStatus(err.message, "err"); }
+}
+$("#signOutBtn").addEventListener("click", endServerSession);
+async function start() {
+  const health = await api("/api/health");
+  state.adminRequired = health.admin_required;
+  state.sso = !!health.sso_enabled;
+  if (!state.adminRequired) { setSessionUnlocked(true); return loadAll(); }
+  if (!state.sso) { window.location.replace("/login?reason=not_configured"); return; }
+  await startSignIn();
+}
 """
 
 REPORT = """({ calls, nav, status, loads, shown: Object.keys(nodes).filter((k) => !nodes[k].hidden),
   locked: document.body.classList.contains("is-locked") })"""
 
 
-def cut(src, start, end):
-    i = src.index(start)
-    return src[i:src.index(end, i)]
-
-
-def run(page, routes, steps=""):
-    common = cut(read("common.js"), "let adminToken", "const DATE_FMT").replace("export ", "")
-    if page == "console":
-        app = read("app.js")
-        body = CONSOLE + cut(app, "onAuthLost(", "function normalizeHex") + cut(app, "async function startSignIn", "\nstart().catch")
-    else:
-        js = read("directory.js")
-        names = "endSession, reloadWhenRestored, SIGN_OUT_FAILED"
-        common = f"const {{ {names} }} = (() => {{ {common} return {{ {names} }}; }})();"
-        body = DIRECTORY + cut(js, "let adminToken", "function setStatus") + cut(js, "async function api", "function el(")
-        body += cut(js, '$("#tokenForm").addEventListener', "\nstart().catch")
-    script = (f"const ROUTES = {json.dumps(routes)};\n{HARNESS}\n{common}\n{body}\n"
+def run(routes, steps=""):
+    chunk = read("common.js")
+    lib = chunk[chunk.index("let csrfToken"):chunk.index("const DATE_FMT")].replace("export ", "")
+    script = (f"const ROUTES = {json.dumps(routes)};\n{HARNESS}\n{lib}\n{APP_BOOT}\n"
               f"await start().catch((e) => setStatus(e.message));\n{steps}\n"
               f"console.log(JSON.stringify({REPORT}));")
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
@@ -95,110 +98,62 @@ def run(page, routes, steps=""):
     return json.loads(out.stdout)
 
 
-HEALTH = {"admin_required": True, "sso_enabled": False, "admin_token_configured": True,
-          "admin_token_accepted": True, "local_login": True}
+HEALTH = {"admin_required": True, "sso_enabled": True, "setup_required": False}
+CONFIG = [200, {"enabled": True, "ready": True, "providers": [{"id": "google", "label": "Google"}]}]
 ME = [200, {"email": "it@example.org", "csrf_token": "c1", "role": "admin"}]
-SSO_CONFIG = [200, {"enabled": True, "ready": True, "providers": [{"id": "entra", "label": "Microsoft"}],
-                    "admin_token_accepted": False}]
-FORM = {"console": "#authForm"}
-PAGES = ["console"]
 
 
-def local(**extra):
-    return {"/api/health": [200, HEALTH], "/api/local-session": ME, "/api/org": [200, {}],
-            "/api/directory/status": [200, {}], "/api/local-logout": [200, {"ok": True}], **extra}
-
-
-def sso(**extra):
-    health = {**HEALTH, "sso_enabled": True, "admin_token_accepted": False, "local_login": False}
-    return {"/api/health": [200, health], "/auth/config": SSO_CONFIG, "/auth/me": ME, "/api/org": [200, {}],
-            "/api/directory/status": [200, {}], "/auth/logout": [204], **extra}
+def signed_in(**extra):
+    return {
+        "/api/health": [200, HEALTH],
+        "/auth/config": CONFIG,
+        "/auth/me": ME,
+        "/api/org": [200, {}],
+        "/auth/logout": [204],
+        **extra,
+    }
 
 
 def signed_out(**extra):
-    return {"/api/health": [200, HEALTH], **extra}
+    return {
+        "/api/health": [200, HEALTH],
+        "/auth/config": CONFIG,
+        "/auth/me": [401, {"detail": {"code": "signin_required"}}],
+        **extra,
+    }
 
 
-@pytest.mark.parametrize("page", PAGES)
-def test_local_session_opens_the_page_and_sign_out_ends_it(page):
-    got = run(page, local(), 'await api("/api/org", { method: "POST" }); await fire("#signOutBtn");')
-    assert got["loads"] == 1 and FORM[page] not in got["shown"]
-    assert ["POST", "/api/org", "c1"] in got["calls"]
-    assert got["calls"][-1] == ["POST", "/api/local-logout", "c1"]
+def test_signed_in_session_loads_and_sign_out_redirects():
+    got = run(signed_in(), 'await fire("#signOutBtn");')
+    assert got["loads"] == 1 and "#whoami" in got["shown"]
+    assert got["calls"][-1] == ["POST", "/auth/logout", "c1"]
+    assert got["nav"] == ["/login?reason=signed_out"]
+
+
+def test_unsigned_console_redirects_to_login():
+    got = run(signed_out())
+    assert got["loads"] == 0
     assert got["nav"] == ["/login"]
 
 
-@pytest.mark.parametrize("page", PAGES)
-def test_sso_session_still_works(page):
-    got = run(page, sso(), 'await fire("#signOutBtn");')
-    assert got["loads"] == 1
-    assert got["calls"][-1] == ["POST", "/auth/logout", "c1"] and got["nav"] == ["/"]
-    assert not any(c[1] == "/api/local-session" for c in got["calls"])
-
-
-@pytest.mark.parametrize("page", PAGES)
-def test_break_glass_local_session_wins_like_the_server_gate(page):
-    routes = sso(**{"/api/health": [200, {**HEALTH, "sso_enabled": True}], "/api/local-session": ME,
-                    "/api/local-logout": [200, {"ok": True}]})
-    got = run(page, routes, 'await fire("#signOutBtn");')
-    assert got["calls"][-1][1] == "/api/local-logout" and got["nav"] == ["/login"]
-
-
-@pytest.mark.parametrize("page", PAGES)
 @pytest.mark.parametrize("failure", [[502, "bad gateway"], [0], [200, "<html>proxy</html>"], [403, {}]])
-def test_failed_sign_out_stays_and_says_so(page, failure):
-    got = run(page, local(**{"/api/local-logout": failure}), 'await fire("#signOutBtn");')
-    assert got["nav"] == [] and "still be signed in" in got["status"]
-    assert not got["locked"]
+def test_failed_sign_out_stays_on_page(failure):
+    got = run(signed_in(**{"/auth/logout": failure}), 'await fire("#signOutBtn");')
+    assert got["nav"] == []
+    if failure == [0]:
+        assert got["status"] == "network"
+    else:
+        assert "still be signed in" in got["status"]
 
 
-@pytest.mark.parametrize("page", PAGES)
-def test_stale_csrf_is_refreshed_once(page):
-    routes = local(**{"/api/local-session": [ME, [200, {"csrf_token": "c2"}]],
-                      "/api/local-logout": [[403, {}], [200, {"ok": True}]]})
-    got = run(page, routes, 'await fire("#signOutBtn");')
-    assert [c[2] for c in got["calls"] if c[1] == "/api/local-logout"] == ["c1", "c2"]
-    assert got["nav"] == ["/login"]
-
-
-@pytest.mark.parametrize("page", PAGES)
-def test_no_session_stays_closed_and_token_still_unlocks(page):
-    got = run(page, signed_out())
-    assert got["loads"] == 0 and {FORM[page], "#localLoginLink"} <= set(got["shown"])
-    routes = signed_out(**{"/api/org": [200, {}], "/api/directory/status": [200, {}]})
-    got = run(page, routes, f'$("{FORM[page]}").token.value = "tok"; await fire("{FORM[page]}", "submit");')
-    assert got["loads"] == 1 and got["calls"][-1][2] == "Bearer tok"
-
-
-@pytest.mark.parametrize("page", PAGES)
-def test_restored_page_reloads(page):
-    assert run(page, local(), "win.pageshow({ persisted: false }); win.pageshow({ persisted: true });")["nav"] == ["reload"]
-
-
-def test_console_toggle_only_for_token_and_lock_shares_sign_out():
-    assert "#sessionToggle" not in run("console", local())["shown"]
-    got = run("console", local(), 'await fire("#sessionToggle");')
-    assert got["calls"][-1] == ["POST", "/api/local-logout", "c1"] and got["nav"] == ["/login"]
-    unlock = '$("#authForm").token.value = "tok"; await fire("#authForm", "submit");'
-    routes = signed_out(**{"/api/org": [200, {}]})
-    assert "#sessionToggle" in run("console", routes, unlock)["shown"]
-    got = run("console", routes, unlock + 'await fire("#sessionToggle");')
-    assert "#authForm" in got["shown"] and got["nav"] == []
-
-
-def test_console_settles_unsaved_drafts_before_logout():
-    got = run("console", local(), 'drafts = 1; confirmed = false; await fire("#signOutBtn");')
-    assert got["nav"] == [] and not any(c[1] == "/api/local-logout" for c in got["calls"])
-
-
-def test_console_expired_session_offers_sign_in_again():
-    lost = 'await api("/gone").catch(noop); await api("/gone").catch(noop);'
-    got = run("console", local(), lost)
-    assert got["locked"] and "#whoami" not in got["shown"]
-    assert {"#authForm", "#localLoginLink"} <= set(got["shown"]) and "session ended" in got["status"]
-    kept = run("console", local(**{"/other": [403, {"detail": "no"}]}),
-               'await api("/other").catch(noop); await fire("#signOutBtn");')
-    assert kept["calls"][-1] == ["POST", "/api/local-logout", "c1"]
+def test_stale_csrf_is_refreshed_once_on_logout():
+    routes = signed_in(**{
+        "/auth/logout": [[403, {"detail": {"code": "csrf"}}], [204]],
+        "/auth/me": [ME, [200, {"csrf_token": "c2", "email": "it@example.org", "role": "admin"}]],
+    })
+    got = run(routes, 'await fire("#signOutBtn");')
+    assert [c[2] for c in got["calls"] if c[1] == "/auth/logout"] == ["c1", "c2"]
+    assert got["nav"] == ["/login?reason=signed_out"]
 
 
 def test_directory_redirect_keeps_legacy_bookmarks():

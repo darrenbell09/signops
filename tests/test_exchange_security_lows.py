@@ -22,13 +22,6 @@ from tests.test_exchange_m365_readonly import (
 )
 
 @pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
 def _preview_env(monkeypatch):
     monkeypatch.setenv("M365_EXCHANGE_DELEGATE_SYNC", "1")
     monkeypatch.setenv("M365_EXCHANGE_ORGANIZATION", "example.onmicrosoft.com")

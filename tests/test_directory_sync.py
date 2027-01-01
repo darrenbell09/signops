@@ -6,10 +6,9 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.providers.base import DirectoryGroup, DirectoryPerson, DirectorySnapshot
 
-ADMIN = "admin-token-for-tests-0123456789abcdef"
 SECRET = "m365-client-secret-DO-NOT-LEAK-9f8e7d"
 ACCESS = "graph-access-token-DO-NOT-LEAK-1a2b3c"
-AUTH = {"Authorization": f"Bearer {ADMIN}"}
+AUTH: dict[str, str] = {}
 
 
 class FakeProvider:
@@ -29,16 +28,6 @@ class FakeProvider:
 
     def fetch(self):
         return DirectorySnapshot(provider=self.name, people=list(self.people), groups=list(self.groups), skipped=1)
-
-
-@pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
-    from app.config import get_settings
-
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 @pytest.fixture()
@@ -104,18 +93,22 @@ def test_directory_sync_exchange_step_mocked(client, admin_env, fake, monkeypatc
     assert run["exchange_status"] == "connected"
 
 
-def test_directory_endpoints_disabled_without_admin_token(client):
+def test_directory_endpoints_disabled_without_it_sign_in(client):
+    from tests.test_setup_wizard import _mark_complete
+
+    _mark_complete()
     res = client.get("/api/directory/status")
     assert res.status_code == 503
-    assert "SIGNOPS_ADMIN_TOKEN" in res.json()["detail"]
+    assert "IT sign-in" in res.json()["detail"]
     assert client.post("/api/directory/sync/m365").status_code == 503
 
 
 def test_directory_endpoints_reject_missing_or_wrong_token(client, admin_env):
-    assert client.get("/api/directory/status").status_code == 401
-    assert client.get("/api/directory/status", headers={"Authorization": "Bearer nope"}).status_code == 401
-    assert client.get("/api/directory/runs", headers={"Authorization": ADMIN}).status_code == 401
-    assert client.get("/api/directory/status", headers=AUTH).status_code == 200
+    assert client.get("/api/directory/status").status_code == 200
+    refused = client.get("/api/directory/status", headers={"Authorization": "Bearer nope"})
+    assert refused.status_code == 401
+    assert refused.json()["detail"]["code"] == "token_removed"
+    assert client.get("/api/directory/runs", headers={"Authorization": "Bearer nope"}).status_code == 401
 
 
 def test_sync_creates_then_is_idempotent(client, admin_env, fake):
@@ -255,7 +248,7 @@ def test_secrets_and_tokens_never_in_responses_or_logs(client, admin_env, monkey
     run = client.get("/api/directory/runs", headers=AUTH).json()[0]
     assert run["status"] == ("failed" if fail_token else "success")
     haystack = "\n".join(bodies) + "\n" + caplog.text
-    for needle in (SECRET, ACCESS, ADMIN):
+    for needle in (SECRET, ACCESS):
         assert needle not in haystack
     # Tenant/client IDs are identifiers, not secrets, but the API still never echoes them.
     assert "tenant-guid-value" not in "\n".join(bodies)
@@ -263,12 +256,13 @@ def test_secrets_and_tokens_never_in_responses_or_logs(client, admin_env, monkey
 
 
 def test_settings_repr_masks_secrets(monkeypatch):
+    leftover = "leftover-admin-token-0123456789abcdef"
     monkeypatch.setenv("M365_CLIENT_SECRET", SECRET)
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN)
+    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", leftover)
     from app.config import Settings
 
     s = Settings(_env_file=None)
-    assert SECRET not in repr(s) and ADMIN not in repr(s) and SECRET not in str(s.model_dump())
+    assert SECRET not in repr(s) and leftover not in repr(s) and SECRET not in str(s.model_dump())
 
 
 def test_init_db_adds_new_columns_to_existing_database(tmp_path, monkeypatch):

@@ -488,7 +488,7 @@ def test_runtime_loader_uses_metadata_server_without_a_file(monkeypatch):
 ADMIN_TOKEN = "admin-token-for-keyless-tests-0123456789"
 
 
-def test_keyless_settings_alone_make_the_admin_token_mandatory(client, monkeypatch):
+def test_keyless_settings_alone_still_need_it_sign_in(client, monkeypatch):
     monkeypatch.setenv("GOOGLE_AUTH_MODE", "keyless")
     from app.config import get_settings
 
@@ -497,7 +497,9 @@ def test_keyless_settings_alone_make_the_admin_token_mandatory(client, monkeypat
 
 
 def test_status_endpoints_show_keyless_mode_without_secrets(client, monkeypatch, caplog):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", ADMIN_TOKEN)
+    from tests.session_fixtures import enable_admin_session
+
+    enable_admin_session(client, monkeypatch)
     monkeypatch.setenv("GOOGLE_AUTH_MODE", "keyless")
     monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_EMAIL", SA)
     monkeypatch.setenv("GOOGLE_CUSTOMER_ID", CUSTOMER)
@@ -506,10 +508,9 @@ def test_status_endpoints_show_keyless_mode_without_secrets(client, monkeypatch,
 
     get_settings.cache_clear()
     caplog.set_level(logging.DEBUG)
-    auth = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
-    g = client.get("/api/gmail/status", headers=auth).json()
+    g = client.get("/api/gmail/status").json()
     assert g["configured"] is True and g["credential_mode"] == "keyless" and g["key_env"] is None
-    d = client.get("/api/directory/status", headers=auth).json()
+    d = client.get("/api/directory/status").json()
     google = next(p for p in d["providers"] if p["provider"] == "google")
     assert google["configured"] is True and google["credential_mode"] == "keyless"
     blob = json.dumps([g, d]) + caplog.text

@@ -1560,14 +1560,12 @@ def test_start_login_takes_the_write_lock_before_reading(client, monkeypatch):
 
 
 def test_directory_status_reports_the_actual_guard(client, sso_client, idp, monkeypatch):
-    configure(monkeypatch, SSO_PROVIDERS=None, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef")
+    configure(monkeypatch, SSO_PROVIDERS=None)
     closed = sso_client.get("/api/directory/status")
     assert closed.status_code == 503
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef")
+    configure(monkeypatch)
     assert sign_in(sso_client, idp).status_code == 303
     assert sso_client.get("/api/directory/status").json()["admin_guard"] == "sso"
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef",
-              SSO_ALLOW_ADMIN_TOKEN="true")
     sso_client.cookies.clear()
     refused = sso_client.get("/api/directory/status", headers=LEFTOVER)
     assert refused.status_code == 401

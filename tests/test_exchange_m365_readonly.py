@@ -760,13 +760,6 @@ def test_fetch_ok_false_surfaces_json_errors_when_stderr_empty(monkeypatch, tmp_
 
 
 @pytest.fixture()
-def admin_env(monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
 EXCHANGE_MOCK_AND_RUN = r"""
 $ErrorActionPreference = 'Stop'
 $global:ModuleStubs = $true

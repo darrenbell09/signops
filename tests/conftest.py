@@ -107,6 +107,16 @@ def env(client, monkeypatch):
 
 
 @pytest.fixture()
+def admin_env(client, monkeypatch):
+    """Signed-in admin session (replaces legacy SIGNOPS_ADMIN_TOKEN env fixture)."""
+    from tests.session_fixtures import enable_admin_session
+
+    enable_admin_session(client, monkeypatch)
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture()
 def viewer_env(client, monkeypatch):
     """Signed-in viewer session client."""
     from tests.session_fixtures import VIEWER_EMAIL, attach_csrf, configure_sso, issue_session

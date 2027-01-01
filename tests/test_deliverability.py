@@ -110,9 +110,9 @@ def test_images_with_compact_no_image_reply_warning():
 
 
 def test_preview_api_includes_deliverability_warnings(client, monkeypatch):
-    monkeypatch.setenv("SIGNOPS_ADMIN_TOKEN", "admin-token-for-tests-0123456789abcdef")
-    from app.config import get_settings
-    get_settings.cache_clear()
+    from tests.session_fixtures import enable_admin_session
+
+    enable_admin_session(client, monkeypatch)
     seed_world()
     # Craft a raw_html template that trips the shortener rule.
     r = client.post("/api/templates", headers=AUTH, json={
