@@ -174,7 +174,11 @@ def test_fetch_delegates_subprocess_argv_only(monkeypatch, tmp_path):
     assert "-File" in captured["argv"]
     assert "-Command" not in captured["argv"]
     assert "example.onmicrosoft.com" in captured["argv"]
-    assert not any("password" in str(a).lower() for a in captured["argv"])
+    for arg in captured["argv"]:
+        low = str(arg).lower()
+        if low in ("-certificatepasswordenv", exo.CERT_PASSWORD_ENV.lower()):
+            continue
+        assert "password" not in low
 
 
 def test_fetch_rejects_bad_organization(monkeypatch, tmp_path):
@@ -372,10 +376,10 @@ def test_fetch_rejects_string_ok_and_missing_delegates(monkeypatch, tmp_path):
     pem.write_bytes(b"placeholder")
     monkeypatch.setenv("M365_CLIENT_CERT_PATH", str(pem))
 
-    def popen_factory(stdout: str, returncode: int = 0):
+    def popen_factory(stdout: str, exit_code: int = 0):
         class _P:
             pid = 1
-            returncode = returncode
+            returncode = exit_code
 
             def communicate(self, timeout=None):
                 return (stdout, "")
@@ -518,6 +522,13 @@ def test_run_exchange_delegate_step_commits_before_fetch(monkeypatch):
         )[1],
     )
     monkeypatch.setattr(exo, "_delegates_confirmed", lambda db: True)
+    monkeypatch.setattr(
+        exo,
+        "plan_exchange_delegate_apply",
+        lambda db, org, payload: ([], {"mailboxes": 0, "delegate_adds": 0, "delegate_removes": 0}, 0),
+    )
+    monkeypatch.setattr(exo, "_count_delegate_removals", lambda *a, **k: 0)
+    db.query.return_value.filter.return_value.count.return_value = 0
     monkeypatch.setattr(exo, "apply_delegate_snapshot", lambda *a, **k: 0)
     db.commit.side_effect = lambda: order.append("commit")
 
@@ -629,17 +640,18 @@ function global:Get-EXORecipient {{
     throw "not found: $Identity"
 }}
 
-$certPath = Join-Path $env:TEMP ('signops-exo-test-{{0}}.cer' -f [guid]::NewGuid())
+$certPath = Join-Path ([System.IO.Path]::GetTempPath()) ("signops-exo-test-" + [guid]::NewGuid() + '.cer')
 Set-Content -LiteralPath $certPath -Value 'stub' -NoNewline
 $jsonLine = $null
 $exitCode = 0
 try {{
-    $jsonLine = & '{script}' `
+    $jsonLine = & '__EXCHANGE_SCRIPT__' `
         -AppId '11111111-1111-1111-1111-111111111111' `
         -Organization 'example.onmicrosoft.com' `
         -CertificateFilePath $certPath 2>&1 |
         Where-Object {{ $_ -match '^\{{' }} |
         Select-Object -Last 1
+    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ $exitCode = $LASTEXITCODE }}
 }} catch {{
     $exitCode = 1
     $jsonLine = $_.Exception.Message
@@ -661,9 +673,14 @@ def _pwsh_file(code: str, tmp_path: Path) -> subprocess.CompletedProcess:
     )
 
 
+def _expand_ps_template(template: str) -> str:
+    """Unescape ``{{`` / ``}}`` placeholders and inject the script path (no str.format)."""
+    code = template.replace("{{", "{").replace("}}", "}")
+    return code.replace("__EXCHANGE_SCRIPT__", EXCHANGE_SCRIPT.as_posix())
+
+
 def _exchange_mock_runner(template: str) -> str:
-    """Expand ``{script}`` and convert ``{{`` / ``}}`` to PowerShell braces."""
-    return template.format(script=EXCHANGE_SCRIPT.as_posix())
+    return _expand_ps_template(template)
 
 
 @needs_pwsh
@@ -682,39 +699,19 @@ def test_exchange_readonly_script_mock_success(tmp_path):
     assert "denied@contoso.example" not in delegates
 
 
-_PERMS_STUB = """function global:Get-EXORecipientPermission {
-    param($ResultSize)
-    @(
-        [pscustomobject]@{
-            Identity = 'board@contoso.example'
-            Trustee = 'NT AUTHORITY\\SELF'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Allow'
-        },
-        [pscustomobject]@{
-            Identity = 'board@contoso.example'
-            Trustee = 'delegate@contoso.example'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Allow'
-        },
-        [pscustomobject]@{
-            Identity = 'board@contoso.example'
-            Trustee = 'denied@contoso.example'
-            AccessRights = @('SendAs')
-            AccessControlType = 'Deny'
-        }
-    )
-}"""
-
-EXCHANGE_ZERO_PERMS_RUN = EXCHANGE_MOCK_AND_RUN.replace(
-    _PERMS_STUB,
-    "function global:Get-EXORecipientPermission { param($ResultSize) @() }",
-)
-
-
 @needs_pwsh
 def test_exchange_readonly_script_fails_on_zero_permissions(tmp_path):
-    runner = _exchange_mock_runner(EXCHANGE_ZERO_PERMS_RUN)
+    import re
+
+    base = _expand_ps_template(EXCHANGE_MOCK_AND_RUN)
+    runner = re.sub(
+        r"function global:Get-EXORecipientPermission \{.*?^\}",
+        "function global:Get-EXORecipientPermission { param($ResultSize) @() }",
+        base,
+        count=1,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert "param($ResultSize) @()" in runner
     out = _pwsh_file(runner, tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     data = json.loads(out.stdout.strip().splitlines()[-1])

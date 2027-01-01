@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -38,6 +40,9 @@ CERT_PASSWORD_ENV = "SIGNOPS_EXCHANGE_CERT_PASSWORD"
 _SECRET_SCRUB = re.compile(
     r"(?i)(password|secret|token|bearer|BEGIN\s+(RSA\s+)?PRIVATE\s+KEY|-----BEGIN)",
 )
+_JWT_SCRUB = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
+
+EXCHANGE_DELEGATES_CONFIRMED_KEY = "exchange:delegates_confirmed"
 
 
 @dataclass(frozen=True)
@@ -61,11 +66,48 @@ def scrub_exchange_stderr(text: str) -> str:
         return ""
     lines = []
     for line in text.splitlines():
+        line = _JWT_SCRUB.sub("[redacted]", line)
         if _SECRET_SCRUB.search(line):
             lines.append("[redacted]")
         else:
             lines.append(line[:500])
     return "\n".join(lines)[:2000]
+
+
+def delegate_remove_limit(active_synced: int) -> int:
+    pct = max(get_settings().directory_sync_max_delegate_remove_pct, 0.0)
+    return max(5, math.floor(active_synced * pct / 100))
+
+
+def _minimal_subprocess_env(password_env: str | None) -> dict[str, str]:
+    env: dict[str, str] = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+    }
+    if password_env and password_env in os.environ:
+        env[password_env] = os.environ[password_env]
+    for key in ("HOME", "LANG", "LC_ALL", "USER", "TMPDIR", "TEMP", "TMP"):
+        val = os.environ.get(key)
+        if val:
+            env[key] = val
+    return env
+
+
+def _norm_external_id(ext: str) -> str:
+    return (ext or "").strip().lower()
+
+
+def _delegates_confirmed(db: Session) -> bool:
+    row = db.get(models.AppMeta, EXCHANGE_DELEGATES_CONFIRMED_KEY)
+    return row is not None and bool((row.value or "").strip())
+
+
+def _set_delegates_confirmed(db: Session) -> None:
+    row = db.get(models.AppMeta, EXCHANGE_DELEGATES_CONFIRMED_KEY)
+    if row is None:
+        db.add(models.AppMeta(key=EXCHANGE_DELEGATES_CONFIRMED_KEY, value="1"))
+    else:
+        row.value = "1"
 
 
 def _auth_method(settings: Settings) -> str | None:
@@ -101,6 +143,8 @@ def configuration_issues(settings: Settings | None = None) -> list[str]:
         missing.append("M365_EXCHANGE_ORGANIZATION_INVALID")
     if s.m365_exchange_delegate_sync and shutil.which("pwsh") is None:
         missing.append("PWSH")
+    if s.m365_exchange_delegate_sync and not SCRIPT_PATH.is_file():
+        missing.append("EXCHANGE_READONLY_SCRIPT")
     return missing
 
 
@@ -142,6 +186,12 @@ def status(*, last_exchange_status: str | None = None) -> ExchangeStatus:
             "Exchange denied read access. Run scripts/grant-m365-exchange-read.ps1 "
             "and confirm Exchange.ManageAsApp with the custom read-only role group."
         )
+    elif last_exchange_status == "preview":
+        state = "preview"
+        reason = (
+            "Exchange delegate sync is waiting for confirmation. Review the preview on Directory sync "
+            "and run sync again with confirm_exchange_delegates=1."
+        )
     elif last_exchange_status in ("unavailable", "error"):
         state = "unavailable"
         reason = "The last Exchange delegate step did not complete. Check SignOps logs and host tools (pwsh, ExchangeOnlineManagement)."
@@ -161,8 +211,8 @@ def status(*, last_exchange_status: str | None = None) -> ExchangeStatus:
     )
 
 
-def _resolve_cert_path(settings: Settings) -> tuple[str, str | None]:
-    """Return (path_for_script, CertificatePasswordEnv name or None). Caller deletes temp PFX."""
+def _resolve_cert_path(settings: Settings) -> tuple[str, str, str]:
+    """Return (pfx path, password env var name, password). Caller deletes temp PFX."""
     raw = settings.m365_client_cert_path or ""
     pem_path = Path(raw).resolve()
     if not pem_path.is_file():
@@ -199,8 +249,7 @@ def _resolve_cert_path(settings: Settings) -> tuple[str, str | None]:
     path = Path(tmp_path)
     path.write_bytes(pfx_bytes)
     os.chmod(path, 0o600)
-    os.environ[CERT_PASSWORD_ENV] = pfx_password
-    return str(path), CERT_PASSWORD_ENV
+    return str(path), CERT_PASSWORD_ENV, pfx_password
 
 
 def _parse_delegate_json(stdout: str) -> dict:
@@ -220,7 +269,16 @@ def _classify_failure(returncode: int, stderr: str, data: dict | None) -> str:
     if data:
         err_text = " ".join(str(x) for x in (data.get("errors") or [])).lower()
         blob = f"{blob} {err_text}"
-    if any(x in blob for x in ("access is denied", "accessdenied", "not authorized", "unauthorized", "forbidden")):
+    deny_phrases = (
+        "access is denied",
+        "accessdenied",
+        "access denied",
+        "not authorized",
+        "unauthorized",
+        "forbidden",
+        "insufficient privileges",
+    )
+    if any(x in blob for x in deny_phrases):
         return "missing_permission"
     if returncode != 0 or (data and not data.get("ok")):
         return "unavailable"
@@ -252,8 +310,10 @@ def fetch_delegates(settings: Settings | None = None) -> dict:
 
     cert_path: str | None = None
     password_env: str | None = None
+    pfx_password: str | None = None
+    proc: subprocess.Popen[str] | None = None
     try:
-        cert_path, password_env = _resolve_cert_path(s)
+        cert_path, password_env, pfx_password = _resolve_cert_path(s)
         argv = [
             pwsh,
             "-NoProfile",
@@ -267,17 +327,31 @@ def fetch_delegates(settings: Settings | None = None) -> dict:
             "-CertificateFilePath",
             cert_path,
         ]
+        env = _minimal_subprocess_env(password_env)
+        if password_env and pfx_password:
+            env[password_env] = pfx_password
         if password_env:
             argv.extend(["-CertificatePasswordEnv", password_env])
 
-        completed = subprocess.run(
+        proc = subprocess.Popen(
             argv,
             shell=False,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=EXCHANGE_SUBPROCESS_TIMEOUT,
-            env=os.environ.copy(),
+            env=env,
+            start_new_session=True,
         )
+        try:
+            stdout, stderr_raw = proc.communicate(timeout=EXCHANGE_SUBPROCESS_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            proc.communicate()
+            raise ExchangeSyncError("unavailable", "Exchange script timed out") from None
+        completed = subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr_raw)
         stdout = completed.stdout or ""
         stderr = scrub_exchange_stderr(completed.stderr or "")
         data: dict | None = None
@@ -318,16 +392,12 @@ def fetch_delegates(settings: Settings | None = None) -> dict:
             if not isinstance(delegates, list) or not all(isinstance(d, str) for d in delegates):
                 raise ExchangeSyncError("unavailable", "Exchange delegates must be a list of strings")
         return data
-    except subprocess.TimeoutExpired:
-        raise ExchangeSyncError("unavailable", "Exchange script timed out") from None
     finally:
         if cert_path and cert_path != (s.m365_client_cert_path or ""):
             try:
                 Path(cert_path).unlink(missing_ok=True)
             except OSError:
                 log.warning("could not delete temporary Exchange certificate file")
-        if password_env and password_env in os.environ:
-            os.environ.pop(password_env, None)
 
 
 def _shared_sync_mode(emp: models.Employee) -> str:
@@ -335,36 +405,41 @@ def _shared_sync_mode(emp: models.Employee) -> str:
     return mode if mode in ("auto", "exclude", "force") else "auto"
 
 
-def apply_delegate_snapshot(
-    db: Session,
-    org: models.Organization,
-    payload: dict,
-    *,
-    skipped_unknown_external: int = 0,
-) -> int:
-    """Apply a successful Exchange JSON snapshot to SignOps. Returns skipped-unknown-delegate count.
+@dataclass(frozen=True)
+class _MailboxPlan:
+    employee: models.Employee
+    recipient_type: str
+    match_kind: str  # m365_ext | email
+    delegate_emails: list[str]
+    mailbox_external_id: str
 
-    Plans every mailbox first, then writes under a savepoint so a mid-apply failure
-    leaves existing delegates unchanged (no partial replace).
-    """
-    if payload.get("ok") is not True:
-        raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
-    errors_field = payload.get("errors")
-    if not isinstance(errors_field, list) or errors_field:
-        raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
-    mailboxes = payload.get("mailboxes") or []
-    if not isinstance(mailboxes, list):
-        raise ExchangeSyncError("unavailable", "invalid mailboxes in Exchange JSON")
 
-    parsed_mailboxes: list[tuple[models.Employee, str, list[str]]] = []
-    employees = (
-        db.query(models.Employee)
-        .filter(models.Employee.organization_id == org.id, models.Employee.active.is_(True))
-        .all()
-    )
+def _employee_indexes(employees: list[models.Employee]) -> tuple[dict[str, models.Employee], dict[str, models.Employee]]:
     by_email = {e.email.lower(): e for e in employees}
-    skipped = int(payload.get("skipped_unknown_delegates") or 0) + skipped_unknown_external
+    by_m365_ext: dict[str, models.Employee] = {}
+    for emp in employees:
+        if emp.source == "m365" and emp.external_id:
+            by_m365_ext[_norm_external_id(emp.external_id)] = emp
+    return by_email, by_m365_ext
 
+
+def _resolve_mailbox_employee(
+    mb: dict,
+    by_email: dict[str, models.Employee],
+    by_m365_ext: dict[str, models.Employee],
+) -> tuple[models.Employee | None, str]:
+    ext = _norm_external_id(str(mb.get("external_id") or ""))
+    smtp = str(mb.get("smtp") or "").strip().lower()
+    if ext and ext in by_m365_ext:
+        return by_m365_ext[ext], "m365_ext"
+    if smtp and smtp in by_email:
+        return by_email[smtp], "email"
+    return None, "none"
+
+
+def _parse_mailbox_plans(mailboxes: list, employees: list[models.Employee]) -> list[_MailboxPlan]:
+    by_email, by_m365_ext = _employee_indexes(employees)
+    plans: list[_MailboxPlan] = []
     for mb in mailboxes:
         if not isinstance(mb, dict):
             raise ExchangeSyncError("unavailable", "invalid mailbox entry in Exchange JSON")
@@ -376,48 +451,170 @@ def apply_delegate_snapshot(
         rtype = str(mb.get("recipient_type") or "")
         if rtype not in ("SharedMailbox", "UserMailbox"):
             continue
-        smtp = str(mb.get("smtp") or "").strip().lower()
-        if not smtp:
+        emp, match_kind = _resolve_mailbox_employee(mb, by_email, by_m365_ext)
+        if emp is None or match_kind == "none":
             continue
-        emp = by_email.get(smtp)
-        if emp is None:
+        if rtype == "SharedMailbox" and match_kind != "m365_ext":
+            continue
+        if rtype == "UserMailbox" and match_kind not in ("m365_ext", "email"):
             continue
         delegate_emails = [str(d).strip().lower() for d in delegates_raw if d]
-        parsed_mailboxes.append((emp, rtype, delegate_emails))
+        plans.append(
+            _MailboxPlan(
+                emp,
+                rtype,
+                match_kind,
+                delegate_emails,
+                _norm_external_id(str(mb.get("external_id") or "")),
+            )
+        )
+    return plans
+
+
+def _delegate_ids_for_plan(
+    plan: _MailboxPlan,
+    by_email: dict[str, models.Employee],
+    skipped: int,
+) -> tuple[list[int], int]:
+    smtp = plan.employee.email.lower()
+    delegate_ids: list[int] = []
+    for d_email in plan.delegate_emails:
+        if d_email == smtp:
+            continue
+        delegate = by_email.get(d_email)
+        if delegate is None:
+            skipped += 1
+            continue
+        if delegate.is_shared_mailbox:
+            skipped += 1
+            continue
+        delegate_ids.append(delegate.id)
+    return delegate_ids, skipped
+
+
+def _count_delegate_removals(
+    db: Session, org: models.Organization, planned: list[tuple[models.Employee, list[int]]]
+) -> int:
+    total = 0
+    for emp, new_ids in planned:
+        current = sorted(
+            row.delegate_employee_id
+            for row in db.query(models.SharedMailboxDelegate)
+            .filter(
+                models.SharedMailboxDelegate.organization_id == org.id,
+                models.SharedMailboxDelegate.shared_employee_id == emp.id,
+            )
+            .all()
+        )
+        new_sorted = sorted(new_ids)
+        total += len(set(current) - set(new_sorted))
+    return total
+
+
+def plan_exchange_delegate_apply(
+    db: Session,
+    org: models.Organization,
+    payload: dict,
+) -> tuple[list[tuple[models.Employee, list[int]]], dict[str, int], int]:
+    """Return (delegate writes, preview stats, skipped unknown trustees from script)."""
+    mailboxes = payload.get("mailboxes") or []
+    employees = (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id, models.Employee.active.is_(True))
+        .all()
+    )
+    by_email, _by_m365 = _employee_indexes(employees)
+    plans = _parse_mailbox_plans(mailboxes, employees)
+    skipped = int(payload.get("skipped_unknown_delegates") or 0)
+    planned: list[tuple[models.Employee, list[int]]] = []
+    preview = {"mailboxes": 0, "delegate_adds": 0, "delegate_removes": 0}
+    for plan in plans:
+        preview["mailboxes"] += 1
+        delegate_ids, skipped = _delegate_ids_for_plan(plan, by_email, skipped)
+        current = sorted(
+            row.delegate_employee_id
+            for row in db.query(models.SharedMailboxDelegate)
+            .filter(
+                models.SharedMailboxDelegate.organization_id == org.id,
+                models.SharedMailboxDelegate.shared_employee_id == plan.employee.id,
+            )
+            .all()
+        )
+        preview["delegate_adds"] += len(set(delegate_ids) - set(current))
+        preview["delegate_removes"] += len(set(current) - set(delegate_ids))
+        planned.append((plan.employee, delegate_ids))
+    return planned, preview, skipped
+
+
+def apply_delegate_snapshot(
+    db: Session,
+    org: models.Organization,
+    payload: dict,
+    *,
+    skipped_unknown_external: int = 0,
+    actor: str = "it-admin",
+) -> int:
+    """Apply a successful Exchange JSON snapshot to SignOps. Returns skipped-unknown-delegate count."""
+    if payload.get("ok") is not True:
+        raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
+    errors_field = payload.get("errors")
+    if not isinstance(errors_field, list) or errors_field:
+        raise ExchangeSyncError("unavailable", "refusing partial or failed Exchange snapshot")
+    mailboxes = payload.get("mailboxes") or []
+    if not isinstance(mailboxes, list):
+        raise ExchangeSyncError("unavailable", "invalid mailboxes in Exchange JSON")
+
+    employees = (
+        db.query(models.Employee)
+        .filter(models.Employee.organization_id == org.id, models.Employee.active.is_(True))
+        .all()
+    )
+    by_email, _by_m365_ext = _employee_indexes(employees)
+    plans = _parse_mailbox_plans(mailboxes, employees)
+    skipped = int(payload.get("skipped_unknown_delegates") or 0) + skipped_unknown_external
 
     try:
         with db.begin_nested():
-            for emp, rtype, _delegate_emails in parsed_mailboxes:
+            for plan in plans:
+                emp = plan.employee
                 mode = _shared_sync_mode(emp)
-                if rtype == "SharedMailbox" and mode != "exclude":
-                    if not emp.is_shared_mailbox:
+                flag_src = (emp.shared_mailbox_flag_source or "sync").strip().lower()
+                if plan.recipient_type == "SharedMailbox" and mode != "exclude":
+                    if (
+                        plan.match_kind == "m365_ext"
+                        and emp.source == "m365"
+                        and _norm_external_id(emp.external_id) == plan.mailbox_external_id
+                        and not emp.is_shared_mailbox
+                    ):
                         emp.is_shared_mailbox = True
+                        emp.shared_mailbox_flag_source = "exchange"
                         services.audit(
                             db,
                             org.id,
                             "shared_mailbox_flag_changed",
-                            f"email={emp.email} is_shared_mailbox=False->True source=exchange_sync "
-                            "delegates_preserved=false",
+                            f"email={emp.email} is_shared_mailbox=False->True source=exchange "
+                            f"flag_source=exchange external_id={plan.mailbox_external_id}",
+                        )
+                elif plan.recipient_type == "UserMailbox" and plan.match_kind == "m365_ext":
+                    if emp.is_shared_mailbox and flag_src == "sync":
+                        emp.is_shared_mailbox = False
+                        emp.shared_mailbox_flag_source = "sync"
+                        services.audit(
+                            db,
+                            org.id,
+                            "shared_mailbox_flag_changed",
+                            f"email={emp.email} is_shared_mailbox=True->False source=exchange "
+                            f"UserMailbox flag_source=sync_clear",
                         )
             planned: list[tuple[models.Employee, list[int]]] = []
-            for emp, rtype, delegate_emails in parsed_mailboxes:
-                smtp = emp.email.lower()
-                delegate_ids: list[int] = []
-                for d_email in delegate_emails:
-                    if d_email == smtp:
-                        continue
-                    delegate = by_email.get(d_email)
-                    if delegate is None:
-                        skipped += 1
-                        continue
-                    if delegate.is_shared_mailbox:
-                        skipped += 1
-                        continue
-                    delegate_ids.append(delegate.id)
-                planned.append((emp, delegate_ids))
+            for plan in plans:
+                delegate_ids, skipped = _delegate_ids_for_plan(plan, by_email, skipped)
+                planned.append((plan.employee, delegate_ids))
             for emp, delegate_ids in planned:
                 try:
-                    services.replace_shared_mailbox_delegates(db, org, emp, delegate_ids)
+                    services.replace_shared_mailbox_delegates(
+                        db, org, emp, delegate_ids, actor=actor
+                    )
                 except ValueError as exc:
                     log.warning("exchange delegate replace failed for %s: %s", emp.email, exc)
                     raise ExchangeSyncError(
@@ -437,24 +634,66 @@ def run_exchange_delegate_step(
     lease: leases.Lease,
     *,
     lease_ttl: float,
-) -> str:
+    run: models.DirectorySyncRun | None = None,
+    actor: str = "it-admin",
+    allow_delegate_removals: int = 0,
+    confirm_exchange_delegates: bool = False,
+) -> tuple[str, int, str | None]:
     """After Graph directory sync committed: fetch Exchange delegates and apply. Never rolls back Graph."""
     st = status()
     if not st.enabled:
-        return "off"
+        return "off", 0, None
     if not st.configured:
-        return "unavailable"
+        return "unavailable", 0, None
     try:
         leases.assert_held_in(db, lease, ttl=lease_ttl)
         db.commit()
+        if confirm_exchange_delegates:
+            _set_delegates_confirmed(db)
+            db.commit()
         payload = fetch_delegates()
         leases.assert_held_in(db, lease, ttl=lease_ttl)
-        apply_delegate_snapshot(db, org, payload)
+        planned, preview, skipped_script = plan_exchange_delegate_apply(db, org, payload)
+        confirmed = _delegates_confirmed(db) or confirm_exchange_delegates
+        if not confirmed:
+            services.audit(
+                db,
+                org.id,
+                "exchange_delegate_preview",
+                "mailboxes={mb} delegate_adds={adds} delegate_removes={removes}".format(
+                    mb=preview["mailboxes"],
+                    adds=preview["delegate_adds"],
+                    removes=preview["delegate_removes"],
+                ),
+            )
+            db.flush()
+            return "preview", skipped_script, "exchange: preview pending confirmation"
+        removals = _count_delegate_removals(db, org, planned)
+        active_synced = (
+            db.query(models.Employee)
+            .filter(
+                models.Employee.organization_id == org.id,
+                models.Employee.source == "m365",
+                models.Employee.external_id != "",
+                models.Employee.active.is_(True),
+            )
+            .count()
+        )
+        limit = delegate_remove_limit(active_synced)
+        if removals > limit and removals > allow_delegate_removals:
+            msg = (
+                f"exchange: would remove {removals} delegate mappings (limit {limit}); "
+                f"re-run with allow_delegate_removals={removals}"
+            )
+            services.audit(db, org.id, "exchange_delegate_blocked", msg[:500])
+            db.flush()
+            return "error", skipped_script, msg[:500]
+        skipped = apply_delegate_snapshot(db, org, payload, actor=actor)
         db.flush()
-        return "connected"
+        return "connected", skipped, None
     except ExchangeSyncError as exc:
         log.warning("exchange delegate sync failed (%s): %s", exc.status, exc)
-        return exc.status
+        return exc.status, 0, f"exchange: {exc}"[:500]
     except leases.LeaseLost:
         log.warning("exchange delegate sync skipped: directory lease lost")
-        return "unavailable"
+        return "unavailable", 0, "exchange: directory lease lost"
