@@ -178,6 +178,10 @@ def wizard_blocks_console() -> bool:
         return True
     if setup_complete():
         return False
+    # Env-configured IT sign-in starts the console without walking the wizard.
+    # Misconfigured SSO still reaches the auth gate so config errors are visible.
+    if sso.sso_enabled():
+        return False
     # Existing installs without SSO stay closed without treating them as a fresh wizard
     # that auto-opens publicly — unlock still requires loopback or the code.
     return True
@@ -298,8 +302,9 @@ def loopback_unlock_allowed(request: Request) -> bool:
         addr = ipaddress.ip_address(peer)
     except ValueError:
         return False
-    if addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
+    mapped = getattr(addr, "ipv4_mapped", None)
+    if mapped is not None:
+        addr = mapped
     if not addr.is_loopback:
         return False
     host = (request.headers.get("host") or "").split(":", 1)[0].strip("[]").lower()

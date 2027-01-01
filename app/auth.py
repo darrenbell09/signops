@@ -113,6 +113,8 @@ async def admin_gate(request: Request, authorization: str | None = Header(defaul
 
     if path.startswith("/api/connect/") and setup_wizard.wizard_active():
         return
+    if authorization:
+        raise _token_removed()
     if setup_wizard.wizard_blocks_console():
         raise HTTPException(503, "Finish setup first.")
     auth = await run_in_threadpool(_authenticate, request, authorization)

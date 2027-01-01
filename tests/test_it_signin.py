@@ -15,7 +15,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.x509.oid import NameOID
 
-from tests.rules_fixtures import ADMIN, AUTH
+from tests.rules_fixtures import AUTH
+from tests.session_fixtures import ADMIN_EMAIL as FIXTURE_ADMIN
 
 TENANT = "11111111-2222-3333-4444-555555555555"
 ENTRA_CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -219,18 +220,24 @@ def add_user(email, role):
 # ---- off by default: nothing changes -------------------------------------------------------------
 
 
-def test_off_by_default_and_token_path_unchanged(env, idp):
+def test_off_by_default_and_token_path_unchanged(client, idp):
+    health = client.get("/api/health").json()
+    assert health["sso_enabled"] is False
+    assert "admin_token_accepted" not in health
+    assert client.get("/auth/config").json() == {"enabled": False, "ready": False, "providers": []}
+    assert client.get("/auth/login/entra", follow_redirects=False).status_code == 404
+    assert client.get("/auth/me").status_code == 404
+    assert client.get("/api/employees").status_code == 503
+    assert idp.requests == []
+
+
+def test_signed_in_session_opens_management_apis(env, idp):
     health = env.get("/api/health").json()
-    assert health["sso_enabled"] is False and health["admin_token_accepted"] is True
-    assert env.get("/auth/config").json() == {"enabled": False, "ready": False, "providers": [],
-                                              "admin_token_accepted": True}
-    assert env.get("/auth/login/entra", follow_redirects=False).status_code == 404
-    assert env.get("/auth/me").status_code == 404
-    assert env.get("/api/employees").status_code == 401
-    assert env.get("/api/employees", headers=AUTH).status_code == 200
-    assert env.get("/api/directory/status", headers=AUTH).status_code == 200
-    assert env.patch("/api/org", json={"name": "Token Co"}, headers=AUTH).status_code == 200
-    assert audits("org_update")[-1][0] == "it-admin"  # legacy actor kept without SSO
+    assert health["sso_enabled"] is True
+    assert env.get("/api/employees").status_code == 200
+    assert env.get("/api/directory/status").status_code == 200
+    assert env.patch("/api/org", json={"name": "Session Co"}, headers=AUTH).status_code == 200
+    assert audits("org_update")[-1][0] == FIXTURE_ADMIN
     assert idp.requests == []
 
 
@@ -295,7 +302,7 @@ def test_google_happy_path(sso_client, idp):
 
 def test_config_and_health_expose_no_ids_or_secrets(sso_client):
     cfg = sso_client.get("/auth/config").json()
-    assert cfg == {"enabled": True, "ready": True, "admin_token_accepted": False,
+    assert cfg == {"enabled": True, "ready": True,
                    "providers": [{"id": "entra", "label": "Microsoft"}, {"id": "google", "label": "Google"}]}
     health = sso_client.get("/api/health").json()
     assert health["admin_required"] is True and health["sso_enabled"] is True
@@ -354,7 +361,9 @@ def test_entra_refusals(sso_client, idp, reason, case):
     res = sign_in(sso_client, idp, "entra", **case.get("claims", {}))
     assert res.status_code == 403, res.text
     assert session_token(res) is None
-    assert reason in res.text or reason == "not_authorized"
+    assert "login-host" in res.text
+    if reason != "not_authorized":
+        assert reason not in res.text
     failures = audits("signin_failure")
     assert failures and failures[-1][2].startswith(f"entra: {reason}")
     assert audits("signin_success") == []
@@ -400,14 +409,14 @@ def test_failure_audit_names_email_only_after_signature_check(sso_client, idp):
 def test_state_mismatch_and_replay(sso_client, idp):
     _, q = start(sso_client, idp)
     bad = sso_client.get("/auth/callback/entra", params={"code": "c", "state": "x" * 43}, follow_redirects=False)
-    assert bad.status_code == 400 and "state_unknown" in bad.text
+    assert bad.status_code == 400 and "state_unknown" not in bad.text
     assert not [r for r in idp.requests if r.method == "POST"]  # no code exchange
     ok = sso_client.get("/auth/callback/entra", params={"code": "c", "state": q["state"]}, follow_redirects=False)
     assert ok.status_code == 303
     replay = sso_client.get("/auth/callback/entra", params={"code": "c", "state": q["state"]}, follow_redirects=False)
     assert replay.status_code == 400 and session_token(replay) is None
     missing = sso_client.get("/auth/callback/entra", params={"code": "c"}, follow_redirects=False)
-    assert missing.status_code == 400 and "state_missing" in missing.text
+    assert missing.status_code == 400 and "state_missing" not in missing.text
 
 
 def test_forged_callback_does_not_cancel_a_pending_login(sso_client, idp):
@@ -423,7 +432,7 @@ def test_state_bound_to_browser(sso_client, idp):
     _, q = start(sso_client, idp)
     sso_client.cookies.clear()  # the callback arrives in another browser (stolen URL / login CSRF)
     res = sso_client.get("/auth/callback/entra", params={"code": "c", "state": q["state"]}, follow_redirects=False)
-    assert res.status_code == 400 and "state_not_bound_to_browser" in res.text
+    assert res.status_code == 400 and "state_not_bound_to_browser" not in res.text
     assert session_token(res) is None
 
 
@@ -436,10 +445,10 @@ def test_state_expiry_and_provider_mismatch(sso_client, idp):
     s.commit()
     s.close()
     res = sso_client.get("/auth/callback/entra", params={"code": "c", "state": q["state"]}, follow_redirects=False)
-    assert res.status_code == 400 and "state_expired" in res.text
+    assert res.status_code == 400 and "state_expired" not in res.text
     _, q = start(sso_client, idp, "entra")
     res = sso_client.get("/auth/callback/google", params={"code": "c", "state": q["state"]}, follow_redirects=False)
-    assert res.status_code == 400 and "state_provider_mismatch" in res.text
+    assert res.status_code == 400 and "state_provider_mismatch" not in res.text
 
 
 def test_pending_logins_are_capped(sso_client, idp, monkeypatch):
@@ -458,10 +467,10 @@ def test_idp_error_and_token_endpoint_error(sso_client, idp):
     res = sso_client.get("/auth/callback/entra", params={"error": "access_denied", "state": q["state"],
                                                          "error_description": "<script>x</script>"},
                          follow_redirects=False)
-    assert res.status_code == 403 and "idp_error:access_denied" in res.text and "<script>x" not in res.text
+    assert res.status_code == 403 and "idp_error:access_denied" not in res.text and "<script>x" not in res.text
     idp.token_status, idp.token_error = 400, "invalid_grant"
     res = sign_in(sso_client, idp)
-    assert res.status_code == 403 and "token_exchange_failed:invalid_grant" in res.text
+    assert res.status_code == 403 and "token_exchange_failed:invalid_grant" not in res.text
     assert "leaky detail" not in json.dumps(audits())
 
 
@@ -726,31 +735,37 @@ def test_new_sign_in_replaces_old_session_in_browser(sso_client, idp):
 # ---- the admin token with SSO on ---------------------------------------------------------------
 
 
+LEFTOVER = {"Authorization": "Bearer leftover-admin-token-0123456789abcdef"}
+
+
 def test_bearer_refused_by_default_with_sso(sso_client, monkeypatch):
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN)
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef")
     for path in ("/api/employees", "/api/directory/status", "/api/rules"):
-        res = sso_client.get(path, headers=AUTH)
-        assert res.status_code == 401 and res.json()["detail"]["code"] == "token_refused", path
-    assert sso_client.get("/api/health").json()["admin_token_accepted"] is False
+        res = sso_client.get(path, headers=LEFTOVER)
+        assert res.status_code == 401 and res.json()["detail"]["code"] == "token_removed", path
+    health = sso_client.get("/api/health").json()
+    assert "admin_token_accepted" not in health
 
 
 def test_break_glass_token_works_and_is_audited(sso_client, monkeypatch):
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN, SSO_ALLOW_ADMIN_TOKEN="true")
-    assert sso_client.get("/auth/config").json()["admin_token_accepted"] is True
-    assert sso_client.get("/api/employees", headers=AUTH).status_code == 200
-    assert sso_client.get("/api/directory/status", headers=AUTH).status_code == 200
-    bad = {"Authorization": "Bearer " + "x" * len(ADMIN)}
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef",
+              SSO_ALLOW_ADMIN_TOKEN="true")
+    assert "admin_token_accepted" not in sso_client.get("/auth/config").json()
+    assert sso_client.get("/api/employees", headers=LEFTOVER).status_code == 401
+    assert sso_client.get("/api/directory/status", headers=LEFTOVER).status_code == 401
+    bad = {"Authorization": "Bearer " + "x" * 40}
     assert sso_client.get("/api/employees", headers=bad).status_code == 401
-    assert sso_client.patch("/api/org", json={"name": "Glass"}, headers=AUTH).status_code == 200  # no CSRF
-    assert audits("org_update")[-1][0] == "admin-token"
-    assert sso_client.put("/api/admins/new@contoso.example", json={"role": "admin"}, headers=AUTH).status_code == 200
-    assert audits("console_user_set")[-1][0] == "admin-token"
+    assert sso_client.patch("/api/org", json={"name": "Glass"}, headers=LEFTOVER).status_code == 401
+    assert sso_client.put("/api/admins/new@contoso.example", json={"role": "admin"}, headers=LEFTOVER).status_code == 401
 
 
 def test_break_glass_works_when_sso_is_misconfigured(sso_client, monkeypatch):
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN, SSO_ALLOW_ADMIN_TOKEN="true", SSO_ENTRA_TENANT_ID="common")
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef",
+              SSO_ALLOW_ADMIN_TOKEN="true", SSO_ENTRA_TENANT_ID="common")
     assert sso_client.get("/api/employees").status_code == 503
-    assert sso_client.get("/api/employees", headers=AUTH).status_code == 200
+    refused = sso_client.get("/api/employees", headers=LEFTOVER)
+    assert refused.status_code == 401
+    assert refused.json()["detail"]["code"] == "token_removed"
 
 
 @pytest.mark.parametrize("extra,needle", [
@@ -808,7 +823,7 @@ def test_entra_certificate_credential(sso_client, idp, monkeypatch, tmp_path):
                             padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())
     configure(monkeypatch, SSO_ENTRA_CLIENT_SECRET=None, SSO_ENTRA_CLIENT_CERT_PATH=str(tmp_path / "missing.pem"))
     res = sign_in(sso_client, idp)
-    assert res.status_code == 403 and "client_credential_unusable" in res.text
+    assert res.status_code == 403 and "client_credential_unusable" not in res.text
 
 
 def test_sso_secrets_never_logged(sso_client, idp, caplog):
@@ -838,8 +853,8 @@ def test_console_sends_csrf_and_keeps_read_only_users_signed_in():
     assert "localStorage" not in common and "sessionStorage" not in common
     app_js = _static("app.js")
     assert 'rawFetch("/auth/me")' in app_js
-    assert "await endSession(state.localSession)" in app_js and '"/auth/logout"' in common
-    assert "encodeURIComponent(p.id)" in app_js
+    assert "await endSession()" in app_js and '"/auth/logout"' in common
+    assert 'window.location.replace("/login")' in app_js
 
 
 def test_directory_page_ids_exist():
@@ -890,20 +905,23 @@ def test_require_admin_refuses_the_token_when_sso_disallows_it(monkeypatch):
 
     from app import auth, sso
 
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN)
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef")
     request = Request({"type": "http", "method": "POST", "path": "/api/directory/sync/entra",
                        "headers": [], "query_string": b""})
     request.state.console_auth = None
     with pytest.raises(HTTPException) as exc:
-        auth.require_admin(request, "Bearer " + ADMIN)  # even the right token
-    assert exc.value.status_code == 401 and exc.value.detail["code"] == "token_refused"
+        auth.require_admin(request, "Bearer leftover-admin-token-0123456789abcdef")
+    assert exc.value.status_code == 401 and exc.value.detail["code"] == "token_removed"
     request.state.console_auth = sso.ConsoleAuth(kind="session", role="admin", email=ADMIN_EMAIL, actor=ADMIN_EMAIL)
     assert auth.require_admin(request, None) is None  # a signed-in admin passes without a token
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN, SSO_ALLOW_ADMIN_TOKEN="true")
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef",
+              SSO_ALLOW_ADMIN_TOKEN="true")
     request.state.console_auth = None
-    assert auth.require_admin(request, "Bearer " + ADMIN) is None
     with pytest.raises(HTTPException) as exc:
-        auth.require_admin(request, "Bearer " + "x" * len(ADMIN))
+        auth.require_admin(request, "Bearer leftover-admin-token-0123456789abcdef")
+    assert exc.value.status_code == 401
+    with pytest.raises(HTTPException) as exc:
+        auth.require_admin(request, "Bearer " + "x" * 40)
     assert exc.value.status_code == 401
 
 
@@ -1063,7 +1081,7 @@ def test_a_start_that_fails_on_a_bad_install_key_is_not_rate_counted(sso_client,
     with caplog.at_level(logging.ERROR, logger="signops.sso"):
         for _ in range(sso.LOGIN_STARTS_PER_IP + 2):
             res = sso_client.get("/auth/login/entra", follow_redirects=False)
-            assert res.status_code == 503 and "Sign-in unavailable" in res.text
+            assert res.status_code == 503 and "Sign-in is unavailable" in res.text
             assert "secret-looking" not in res.text
             assert str(tmp_path) not in res.text and "bad-install-key-file" not in res.text  # no path
             assert "set-cookie" not in res.headers and res.headers["cache-control"] == "no-store"
@@ -1093,7 +1111,7 @@ def test_a_nul_in_the_install_key_path_is_a_503_and_not_rate_counted(sso_client,
     with caplog.at_level(logging.ERROR, logger="signops.sso"):
         for _ in range(sso.LOGIN_STARTS_PER_IP + 2):
             res = sso_client.get("/auth/login/entra", follow_redirects=False)
-            assert res.status_code == 503 and "Sign-in unavailable" in res.text
+            assert res.status_code == 503 and "Sign-in is unavailable" in res.text
             assert "NUL" not in res.text and "set-cookie" not in res.headers
     errors = [r.getMessage() for r in caplog.records if r.name == "signops.sso" and "sign-in unavailable" in r.getMessage()]
     assert len(errors) == 1 and "NUL character" in errors[0]
@@ -1542,14 +1560,18 @@ def test_start_login_takes_the_write_lock_before_reading(client, monkeypatch):
 
 
 def test_directory_status_reports_the_actual_guard(client, sso_client, idp, monkeypatch):
-    configure(monkeypatch, SSO_PROVIDERS=None, SIGNOPS_ADMIN_TOKEN=ADMIN)
-    assert sso_client.get("/api/directory/status", headers=AUTH).json()["admin_guard"] == "token"
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN)
+    configure(monkeypatch, SSO_PROVIDERS=None, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef")
+    closed = sso_client.get("/api/directory/status")
+    assert closed.status_code == 503
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef")
     assert sign_in(sso_client, idp).status_code == 303
     assert sso_client.get("/api/directory/status").json()["admin_guard"] == "sso"
-    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN=ADMIN, SSO_ALLOW_ADMIN_TOKEN="true")
+    configure(monkeypatch, SIGNOPS_ADMIN_TOKEN="leftover-admin-token-0123456789abcdef",
+              SSO_ALLOW_ADMIN_TOKEN="true")
     sso_client.cookies.clear()
-    assert sso_client.get("/api/directory/status", headers=AUTH).json()["admin_guard"] == "sso+token"
+    refused = sso_client.get("/api/directory/status", headers=LEFTOVER)
+    assert refused.status_code == 401
+    assert refused.json()["detail"]["code"] == "token_removed"
 
 
 

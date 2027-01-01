@@ -99,10 +99,9 @@ def client(tmp_path, monkeypatch):
 @pytest.fixture()
 def env(client, monkeypatch):
     """Signed-in admin session client (Phase 6; replaces shared admin-token fixture)."""
-    from tests.session_fixtures import configure_sso, issue_session
+    from tests.session_fixtures import enable_admin_session
 
-    configure_sso(monkeypatch)
-    issue_session(client)
+    enable_admin_session(client, monkeypatch)
     yield client
     get_settings.cache_clear()
 
@@ -110,9 +109,10 @@ def env(client, monkeypatch):
 @pytest.fixture()
 def viewer_env(client, monkeypatch):
     """Signed-in viewer session client."""
-    from tests.session_fixtures import VIEWER_EMAIL, configure_sso, issue_session
+    from tests.session_fixtures import VIEWER_EMAIL, attach_csrf, configure_sso, issue_session
 
     configure_sso(monkeypatch, SSO_ADMIN_EMAILS="")
     issue_session(client, email=VIEWER_EMAIL, role="viewer")
+    attach_csrf(client)
     yield client
     get_settings.cache_clear()

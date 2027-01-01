@@ -76,6 +76,7 @@ def issue_session(
     finally:
         db.close()
     client.cookies.set(SESSION, token)
+    attach_csrf(client)
     return token
 
 
@@ -83,3 +84,28 @@ def csrf_headers(client) -> dict[str, str]:
     me = client.get("/auth/me")
     assert me.status_code == 200, me.text
     return {"X-CSRF-Token": me.json()["csrf_token"]}
+
+
+def attach_csrf(client):
+    """Add the session CSRF header on unsafe methods unless the caller already set one."""
+    if getattr(client, "_signops_csrf_attached", False):
+        return client
+    original = client.request
+
+    def request(method, url, **kwargs):
+        if getattr(client, "_signops_csrf_attached", False) and str(method).upper() not in {"GET", "HEAD", "OPTIONS"}:
+            headers = dict(kwargs.pop("headers", None) or {})
+            if not any(key.lower() == "x-csrf-token" for key in headers):
+                headers.update(csrf_headers(client))
+            kwargs["headers"] = headers
+        return original(method, url, **kwargs)
+
+    client.request = request
+    client._signops_csrf_attached = True
+    return client
+
+
+def enable_admin_session(client, monkeypatch, **extra) -> None:
+    """Configure Google SSO, issue an admin session, and attach CSRF for writes."""
+    configure_sso(monkeypatch, **extra)
+    issue_session(client)
