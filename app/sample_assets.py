@@ -67,13 +67,16 @@ def install_sample(db: Session, org: models.Organization, src: str) -> str:
     )
     if existing and existing.provider_ref:
         return f"/assets/{existing.provider_ref}"
-    stored = get_asset_provider().store(
-        organization_id=org.id,
-        filename=filename,
-        content=content,
-        content_type=mime,
-        public_base_url=get_settings().public_base_url,
-    )
+    try:
+        stored = get_asset_provider().store(
+            organization_id=org.id,
+            filename=filename,
+            content=content,
+            content_type=mime,
+            public_base_url=get_settings().public_base_url,
+        )
+    except OSError as exc:
+        raise OSError(f"Could not store sample image {filename}") from exc
     asset = models.Asset(
         organization_id=org.id,
         provider=stored.provider,

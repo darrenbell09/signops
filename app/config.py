@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -5,7 +6,49 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "data"
+# The install key on the Vercel test host already lives here. The app directory
+# itself is read-only, so the default SQLite file and uploaded assets cannot.
+EPHEMERAL_DATA_DIR = Path("/tmp/signops-data")
+
+
+def _directory_writable(path: Path) -> bool:
+    """True when SignOps can create the directory and a file inside it."""
+    probe = path / f".signops-write-{os.getpid()}"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(b"")
+        probe.unlink()
+        return True
+    except OSError:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def choose_data_dir(preferred: Path | None = None) -> Path:
+    """Use the app data directory when it is writable, otherwise /tmp.
+
+    Vercel sets VERCEL and mounts the deployment read-only except /tmp, so the
+    default SQLite file and sample images go under ``/tmp/signops-data``. A local
+    checkout stays on ``data/`` because that directory is writable.
+    """
+    if preferred is None and os.environ.get("VERCEL"):
+        fallback = EPHEMERAL_DATA_DIR
+        fallback.mkdir(parents=True, exist_ok=True)
+        (fallback / "assets").mkdir(parents=True, exist_ok=True)
+        return fallback
+    preferred = ROOT / "data" if preferred is None else preferred
+    if _directory_writable(preferred):
+        return preferred
+    fallback = EPHEMERAL_DATA_DIR
+    fallback.mkdir(parents=True, exist_ok=True)
+    (fallback / "assets").mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+DATA_DIR = choose_data_dir()
 ASSETS_DIR = DATA_DIR / "assets"
 
 
@@ -156,6 +199,8 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    # Import must not require a writable app directory. choose_data_dir already
+    # picked a writable location; creating it again is a no-op when it exists.
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     return Settings()

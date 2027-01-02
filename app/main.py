@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import stat
+import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -55,6 +56,29 @@ ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("signops.main")
 STATIC = ROOT / "static"
 
+_startup_lock = threading.Lock()
+_startup_done = False
+_scheduler = None
+
+
+def defer_startup() -> bool:
+    """Vercel runs lifespan during cold start. Open the database on the first request instead."""
+    return bool(os.environ.get("VERCEL"))
+
+
+def ensure_started() -> None:
+    """Create the schema and sample data once, before the first request is handled."""
+    global _startup_done, _scheduler
+    if _startup_done:
+        return
+    with _startup_lock:
+        if _startup_done:
+            return
+        on_startup()
+        _scheduler = scheduler.start(dbmod.SessionLocal)
+        _startup_done = True
+
+
 def on_startup() -> None:
     init_db()
     from app.config import get_settings as cached_settings
@@ -99,14 +123,18 @@ def on_startup() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Same work as the former @app.on_event("startup") hook (sync, run once before serving).
-    on_startup()
-    # Scheduled directory sync: off unless DIRECTORY_SYNC_SCHEDULE_MINUTES/_PROVIDERS are set.
-    sched = scheduler.start(dbmod.SessionLocal)
+    # On Vercel that work waits for the first request, so a cold start does not open the database.
+    global _startup_done, _scheduler
+    if not defer_startup():
+        ensure_started()
     try:
         yield
     finally:
-        if sched is not None:
-            sched.stop()
+        if _scheduler is not None:
+            _scheduler.stop()
+            _scheduler = None
+        # The next lifespan in this process (tests start the app once per case) must boot again.
+        _startup_done = False
         install_key.flush_held_back()  # held-back log counts aren't lost at shutdown
 
 
@@ -121,6 +149,22 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+class StartOnFirstRequestMiddleware:
+    """Open the database on the first Vercel request without wrapping the body stream.
+
+    BaseHTTPMiddleware reads the request body itself, which breaks the chunked upload cap.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket") and defer_startup():
+            ensure_started()
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(StartOnFirstRequestMiddleware)
 app.add_middleware(UploadLimitMiddleware)  # 413 while the body streams in, before parsing
 app.add_middleware(HostAllowlistMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)  # outermost: every response, incl. host refusals

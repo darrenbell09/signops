@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -27,6 +28,8 @@ from app.schemas import (
 )
 from app.signature_html import sanitize_signature
 from app.visual_assets import reject_cross_org_refs as _reject_cross_org_refs
+
+log = logging.getLogger("signops.services")
 
 
 def audit(
@@ -105,22 +108,27 @@ def get_or_bootstrap_org(db: Session) -> models.Organization:
     )
     db.add(template)
     db.flush()
-    from app.sample_assets import install_sample, sample_public_url
-    apply_template_visual_fields(
-        db, org, template, {"editor_mode": "visual", "starter_layout": "classic"}, creating=True,
-    )
-    logo_ref = install_sample(db, org, "/static/designer/assets/logos/bright-harbor.svg")
-    logo = (
-        db.query(models.Asset)
-        .filter(models.Asset.organization_id == org.id, models.Asset.provider_ref == logo_ref.removeprefix("/assets/"))
-        .one()
-    )
-    org.logo_asset_id = logo.id
     org.website_url = "https://brightharbor.example"
-    # Photo is installed so the sample preview can show Julia Tan.
-    sample_public_url(db, org, "/static/designer/assets/people/julia-tan.jpg")
-    _seed_sample_signatures(db, org, legal.id)
+    from app.sample_assets import install_sample, sample_public_url
+    try:
+        apply_template_visual_fields(
+            db, org, template, {"editor_mode": "visual", "starter_layout": "classic"}, creating=True,
+        )
+        logo_ref = install_sample(db, org, "/static/designer/assets/logos/bright-harbor.svg")
+        logo = (
+            db.query(models.Asset)
+            .filter(models.Asset.organization_id == org.id, models.Asset.provider_ref == logo_ref.removeprefix("/assets/"))
+            .one()
+        )
+        org.logo_asset_id = logo.id
+        # Photo is installed so the sample preview can show Julia Tan.
+        sample_public_url(db, org, "/static/designer/assets/people/julia-tan.jpg")
+        _seed_sample_signatures(db, org, legal.id)
+    except OSError:
+        # A read-only asset directory must not stop the install from booting.
+        log.warning("sample images could not be copied into the asset store")
     audit(db, org.id, "bootstrap", "Created default org, legal notice, and template")
+    return org
 
 
 def _seed_sample_signatures(db: Session, org: models.Organization, legal_id: int) -> None:
