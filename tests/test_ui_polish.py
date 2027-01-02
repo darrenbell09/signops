@@ -98,12 +98,14 @@ def test_directory_provider_card_is_compact_and_single_tenant():
     assert 'class="form-actions"' in form
 
 
-def test_signatures_preview_fades_the_cropped_bottom_edge():
+def test_signatures_preview_scales_the_whole_signature():
     css = read("console.css")
     block = css[css.index(".sig-preview") : css.index(".sig-preview-empty")]
     assert "overflow: hidden" in block
-    assert ".sig-preview::after" in css
-    assert "linear-gradient(to top" in css
+    assert "scale(var(--sig-scale" in block
+    assert ".sig-preview::after" not in css
+    assert "fitSignatureThumb" in code("rules.js")
+    assert "margin:0" in code("common.js")
 
 
 def test_bootstrap_activity_is_humanized():
@@ -219,15 +221,17 @@ def test_dark_mode_accent_text_and_muted_pill_contrast():
     css = read("styles.css")
     console = read("console.css")
     dashboard = read("dashboard.css")
-    assert "--so-accent-text: #7CC3A2" in css
-    assert "--so-accent-text-hover: #9FD4BC" in css
+    assert "--so-accent-text: #F2F4F3" in css
+    assert "--so-accent-text-hover: #FFFFFF" in css
     assert "--so-badge-muted-text: var(--so-ink-2)" in css
-    assert "--so-accent-text: #7CC3A2" in console
+    assert "--so-accent-text: #F2F4F3" in console
+    assert "#7CC3A2" not in console
+    assert "#9FD4BC" not in console
     assert "var(--so-accent-text)" in dashboard[dashboard.index(".link-btn") :][:220]
     assert "color: var(--so-accent-text)" in css_rule("a") or "color: var(--so-accent-text)" in css
     assert "var(--so-badge-muted-text)" in css_rule(".badge")
-    # #7CC3A2 on dark surface #1C2426 must meet WCAG AA for normal text.
-    assert _contrast_ratio("#7CC3A2", "#1C2426") >= 4.5
+    # Light ink on dark surface #1C2426 must meet WCAG AA for normal text.
+    assert _contrast_ratio("#F2F4F3", "#1C2426") >= 4.5
     assert _contrast_ratio("#C5D0D2", "#2E393C") >= 4.5  # muted pill ink-2 on surface-3
     title_block = console[console.index(".sig-title") : console.index(".sig-top > .head-actions")]
     assert "flex-wrap: wrap" in title_block

@@ -92,8 +92,14 @@ def test_asset_upload_and_logo(env):
     assert org["logo_asset_id"] == asset["id"]
 
 
+def _classic_default(env):
+    tpl = env.get("/api/templates", headers=AUTH).json()[0]
+    assert env.patch(f"/api/templates/{tpl['id']}", headers=AUTH, json={"editor_mode": "classic"}).status_code == 200
+
+
 def test_uploaded_square_logo_signature_caps_at_60px(env):
     """Local upload headers drive classic Outlook width/height (256×256 → 60×60)."""
+    _classic_default(env)
     png = _png_ihdr(256, 256)
     assert env.post(
         "/api/assets?set_as_logo=true",
@@ -113,6 +119,7 @@ def test_uploaded_square_logo_signature_caps_at_60px(env):
 
 
 def test_uploaded_wide_logo_signature_fits_180x30(env):
+    _classic_default(env)
     png = _png_ihdr(360, 60)
     assert env.post(
         "/api/assets?set_as_logo=true",

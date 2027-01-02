@@ -17,19 +17,20 @@ from app.config import get_settings
 LOGIN_CSS = """
 :root {
   color-scheme: light dark;
-  --login-bg: #F5F6F5;
-  --login-ink: #121715;
-  --login-muted: #5C6662;
-  --login-faint: #8A938F;
+  --login-bg: #FAFAFB;
+  --login-ink: #17191C;
+  --login-muted: #5C606A;
+  --login-faint: #777B86;
   --login-btn-bg: #FFFFFF;
-  --login-btn-border: #747775;
-  --login-btn-text: #1F1F1F;
-  --login-focus: #0B6E4F;
+  --login-btn-border: #E8E7E3;
+  --login-btn-text: #17191C;
+  --login-focus: #777B86;
   --login-logo-ring: transparent;
-  --login-primary: #14201B;
-  --login-primary-hover: #0B3D2E;
-  --login-primary-text: #F2F4F3;
+  --login-primary: #17191C;
+  --login-primary-hover: #2A2D32;
+  --login-primary-text: #FFFFFF;
   --login-font: "Inter", system-ui, sans-serif;
+  --login-heading: "Source Serif 4", Georgia, serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -41,9 +42,9 @@ LOGIN_CSS = """
     --login-btn-border: #8E918F;
     --login-btn-text: #E3E3E3;
     --login-logo-ring: #3A443F;
-    --login-primary: #14201B;
-    --login-primary-hover: #0B3D2E;
-    --login-primary-text: #F2F4F3;
+    --login-primary: #F2F4F3;
+    --login-primary-hover: #FFFFFF;
+    --login-primary-text: #17191C;
   }
 }
 * { box-sizing: border-box; }
@@ -55,16 +56,16 @@ body {
   padding: 24px 16px 16vh;
 }
 .login-main {
-  width: 100%; max-width: 360px; margin: 0;
+  width: 100%; max-width: 420px; margin: 0;
 }
 .login-logo {
   width: 40px; height: 40px; display: block;
-  border: 1px solid var(--login-logo-ring); border-radius: 8px;
+  border: 1px solid var(--login-logo-ring); border-radius: 12px;
 }
 .login-gap-24 { height: 24px; }
 .login-gap-8 { height: 8px; }
 h1 {
-  margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25;
+  margin: 0; font-family: var(--login-heading); font-size: 30px; font-weight: 400; letter-spacing: -0.03em; line-height: 1.2;
 }
 h1[tabindex="-1"]:focus { outline: none; }
 .login-help, .login-footer, .login-secondary, .login-host, .login-status {
@@ -83,7 +84,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .idp-btn {
   position: relative; display: flex; align-items: center; justify-content: center;
   height: 44px; min-height: 44px; max-height: 44px; width: 100%;
-  padding: 0 40px; border-radius: 8px; overflow: hidden;
+  padding: 0 40px; border-radius: 999px; overflow: hidden;
   border: 1px solid var(--login-btn-border); background: var(--login-btn-bg);
   color: var(--login-btn-text); font: 500 14px/20px var(--login-font);
   text-decoration: none; cursor: pointer; transition: border-color 140ms ease, transform 140ms ease;
@@ -112,7 +113,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 .login-primary-btn {
   display: flex; align-items: center; justify-content: center;
-  height: 44px; min-height: 44px; width: 100%; padding: 0 16px; border-radius: 8px;
+  height: 44px; min-height: 44px; width: 100%; padding: 0 16px; border-radius: 999px;
   border: 1px solid var(--login-primary); background: var(--login-primary);
   color: var(--login-primary-text); font: 500 14px/20px var(--login-font);
   text-decoration: none; cursor: pointer;
@@ -127,7 +128,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .login-primary-btn:active { transform: scale(0.99); }
 .login-secondary-btn {
   display: flex; align-items: center; justify-content: center;
-  height: 44px; min-height: 44px; width: 100%; padding: 0 16px; border-radius: 8px;
+  height: 44px; min-height: 44px; width: 100%; padding: 0 16px; border-radius: 999px;
   border: 1px solid var(--login-btn-border); background: transparent;
   color: var(--login-btn-text); font: 500 14px/20px var(--login-font);
   text-decoration: none; cursor: pointer;
@@ -154,7 +155,7 @@ label.login-field, .login-field {
   color: var(--login-muted); font: 500 14px/20px var(--login-font); opacity: 1;
 }
 label.login-field input, .login-field input {
-  min-height: 44px; width: 100%; padding: 0 12px; border-radius: 8px;
+  min-height: 44px; width: 100%; padding: 0 12px; border-radius: 999px;
   border: 1px solid var(--login-btn-border); background: var(--login-btn-bg);
   color: var(--login-ink); font: 400 14px/20px var(--login-font);
 }
@@ -237,7 +238,7 @@ COPY: dict[str, LoginView] = {
     "access_removed": LoginView(
         "access_removed", "Your access to SignOps was removed — SignOps",
         "Your access to SignOps was removed",
-        "Ask your IT team if you still need access. If you use Microsoft, ask them to assign you the SignOps.Admin or SignOps.Viewer role.",
+        "Ask your administrator if you still need access. If you use Microsoft, ask them to assign you the SignOps.Admin or SignOps.Viewer role.",
         autofocus_heading=True,
     ),
     "not_authorized_entra": LoginView(
@@ -253,19 +254,19 @@ COPY: dict[str, LoginView] = {
     "wrong_org": LoginView(
         "wrong_org", "You don't have access to SignOps — SignOps",
         "You don't have access to SignOps",
-        "This account isn't part of the organization that uses this SignOps install. Try another account or contact your IT team.",
+        "This account isn't part of the organization that uses this SignOps install. Try another account or ask your administrator.",
         autofocus_heading=True,
     ),
     "provider_error_entra": LoginView(
         "provider_error_entra", "Couldn't sign in with Microsoft — SignOps",
         "Couldn't sign in with Microsoft",
-        "The sign-in didn't finish. Try again. If it keeps happening, contact your IT team.",
+        "The sign-in didn't finish. Try again. If it keeps happening, ask your administrator.",
         retry_provider="entra", autofocus_heading=True,
     ),
     "provider_error_google": LoginView(
         "provider_error_google", "Couldn't sign in with Google — SignOps",
         "Couldn't sign in with Google",
-        "The sign-in didn't finish. Try again. If it keeps happening, contact your IT team.",
+        "The sign-in didn't finish. Try again. If it keeps happening, ask your administrator.",
         retry_provider="google", autofocus_heading=True,
     ),
     "signin_expired": LoginView(
@@ -281,20 +282,20 @@ COPY: dict[str, LoginView] = {
     "identity_changed": LoginView(
         "identity_changed", "This account doesn't match — SignOps",
         "This account doesn't match",
-        "This account's email matches an existing SignOps user, but it's a different Microsoft or Google identity. Ask your IT team to check it.",
+        "This account's email matches an existing SignOps user, but it's a different Microsoft or Google identity. Ask your administrator to check it.",
         autofocus_heading=True,
     ),
     "not_configured": LoginView(
         "not_configured", "SignOps isn't set up yet — SignOps",
         "SignOps isn't set up yet",
-        "Sign-in hasn't been set up for this install yet. Contact your IT team.",
+        "Sign-in hasn't been set up for this install yet. Ask your administrator.",
         secondary="If you manage the server, open the setup page on the server itself, or open setup here and enter the one-time code from the server logs.",
         open_setup=True, autofocus_heading=True,
     ),
     "misconfigured": LoginView(
         "misconfigured", "Sign-in is unavailable — SignOps",
         "Sign-in is unavailable",
-        "SignOps can't sign anyone in right now. Contact your IT team.",
+        "SignOps can't sign anyone in right now. Ask your administrator.",
         secondary="If you manage the server, check the server logs or run the SignOps recovery command on the server.",
         autofocus_heading=True,
     ),
@@ -404,7 +405,7 @@ def render_login(
     actions: list[str] = []
 
     if key == "default" or key == "signed_out":
-        body = helper_for_providers(providers) if providers else "Sign-in hasn't been set up for this install yet. Contact your IT team."
+        body = helper_for_providers(providers) if providers else "Sign-in hasn't been set up for this install yet. Ask your administrator."
         if not providers:
             key = "not_configured"
             view = COPY[key]
@@ -425,13 +426,13 @@ def render_login(
         if "google" in key:
             body = (
                 f"Google confirmed who you are, but {acct_html} doesn't have access. "
-                "Ask your IT team to add you as a SignOps admin or viewer."
+                "Ask your administrator to add you as a SignOps admin or viewer."
             )
             actions.append(_provider_button("google", select_account=True))
         else:
             body = (
                 f"Microsoft confirmed who you are, but {acct_html} doesn't have access. "
-                f"Ask your IT team to assign you the {_escape(admin_role)} or {_escape(viewer_role)} role, then try again."
+                f"Ask your administrator to assign you the {_escape(admin_role)} or {_escape(viewer_role)} role, then try again."
             )
             actions.append(_provider_button("entra", select_account=True))
         actions.append('<div class="login-links"><a href="/login">Back to sign in</a></div>')
@@ -528,7 +529,7 @@ def render_login(
     secondary_html = f'<p class="login-secondary">{_escape(secondary)}</p>' if secondary else ""
     host = install_host()
     host_html = f'<p class="login-host">{_escape(host)}</p>' if host else ""
-    footer = '<p class="login-footer">Need access? Contact your IT team.</p>'
+    footer = '<p class="login-footer">Need access? Ask your administrator.</p>'
     if key in {"setup", "setup_localhost"}:
         footer = ""
 
@@ -678,7 +679,7 @@ def render_setup_wizard(
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg"/>
 <link rel="stylesheet" href="/static/styles.css"/>
 <style>{LOGIN_CSS}
-select {{ min-height: 44px; width: 100%; padding: 0 12px; border-radius: 8px;
+select {{ min-height: 44px; width: 100%; padding: 0 12px; border-radius: 16px;
   border: 1px solid var(--login-btn-border); background: var(--login-btn-bg);
   color: var(--login-ink); font: 400 14px/20px var(--login-font); }}
 code {{ font-size: 12px; word-break: break-all; }}

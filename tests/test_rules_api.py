@@ -70,7 +70,7 @@ def test_preview_lists_exactly_the_users_that_change_and_writes_nothing(env, wor
     assert plan["changes"] == data["confirm_required"] == 4
     assert plan["evaluated"] == 6  # active only: 4 Google, 1 M365, 1 CSV
     g1 = items["g1@acme.example"]
-    assert (g1["from_template_name"], g1["to_template_name"]) == ("Company standard", "Sales")
+    assert (g1["from_template_name"], g1["to_template_name"]) == ("Portrait and campaign", "Sales")
     assert "multi_group" in g1["flags"] and plan["conflicts"] == 1
     assert g1["gmail_eligible"] is True and items["m0@acme.example"]["gmail_eligible"] is False
     assert items["m0@acme.example"]["source"] == "m365"  # S5: M365 users are tagged
@@ -564,7 +564,7 @@ def test_audit_filters_paging_and_csv(env, world):
 
 def test_template_preview_uses_a_sample_person(env, world):
     r = env.get(f"/api/templates/{world['tpl']['sales']}/preview", headers=AUTH)
-    assert r.status_code == 200 and "Alex" in r.json()["html"] and "acme.example" not in r.json()["html"]
+    assert r.status_code == 200 and "Julia" in r.json()["html"] and "acme.example" not in r.json()["html"]
     assert env.get("/api/templates/9999/preview", headers=AUTH).status_code == 404
 
 

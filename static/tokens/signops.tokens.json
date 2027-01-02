@@ -1,31 +1,32 @@
 {
   "color": {
-    "bg": "#F5F6F5",
-    "bgTint": "#F0F2F1",
+    "bg": "#FFFFFF",
+    "bgTint": "#FAFAFB",
     "surface": "#FFFFFF",
-    "surface2": "#F0F2F1",
-    "surface3": "#E7EAE8",
-    "ink": "#121715",
-    "ink2": "#3B4541",
-    "muted": "#5C6662",
-    "faint": "#5F6965",
-    "line": "#E4E7E5",
-    "lineStrong": "#D3D8D5",
-    "accent": "#0B3D2E",
-    "accentHover": "#082E22",
-    "accentSoft": "#E8F0EC",
-    "accentMid": "#1F6B4F",
-    "primaryBtn": "#14201B",
-    "primaryBtnHover": "#0B3D2E",
+    "surface2": "#F2F2F3",
+    "surface3": "#E8E7E3",
+    "ink": "#17191C",
+    "ink2": "#3E4A45",
+    "muted": "#5C606A",
+    "faint": "#777B86",
+    "line": "#E8E7E3",
+    "lineStrong": "#D9D8D4",
+    "accent": "#17191C",
+    "accentHover": "#17191C",
+    "accentSoft": "#FBE1D1",
+    "accentMid": "#5D2A1A",
+    "primaryBtn": "#17191C",
+    "primaryBtnHover": "#2A2D32",
     "ok": "#1B6B45",
-    "okSoft": "#E6F3EC",
-    "warn": "#9A4A1C",
-    "warnSoft": "#FBEDE3",
-    "err": "#B42318",
-    "errSoft": "#FDECEA"
+    "okSoft": "#E7F2EC",
+    "warn": "#5D2A1A",
+    "warnSoft": "#FBE1D1",
+    "err": "#9B2C2C",
+    "errSoft": "#F8E8E8"
   },
   "type": {
     "font": "Inter, ui-sans-serif, system-ui, sans-serif",
+    "fontHeading": "Source Serif 4, Georgia, ui-serif, serif",
     "fontMono": "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace",
     "fontFeatures": "\"cv11\", \"ss01\", \"tnum\"",
     "xs": "12px",
@@ -49,21 +50,21 @@
     "7": "48px"
   },
   "radius": {
-    "sm": "8px",
-    "md": "10px",
-    "lg": "12px",
-    "xl": "16px",
-    "card": "16px",
-    "control": "10px",
-    "menu": "14px",
+    "sm": "14px",
+    "md": "16px",
+    "lg": "19px",
+    "xl": "22px",
+    "card": "24px",
+    "control": "999px",
+    "menu": "16px",
     "pill": "999px"
   },
   "shadow": {
     "0": "none",
-    "1": "0 1px 2px rgba(18, 23, 21, 0.04), 0 0 0 1px rgba(18, 23, 21, 0.05)",
-    "2": "0 1px 2px rgba(18, 23, 21, 0.05), 0 12px 32px -16px rgba(18, 23, 21, 0.22), 0 0 0 1px rgba(18, 23, 21, 0.05)",
-    "3": "0 4px 8px -2px rgba(18, 23, 21, 0.06), 0 16px 40px -12px rgba(18, 23, 21, 0.18), 0 0 0 1px rgba(18, 23, 21, 0.06)",
-    "frost": "rgba(255, 255, 255, 0.82)"
+    "1": "0 0 0 1px #E8E7E3",
+    "2": "0 0 0 1px #E8E7E3",
+    "3": "0 18px 40px -24px rgba(23, 25, 28, 0.28), 0 0 0 1px #E8E7E3",
+    "frost": "rgba(255, 255, 255, 0.92)"
   },
   "motion": {
     "ease": "160ms cubic-bezier(0.2, 0.8, 0.2, 1)",
@@ -71,8 +72,8 @@
     "reducedMotion": "Disable animation and transition when prefers-reduced-motion is reduce."
   },
   "meta": {
-    "version": "v6",
-    "sourceOfTruth": "signops-designer/tokens",
-    "notes": "Logo A green palette. Pills and soft radii allowed. Inter + JetBrains Mono self-hosted. One tenant, one identity provider."
+    "version": "steep",
+    "sourceOfTruth": "signops-site src/index.css",
+    "notes": "Ink, paper, fog, mist, peach, and sienna from the SignOps site. Inter and Source Serif 4. Pill controls and 24px cards."
   }
 }

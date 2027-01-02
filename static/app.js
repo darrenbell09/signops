@@ -175,7 +175,7 @@ initSignatures({
     $("#classicTemplateLayout").hidden = true;
     document.body.classList.add("designer-open");
     activateTab("template");
-    openVisualDesigner(blank ? { visual_json: blankDocument() } : { startWithGallery: true });
+    openVisualDesigner(blank ? { visual_json: blankDocument() } : { starter: true });
   },
   users: (id) => filterPeople("template", id),
   duplicate: async ([body, detach]) => {
@@ -267,7 +267,7 @@ function setSessionUnlocked(unlocked) {
   $("#coverageMeta").hidden = !unlocked;
   if (!unlocked) {
     closePalette();
-    if (state.org) $("#orgName").textContent = "IT-controlled signatures";
+    if (state.org) $("#orgName").textContent = "Company signatures";
     clearDashboard();
     clearGuide();
     clearSignatures();
@@ -654,8 +654,8 @@ async function refreshTemplatePreview() {
       ? "Raw HTML"
       : "Classic layout";
   meta.textContent = variant === "compact"
-    ? `${mode} · Alex Sample (sample data) · Compact reply`
-    : `${mode} · Alex Sample (sample data) · Full`;
+    ? `${mode} · Julia Tan (sample data) · Compact reply`
+    : `${mode} · Julia Tan (sample data) · Full`;
   card.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
     // Live form draft always uses the fixed sample person so toggles update before save.
@@ -744,7 +744,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
     renderPeopleFilters();
     setStatus(makeDefault
       ? "Template saved and set as the org default. Nobody's stored template changed; review pending drift on Assignment rules."
-      : "Template saved. Layout remains IT-locked.", "ok");
+      : "Template saved. Layout remains locked for admins.", "ok");
     if (state.rulesEnabled) loadRules();
     refreshTemplatePreview();
   } catch (err) {
@@ -757,7 +757,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
 // The open designer holds the template it saves to, independent of the Classic form.
 let designer = { id: null, dirty: false, close() {} };
 
-async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
+async function openVisualDesigner({ startWithGallery = false, starter = false, ...draft } = {}) {
   const root = $("#builderRoot");
   const form = $("#templateForm");
   const id = Number(form?.id?.value) || null;
@@ -775,6 +775,7 @@ async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
     designer = openDesigner(root, lib, {
       tpl,
       gallery: startWithGallery,
+      starter,
       read: () => state,
       upload: (file) => uploadAsset(file, false),
       close: async (opts = {}) => {
@@ -893,7 +894,7 @@ function filteredPeople() {
 function fillPreviewEmployeeSelect(keepValue) {
   const select = $("#previewEmployee");
   const keep = keepValue === undefined ? select.value : keepValue;
-  select.replaceChildren(option(SAMPLE_VALUE, "Sample employee (Alex Sample)"));
+  select.replaceChildren(option(SAMPLE_VALUE, "Sample employee (Julia Tan)"));
   if (state.employees.length) {
     select.append(option("", "Select an employee…"));
     for (const emp of state.employees) {
@@ -1099,7 +1100,7 @@ async function openSharedMailbox(emp, opener) {
   const syncModes = [
     ["auto", "Auto — unlicensed disabled accounts may sync as shared; existing people are never promoted."],
     ["exclude", "Exclude — never treat as shared from directory sync."],
-    ["force", "Force — keep as shared when seen in Microsoft 365 (IT override)."],
+    ["force", "Force — keep as shared when seen in Microsoft 365 (admin override)."],
   ];
   for (const [value, label] of syncModes) {
     const opt = el("option", label, "", { value });
@@ -1779,7 +1780,7 @@ async function startSignIn() {
     $("#whoami").hidden = false;
     setSessionUnlocked(true);
     await loadAll();
-    if (me.role !== "admin") setStatus("You have read-only access. Ask an IT admin if you need to make changes.");
+    if (me.role !== "admin") setStatus("You have read-only access. Ask an administrator if you need to make changes.");
     return true;
   }
   window.location.replace("/login");

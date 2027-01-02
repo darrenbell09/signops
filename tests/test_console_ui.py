@@ -359,8 +359,10 @@ def test_console_ux_critique_structure():
     assert "animation: fade" not in css  # tab switches must not wash out mid-fade
     assert "@font-face" in css and "Inter" in css and "JetBrains Mono" in css
     assert "font-display: swap" in css
-    assert "ui-serif" not in css and "var(--display)" not in css
-    assert "--so-accent: #0B3D2E" in css and "--so-bg: #F5F6F5" in css
+    assert "Source Serif 4" in css and "var(--so-font-heading)" in css
+    assert "--so-accent: #17191C" in css and "--so-bg: #FFFFFF" in css
+    assert "--so-bg-tint: #FAFAFB" in css
+    assert "background: var(--bg-tint)" in css
     assert "--accent: var(--so-accent)" in css and "--bg: var(--so-bg)" in css
     assert "--label: var(--so-ink-2)" in css  # form labels stay neutral; green is for interactive only
     assert "color: var(--label)" in css
@@ -385,7 +387,7 @@ def test_console_ux_critique_structure():
     assert 'placeholder="Book a demo"' in html
     assert "Copy instructions" in html
     assert 'id="assignDepartment"' in html
-    assert "Centralized IT rollout (no end-user action)" in html
+    assert "Centralized rollout (no end-user action)" in html
     assert "Manual fallback (export-only / no connector)" in html
     assert 'id="downloadManifest"' in html and "renderRolloutConnectors" in app
     assert "licensed users" in html.lower() or "licensed user" in html.lower()
@@ -401,12 +403,13 @@ def test_console_ux_critique_structure():
     for name in (
         "inter-latin-opsz-normal.woff2",
         "jetbrains-mono-latin-wght-normal.woff2",
+        "source-serif-4-latin-wght-normal.woff2",
         "LICENSE.txt",
     ):
         assert (fonts_dir / name).is_file(), name
     license_text = (fonts_dir / "LICENSE.txt").read_text()
     assert "Open Font License" in license_text
-    assert "Inter" in license_text and "JetBrains Mono" in license_text
+    assert "Inter" in license_text and "JetBrains Mono" in license_text and "Source Serif 4" in license_text
     # Do not assert README.md: CI removes docs/README before pytest so docs-only PRs can skip.
 
 
@@ -424,7 +427,7 @@ def test_template_draft_preview_uses_sample_person(env, world):
     )
     assert r.status_code == 200, r.text
     data = r.json()
-    assert "Alex" in data["html"] and data["preview_html"]
+    assert "Julia" in data["html"] and data["preview_html"]
     assert "Book a demo" in data["html"]
     assert data["employee_id"] == 0
 

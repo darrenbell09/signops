@@ -1,4 +1,11 @@
-/* Self-hosted Inter + JetBrains Mono (SIL OFL 1.1). CSP font-src 'self' — no third-party font requests. */
+/* Self-hosted Inter, Source Serif 4, and JetBrains Mono (SIL OFL 1.1). CSP font-src 'self'. */
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/static/fonts/source-serif-4-latin-wght-normal.woff2") format("woff2");
+}
 @font-face {
   font-family: "Inter";
   font-style: normal;
@@ -16,30 +23,31 @@
 
 /* tokens:start — from signops-designer tokens (static/tokens/); keep identical to static/tokens.json. */
 :root {
-  --so-bg: #F5F6F5;
-  --so-bg-tint: #F0F2F1;
+  --so-bg: #FFFFFF;
+  --so-bg-tint: #FAFAFB;
   --so-surface: #FFFFFF;
-  --so-surface-2: #F0F2F1;
-  --so-surface-3: #E7EAE8;
-  --so-ink: #121715;
-  --so-ink-2: #3B4541;
-  --so-muted: #5C6662;
-  --so-faint: #5F6965;
-  --so-line: #E4E7E5;
-  --so-line-strong: #D3D8D5;
-  --so-accent: #0B3D2E;
-  --so-accent-hover: #082E22;
-  --so-accent-soft: #E8F0EC;
-  --so-accent-mid: #1F6B4F;
-  --so-primary-btn: #14201B;
-  --so-primary-btn-hover: #0B3D2E;
+  --so-surface-2: #F2F2F3;
+  --so-surface-3: #E8E7E3;
+  --so-ink: #17191C;
+  --so-ink-2: #3E4A45;
+  --so-muted: #5C606A;
+  --so-faint: #777B86;
+  --so-line: #E8E7E3;
+  --so-line-strong: #D9D8D4;
+  --so-accent: #17191C;
+  --so-accent-hover: #17191C;
+  --so-accent-soft: #FBE1D1;
+  --so-accent-mid: #5D2A1A;
+  --so-primary-btn: #17191C;
+  --so-primary-btn-hover: #2A2D32;
   --so-ok: #1B6B45;
-  --so-ok-soft: #E6F3EC;
-  --so-warn: #9A4A1C;
-  --so-warn-soft: #FBEDE3;
-  --so-err: #B42318;
-  --so-err-soft: #FDECEA;
+  --so-ok-soft: #E7F2EC;
+  --so-warn: #5D2A1A;
+  --so-warn-soft: #FBE1D1;
+  --so-err: #9B2C2C;
+  --so-err-soft: #F8E8E8;
   --so-font: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --so-font-heading: "Source Serif 4", "Georgia", ui-serif, serif;
   --so-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --so-font-features: "cv11", "ss01", "tnum";
   --so-text-xs: 12px;
@@ -59,19 +67,19 @@
   --so-space-5: 24px;
   --so-space-6: 32px;
   --so-space-7: 48px;
-  --so-radius-sm: 8px;
-  --so-radius-md: 10px;
-  --so-radius-lg: 12px;
-  --so-radius-xl: 16px;
-  --so-radius-card: 16px;
-  --so-radius-control: 10px;
-  --so-radius-menu: 14px;
+  --so-radius-sm: 14px;
+  --so-radius-md: 16px;
+  --so-radius-lg: 19px;
+  --so-radius-xl: 22px;
+  --so-radius-card: 24px;
+  --so-radius-control: 999px;
+  --so-radius-menu: 16px;
   --so-radius-pill: 999px;
   --so-shadow-0: none;
-  --so-shadow-1: 0 1px 2px rgba(18, 23, 21, 0.04), 0 0 0 1px rgba(18, 23, 21, 0.05);
-  --so-shadow-2: 0 1px 2px rgba(18, 23, 21, 0.05), 0 12px 32px -16px rgba(18, 23, 21, 0.22), 0 0 0 1px rgba(18, 23, 21, 0.05);
-  --so-shadow-3: 0 4px 8px -2px rgba(18, 23, 21, 0.06), 0 16px 40px -12px rgba(18, 23, 21, 0.18), 0 0 0 1px rgba(18, 23, 21, 0.06);
-  --so-frost: rgba(255, 255, 255, 0.82);
+  --so-shadow-1: 0 0 0 1px #E8E7E3;
+  --so-shadow-2: 0 0 0 1px #E8E7E3;
+  --so-shadow-3: 0 18px 40px -24px rgba(23, 25, 28, 0.28), 0 0 0 1px #E8E7E3;
+  --so-frost: rgba(255, 255, 255, 0.92);
   --so-ease: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --so-spring: 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -101,7 +109,7 @@
   --so-primary-btn-text: #FFFFFF;
   --so-btn-secondary-bg: var(--so-surface);
   --so-btn-secondary-bg-hover: var(--so-surface-2);
-  /* Basecoat / shadcn aliases — keep primary buttons on SignOps green, not blank white. */
+  /* Basecoat / shadcn aliases — keep primary buttons on the ink fill, not blank white. */
   --primary: var(--so-primary-btn);
   --primary-foreground: var(--so-primary-btn-text);
   --color-primary: var(--so-primary-btn);
@@ -132,7 +140,7 @@
   --shadow: var(--elev-2);
   --label: var(--so-ink-2);
   --line-strong: var(--so-line-strong);
-  --hover: rgba(18, 23, 21, 0.045);
+  --hover: rgba(23, 25, 28, 0.045);
   --badge-ok: var(--so-ok-soft);
   --badge-warn: var(--so-warn-soft);
   --badge-err: var(--so-err-soft);
@@ -166,9 +174,8 @@ html.dark, html.dark :root, :root:where(.dark) { color-scheme: dark; }
     --so-faint: #8A9693;
     --so-line: #2E393C;
     --so-line-strong: #4A5558;
-    /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
-    --so-accent-text: #7CC3A2;
-    --so-accent-text-hover: #9FD4BC;
+    --so-accent-text: #F2F4F3;
+    --so-accent-text-hover: #FFFFFF;
     --so-badge-muted-bg: var(--so-surface-3);
     --so-badge-muted-text: var(--so-ink-2);
     --so-primary-btn: #F2F4F3;
@@ -196,9 +203,8 @@ html.dark, :root.dark {
   --so-faint: #8A9693;
   --so-line: #2E393C;
   --so-line-strong: #4A5558;
-  /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
-  --so-accent-text: #7CC3A2;
-  --so-accent-text-hover: #9FD4BC;
+  --so-accent-text: #F2F4F3;
+  --so-accent-text-hover: #FFFFFF;
   --so-badge-muted-bg: var(--so-surface-3);
   --so-badge-muted-text: var(--so-ink-2);
   --so-primary-btn: #F2F4F3;
@@ -216,7 +222,7 @@ html.dark, :root.dark {
 }
 
 * { box-sizing: border-box; }
-html { min-height: 100%; }
+html { min-height: 100%; background: var(--bg-tint); }
 body {
   margin: 0;
   min-height: 100vh;
@@ -224,7 +230,7 @@ body {
   font-feature-settings: var(--so-font-features);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
-  background: var(--bg);
+  background: var(--bg-tint);
   accent-color: var(--accent);
   -webkit-font-smoothing: antialiased;
 }
@@ -239,6 +245,7 @@ strong { font-weight: 600; }
   grid-template-columns: var(--nav-w) minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100vh;
+  --nav-panel-top: var(--top-h);
 }
 .top {
   grid-column: 1 / -1;
@@ -257,8 +264,14 @@ strong { font-weight: 600; }
   box-shadow: 0 1px 0 var(--line);
 }
 .brand { display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
+.nav-menu {
+  display: none; align-items: center; justify-content: center;
+  min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--so-radius-pill);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 600;
+  box-shadow: var(--elev-1); cursor: pointer;
+}
 .mark { width: 32px; height: 32px; flex: none; display: block; border-radius: 7px; }
-.brand-name { margin: 0; font-weight: 600; font-size: 15px; letter-spacing: -0.03em; line-height: 1.25; }
+.brand-name { margin: 0; font-family: var(--so-font-heading); font-weight: 400; font-size: 18px; letter-spacing: -0.03em; line-height: 1.25; }
 .brand-tag { margin: 0; color: var(--so-faint); opacity: 1; font-size: var(--text-xs); line-height: 1.35; }
 .top-actions, .top-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }
 
@@ -293,7 +306,7 @@ strong { font-weight: 600; }
 .nav-label { margin: 0 0 var(--space-1); padding: 0 10px; font-size: var(--text-xs); font-weight: 500; color: var(--so-faint); }
 .tab {
   display: flex; align-items: center; gap: 10px; width: 100%;
-  padding: 7px 10px; border: 0; border-radius: 6px; background: transparent;
+  padding: 7px 12px; border: 0; border-radius: var(--so-radius-pill); background: transparent;
   color: var(--label); font: inherit; font-size: var(--text-sm); font-weight: 500;
   text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer;
   transition: background-color var(--ease), color var(--ease), transform var(--spring);
@@ -336,7 +349,7 @@ main.shell { display: block; min-height: 0; } /* /setup and /login have no conso
 .subtab.active { background: var(--surface); color: var(--ink); box-shadow: var(--elev-1); }
 
 /* ---- Type ---- */
-h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+h1, h2, h3 { font-family: var(--so-font-heading); font-weight: 400; letter-spacing: -0.02em; line-height: 1.25; }
 h1 { margin: 0 0 6px; font-size: var(--text-xl); letter-spacing: -0.035em; }
 h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-lg); }
 h3 { font-size: var(--text-md); }
@@ -364,7 +377,7 @@ input, textarea, select {
   transition: border-color var(--ease), box-shadow var(--ease);
 }
 input:hover, textarea:hover, select:hover { border-color: rgba(17, 24, 28, 0.24); }
-input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16); }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(23, 25, 28, 0.12); }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--accent); box-shadow: none; }
 /* Basecoat zeroes borders and remaps --accent to a surface; draw a normal checkbox. */
 input[type="checkbox"], input[type="radio"] {
@@ -417,7 +430,7 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: var(--control); padding: 0 14px; border: 0; border-radius: var(--so-radius-control);
-  background: var(--so-btn-secondary-bg); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(17, 24, 28, 0.05);
+  background: var(--so-btn-secondary-bg); box-shadow: 0 0 0 1px var(--line);
   color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 500; line-height: 1.2;
   text-decoration: none; cursor: pointer;
   transition: background-color var(--ease), box-shadow var(--ease), color var(--ease), transform var(--spring);
@@ -426,7 +439,7 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
 .btn.primary {
   background: var(--so-primary-btn); background-color: var(--so-primary-btn);
   color: var(--so-primary-btn-text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16);
+  box-shadow: none;
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--so-primary-btn-hover); background-color: var(--so-primary-btn-hover);
@@ -444,7 +457,7 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
   background-color: var(--so-primary-btn);
   color: var(--so-primary-btn-text);
   opacity: 0.5;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(17, 24, 28, 0.16);
+  box-shadow: none;
 }
 .link { border: 0; background: none; padding: 0; color: var(--so-accent-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; text-align: left; }
 .link:hover { color: var(--so-accent-text-hover); }
@@ -464,7 +477,7 @@ fieldset.checks > p { flex-basis: 100%; margin: 0; }
 .auth-form, #signinBox {
   max-width: 440px; margin: 8vh auto 0; padding: var(--space-6);
   display: grid; gap: var(--space-4); justify-items: start;
-  background: var(--surface); border-radius: 12px; box-shadow: var(--elev-2);
+  background: var(--surface); border-radius: var(--so-radius-card); box-shadow: var(--elev-2);
 }
 .auth-form > label, .auth-form > .btn { width: 100%; }
 .auth-form > label { font-size: var(--text-md); gap: var(--space-2); }
@@ -476,7 +489,7 @@ body.is-locked .console-nav { pointer-events: none; }
 
 /* ---- Surfaces ---- */
 .card-list { margin-top: var(--space-4); display: grid; gap: var(--space-3); padding: 0; list-style: none; }
-.card { border-radius: var(--radius); padding: var(--space-4) 20px; background: var(--surface); box-shadow: var(--elev-1); }
+.card { border-radius: var(--so-radius-card); padding: var(--space-4) 20px; background: var(--surface); box-shadow: var(--elev-1); }
 .card strong { display: block; margin-bottom: 4px; }
 .card .section-head { margin-bottom: 6px; }
 .card .section-head strong { margin: 0; }
@@ -684,7 +697,7 @@ dialog.drawer[open] { animation-name: slide-in; }
 }
 
 /* Standalone first-run page (/setup), which renders <main class="shell"> and links only this file. */
-main.shell { display: block; min-height: 0; width: calc(100% - 32px); padding: 40px; background: var(--surface); border-radius: 12px; box-shadow: var(--elev-2); }
+main.shell { display: block; min-height: 0; width: calc(100% - 32px); padding: 40px; background: var(--surface); border-radius: var(--so-radius-card); box-shadow: var(--elev-2); }
 main.shell form { display: grid; gap: var(--space-4); justify-items: start; margin-top: var(--space-5); }
 main.shell form > label { width: 100%; }
 main.shell form > p { margin: 0; }
@@ -705,14 +718,21 @@ main.shell #shownToken { overflow-wrap: anywhere; }
   .template-layout { grid-template-columns: 1fr; }
   .template-live-preview { position: static; }
 }
+@media (max-width: 1024px) {
+  .nav-menu { display: inline-flex; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .console-nav { display: none; }
+  .shell.nav-open .console-nav {
+    display: flex; position: fixed; z-index: 20;
+    top: var(--nav-panel-top, var(--top-h)); left: 0; right: 0; bottom: 0;
+    height: calc(100dvh - var(--nav-panel-top, var(--top-h))); padding: var(--space-4);
+    background: var(--bg); overflow-y: auto;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  main { min-width: 0; }
+}
 @media (max-width: 860px) {
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
   .top { position: static; padding: 10px var(--space-4); flex-wrap: wrap; }
-  .console-nav { position: static; height: auto; flex-direction: row; gap: 4px; padding: var(--space-2); overflow-x: auto; }
-  .nav-group { flex-direction: row; }
-  .nav-group.end { margin-top: 0; }
-  .nav-label { display: none; }
-  .tab { width: auto; }
   main { padding: var(--space-5) var(--space-4) 48px; }
   .asset-paths { grid-template-columns: 1fr; }
   .asset-divider { height: 1px; }

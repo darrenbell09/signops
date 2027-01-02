@@ -124,8 +124,8 @@ def test_connect_module_has_chooser_and_fail_closed_google_disable():
     connect_css = css[connect_start:connect_end]
     assert "opacity" not in connect_css
     assert "is-done" in css and "is-current" in css and "is-upcoming" in css
-    assert "#5F6965" in css
-    assert "#0B3D2E" in connect_css
+    assert "var(--so-faint)" in connect_css
+    assert "var(--so-ink)" in connect_css
     assert "var(--so-ink-2)" in css or "var(--ink-2)" in css
     assert "border-radius: 10px" in css
     assert "width: 100%" in connect_css  # script header/body edge-to-edge

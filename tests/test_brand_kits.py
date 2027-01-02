@@ -348,6 +348,8 @@ def test_preferred_username_on_other_domain_gets_that_brand(addin_brand):
 
 
 def test_compact_and_preview_preserve_resolved_brand(env):
+    tpl = env.get("/api/templates", headers=AUTH).json()[0]
+    assert env.patch(f"/api/templates/{tpl['id']}", headers=AUTH, json={"editor_mode": "classic"}).status_code == 200
     emp = _import_person(env, email="ada@brand.example")
     kit = _kit(
         env, name="CompactKit", brand_name="Compact Brand",
@@ -577,6 +579,8 @@ def test_render_time_fallback_for_corrupted_kit_fields(env):
 def test_brand_name_is_html_escaped(env):
     from tests.image_fixtures import png
 
+    tpl = env.get("/api/templates", headers=AUTH).json()[0]
+    assert env.patch(f"/api/templates/{tpl['id']}", headers=AUTH, json={"editor_mode": "classic"}).status_code == 200
     emp = _import_person(env, email="x@escape.example")
     # brand_name is logo alt text — need a logo for it to appear in HTML.
     up = env.post(

@@ -28,7 +28,7 @@ def test_dashboard_is_the_landing_screen():
     assert "ov-sample-pill" in code("dashboard.js")
     assert "ov-col-right" in code("dashboard.js")
     assert "Enable a delivery channel before reviewing rollout." in code("dashboard.js")
-    assert "Alex Sample" in code("dashboard.js")
+    assert "Julia Tan" in code("dashboard.js")
     assert "/api/templates/" in code("dashboard-panels.js")
     panels = code("dashboard-panels.js")
     assert "fmtAudit" in panels and "parseTs" in panels
@@ -103,7 +103,7 @@ def test_delivery_channels_follow_the_tenant_provider():
 
 def test_faint_text_uses_the_aa_token():
     css = read("styles.css")
-    assert "--so-faint: #5F6965" in css
+    assert "--so-faint: #777B86" in css
     assert "color: var(--so-faint)" in css
     assert ".btn.primary:disabled" in css
     disabled = css.split(".btn.primary:disabled", 1)[1][:280]

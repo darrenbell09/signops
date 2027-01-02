@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import stat
+import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -55,6 +56,29 @@ ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("signops.main")
 STATIC = ROOT / "static"
 
+_startup_lock = threading.Lock()
+_startup_done = False
+_scheduler = None
+
+
+def defer_startup() -> bool:
+    """Vercel runs lifespan during cold start. Open the database on the first request instead."""
+    return bool(os.environ.get("VERCEL"))
+
+
+def ensure_started() -> None:
+    """Create the schema and sample data once, before the first request is handled."""
+    global _startup_done, _scheduler
+    if _startup_done:
+        return
+    with _startup_lock:
+        if _startup_done:
+            return
+        on_startup()
+        _scheduler = scheduler.start(dbmod.SessionLocal)
+        _startup_done = True
+
+
 def on_startup() -> None:
     init_db()
     from app.config import get_settings as cached_settings
@@ -99,14 +123,18 @@ def on_startup() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Same work as the former @app.on_event("startup") hook (sync, run once before serving).
-    on_startup()
-    # Scheduled directory sync: off unless DIRECTORY_SYNC_SCHEDULE_MINUTES/_PROVIDERS are set.
-    sched = scheduler.start(dbmod.SessionLocal)
+    # On Vercel that work waits for the first request, so a cold start does not open the database.
+    global _startup_done, _scheduler
+    if not defer_startup():
+        ensure_started()
     try:
         yield
     finally:
-        if sched is not None:
-            sched.stop()
+        if _scheduler is not None:
+            _scheduler.stop()
+            _scheduler = None
+        # The next lifespan in this process (tests start the app once per case) must boot again.
+        _startup_done = False
         install_key.flush_held_back()  # held-back log counts aren't lost at shutdown
 
 
@@ -121,6 +149,22 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+class StartOnFirstRequestMiddleware:
+    """Open the database on the first Vercel request without wrapping the body stream.
+
+    BaseHTTPMiddleware reads the request body itself, which breaks the chunked upload cap.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket") and defer_startup():
+            ensure_started()
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(StartOnFirstRequestMiddleware)
 app.add_middleware(UploadLimitMiddleware)  # 413 while the body streams in, before parsing
 app.add_middleware(HostAllowlistMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)  # outermost: every response, incl. host refusals
@@ -1743,9 +1787,11 @@ def preview_template_override(
 
 
 SAMPLE_PERSON = dict(
-    email="alex.sample@example.com", first_name="Alex", last_name="Sample", job_title="Product Lead",
-    department="Product", phone="+1 555 0100", mobile="+1 555 0101", linkedin_url="https://www.linkedin.com/in/example",
-    x_url="https://x.com/example", photo_url="",
+    email="julia@brightharbor.example", first_name="Julia", last_name="Tan", job_title="Head of Partnerships",
+    department="Partnerships", phone="+1 555 010 0142", mobile="+1 555 010 0143",
+    linkedin_url="https://www.linkedin.com/in/example",
+    x_url="https://x.com/example", photo_url="/static/designer/assets/people/julia-tan.jpg",
+    company="Bright Harbor",
 )
 
 
@@ -1761,7 +1807,10 @@ def _preview_person(
         if not emp or emp.organization_id != org.id or not emp.active:
             raise HTTPException(404, "Employee not found")
         return emp
-    return models.Employee(organization_id=org.id, **SAMPLE_PERSON)
+    person = models.Employee(organization_id=org.id, **{k: v for k, v in SAMPLE_PERSON.items() if k != "photo_url"})
+    from app.sample_assets import sample_public_url
+    person.photo_url = sample_public_url(db, org, SAMPLE_PERSON["photo_url"])
+    return person
 
 
 def _match_local_asset(src: str, assets: list[models.Asset], public_base_url: str) -> models.Asset | None:
@@ -1973,7 +2022,11 @@ def template_draft_preview(
     if mode == "visual" and payload.visual_json:
         from app import visual as visual_mod
         try:
-            doc = visual_mod.parse_visual_json(payload.visual_json)
+            raw_doc = json.loads(payload.visual_json) if isinstance(payload.visual_json, str) else payload.visual_json
+            if isinstance(raw_doc, dict):
+                from app.sample_assets import rewrite_sample_images
+                raw_doc = rewrite_sample_images(db, org, raw_doc)
+            doc = visual_mod.parse_visual_json(raw_doc)
             services._reject_cross_org_refs(db, org, doc)
             services.compile_template_bodies(db, org, draft, doc)
         except Exception as exc:

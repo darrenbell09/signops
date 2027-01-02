@@ -99,7 +99,7 @@ def test_directory_endpoints_disabled_without_it_sign_in(client):
     _mark_complete()
     res = client.get("/api/directory/status")
     assert res.status_code == 503
-    assert "IT sign-in" in res.json()["detail"]
+    assert "Admin sign-in" in res.json()["detail"]
     assert client.post("/api/directory/sync/m365").status_code == 503
 
 

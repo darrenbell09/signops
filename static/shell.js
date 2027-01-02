@@ -57,8 +57,33 @@ function goCanonical(go, name) {
   go(name);
 }
 
+function setNavOpen(open) {
+  const shell = $(".shell");
+  const button = $("#navMenu");
+  if (!shell || !button) return;
+  shell.classList.toggle("nav-open", open);
+  button.setAttribute("aria-expanded", String(open));
+  if (open) {
+    const top = $(".top")?.getBoundingClientRect().bottom || 0;
+    shell.style.setProperty("--nav-panel-top", `${Math.max(0, Math.round(top))}px`);
+  }
+}
+
 export function initShell(go) {
-  for (const b of $$("[data-tab]")) b.addEventListener("click", () => goCanonical(go, b.dataset.tab));
+  const menu = $("#navMenu");
+  if (menu) {
+    menu.addEventListener("click", () => setNavOpen(!$(".shell").classList.contains("nav-open")));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setNavOpen(false);
+    });
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 1024) setNavOpen(false);
+    });
+  }
+  for (const b of $$("[data-tab]")) b.addEventListener("click", () => {
+    setNavOpen(false);
+    goCanonical(go, b.dataset.tab);
+  });
   const follow = () => {
     const name = routeFromHash(location.hash, knownRoutes());
     if (name) go(name);
@@ -75,7 +100,7 @@ export function revealConsole(orgName) {
   document.body.classList.remove("is-locked");
   $(".console-nav").inert = false;
   $$(".subnav").forEach(moveIndicator);
-  $("#orgName").textContent = orgName || "IT-controlled signatures";
+  $("#orgName").textContent = orgName || "Company signatures";
 }
 
 // One command per destination; sub-tabs are labelled with their section.

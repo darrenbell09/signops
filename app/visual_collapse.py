@@ -94,11 +94,19 @@ def _emit_all(node: _Node, out: list[str]) -> None:
     out.append(node.close)
 
 
+def _layout_column(td: _Node) -> bool:
+    """Layout columns carry a width. Icon badges also set height and must stay square."""
+    opened = td.open
+    if "so-badge" in opened or re.search(r'\sheight="', opened, re.I):
+        return False
+    return bool(_WIDTH_ATTR.search(opened))
+
+
 def _expand_tr(node: _Node, full_width: int) -> None:
     if node.tag == "tr":
         tds = [k for k in node.kids if isinstance(k, _Node) and k.tag == "td" and not k.sep]
         seps = [k for k in node.kids if isinstance(k, _Node) and k.tag == "td" and k.sep]
-        if len(tds) == 1 and not seps and _WIDTH_ATTR.search(tds[0].open):
+        if len(tds) == 1 and not seps and _layout_column(tds[0]):
             tds[0].open = _WIDTH_ATTR.sub(f' width="{full_width}"', tds[0].open, count=1)
             tds[0].open = _WIDTH_STYLE.sub(rf"\g<1>{full_width}px", tds[0].open, count=1)
     for kid in node.kids:

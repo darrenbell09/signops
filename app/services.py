@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+from pathlib import Path
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -26,6 +28,8 @@ from app.schemas import (
 )
 from app.signature_html import sanitize_signature
 from app.visual_assets import reject_cross_org_refs as _reject_cross_org_refs
+
+log = logging.getLogger("signops.services")
 
 
 def audit(
@@ -88,9 +92,9 @@ def get_or_bootstrap_org(db: Session) -> models.Organization:
     db.flush()
     template = models.SignatureTemplate(
         organization_id=org.id,
-        name="Company standard",
+        name="Portrait and campaign",
         layout="classic",
-        show_photo=False,
+        show_photo=True,
         show_logo=True,
         cta_label="",
         cta_url="",
@@ -100,9 +104,60 @@ def get_or_bootstrap_org(db: Session) -> models.Organization:
         locked=True,
         legal_notice_id=legal.id,
         is_default=True,
+        editor_mode="visual",
     )
     db.add(template)
+    db.flush()
+    org.website_url = "https://brightharbor.example"
+    from app.sample_assets import install_sample, sample_public_url
+    try:
+        apply_template_visual_fields(
+            db, org, template, {"editor_mode": "visual", "starter_layout": "classic"}, creating=True,
+        )
+        logo_ref = install_sample(db, org, "/static/designer/assets/logos/bright-harbor.svg")
+        logo = (
+            db.query(models.Asset)
+            .filter(models.Asset.organization_id == org.id, models.Asset.provider_ref == logo_ref.removeprefix("/assets/"))
+            .one()
+        )
+        org.logo_asset_id = logo.id
+        # Photo is installed so the sample preview can show Julia Tan.
+        sample_public_url(db, org, "/static/designer/assets/people/julia-tan.jpg")
+        _seed_sample_signatures(db, org, legal.id)
+    except OSError:
+        # A read-only asset directory must not stop the install from booting.
+        log.warning("sample images could not be copied into the asset store")
     audit(db, org.id, "bootstrap", "Created default org, legal notice, and template")
+    return org
+
+
+def _seed_sample_signatures(db: Session, org: models.Organization, legal_id: int) -> None:
+    """Add the rest of the designer starter set as unused sample signatures."""
+    catalog = json.loads((Path(__file__).resolve().parent / "designer_starters.json").read_text())
+    for key, entry in catalog.items():
+        if key == "classic":
+            continue
+        sample = models.SignatureTemplate(
+            organization_id=org.id,
+            name=str(entry["name"]),
+            layout="classic",
+            show_photo=True,
+            show_logo=True,
+            cta_label="",
+            cta_url="",
+            social_linkedin=True,
+            social_x=False,
+            social_website=True,
+            locked=False,
+            legal_notice_id=legal_id,
+            is_default=False,
+            editor_mode="visual",
+        )
+        db.add(sample)
+        db.flush()
+        apply_template_visual_fields(
+            db, org, sample, {"editor_mode": "visual", "starter_layout": key}, creating=True,
+        )
     db.commit()
     db.refresh(org)
     return org
@@ -1012,7 +1067,8 @@ def apply_template_visual_fields(
     # html_body/compact_html already sanitized by schema when present.
 
     if starter and target == "visual":
-        doc = visual_mod.starter_layout(str(starter))
+        from app.sample_assets import rewrite_sample_images
+        doc = rewrite_sample_images(db, org, visual_mod.designer_starter(str(starter)))
         visual_json = visual_mod.dumps_visual_json(doc)
         data["visual_json"] = visual_json
 
@@ -1057,9 +1113,18 @@ def apply_template_visual_fields(
     if target == "visual":
         raw = visual_json if visual_json is not None else tpl.visual_json
         if starter and not visual_json:
-            doc = visual_mod.starter_layout(str(starter))
+            raw_doc = visual_mod.designer_starter(str(starter))
+        elif isinstance(raw, str):
+            try:
+                raw_doc = json.loads(raw)
+            except json.JSONDecodeError:
+                raw_doc = raw
         else:
-            doc = visual_mod.parse_visual_json(raw)
+            raw_doc = raw
+        if isinstance(raw_doc, dict):
+            from app.sample_assets import rewrite_sample_images
+            raw_doc = rewrite_sample_images(db, org, raw_doc)
+        doc = visual_mod.parse_visual_json(raw_doc)
         # Reject cross-org brand_kit_id / logo_asset_id if present in props (S6).
         _reject_cross_org_refs(db, org, doc)
         tpl.visual_json = visual_mod.dumps_visual_json(doc)

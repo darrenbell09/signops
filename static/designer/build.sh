@@ -4,22 +4,24 @@
 #   SIGNOPS_DESIGNER_SRC=../signops-designer bash static/designer/build.sh
 #                                            rebuild from the pinned commit and compare
 #   ... bash static/designer/build.sh --write  rebuild and replace the committed files
+#   bash static/designer/refresh.sh          pin the latest cursor/designer-freeform-canvas-03d4 and rebuild
 set -euo pipefail
 OUT="$(cd "$(dirname "$0")" && pwd)"
-SHA="0aea28b251c71f97dcb9218a93a750d003191ab0"
+SHA="7ab2654856b85a26618fcef2cbec9b0831e57c09"
 MODE="${1:-}"
 
 fail() { echo "error: $*" >&2; exit 1; }
 
 manifest() {
-  (cd "$1" && find designer.js designer.css LICENSE THIRD_PARTY_NOTICES.md social -type f | LC_ALL=C sort | xargs sha256sum)
+  (cd "$1" && find designer.js designer.css LICENSE THIRD_PARTY_NOTICES.md social contact assets -type f | LC_ALL=C sort | xargs sha256sum)
 }
 
 verify() {
   grep -qx "signops-designer $SHA" "$OUT/PIN.txt" || fail "PIN.txt does not name $SHA"
   grep -q 'SignOpsDesigner' "$OUT/designer.js" || fail "designer.js lacks SignOpsDesigner"
   grep -q '/static/designer/social/' "$OUT/designer.js" || fail "designer.js lacks local icon paths"
-  if grep -qiE '\./assets/social/|@usewaypoint|email-builder|sourceMappingURL|readAsDataURL' "$OUT/designer.js"; then
+  grep -q '/static/designer/contact/' "$OUT/designer.js" || fail "designer.js lacks local contact icon paths"
+  if grep -qiE '\./assets/social/|\./assets/contact/|@usewaypoint|email-builder|sourceMappingURL|readAsDataURL' "$OUT/designer.js"; then
     fail "designer.js contains a forbidden reference"
   fi
   diff <(grep -E '^[0-9a-f]{64}  ' "$OUT/PIN.txt") <(manifest "$OUT") || fail "files differ from PIN.txt"
@@ -45,9 +47,13 @@ cp "$OUT/adapter/signops.ts" "$tmp/src/src/signops.ts"
 grep -v '^//# sourceMappingURL=' "$tmp/src/dist/designer.js" > "$tmp/out/designer.js"
 cp "$tmp/src/dist/designer.css" "$tmp/src/LICENSE" "$tmp/src/THIRD_PARTY_NOTICES.md" "$tmp/out/"
 cp -R "$tmp/src/dist/assets/social" "$tmp/out/social"
+cp -R "$tmp/src/dist/assets/contact" "$tmp/out/contact"
+mkdir "$tmp/out/assets"
+# Template art used by the gallery. Social and contact icons are vendored beside it.
+(cd "$tmp/src/dist/assets" && find . -mindepth 1 -maxdepth 1 ! -name social ! -name contact -exec cp -R {} "$tmp/out/assets/" \;)
 
 if [[ "$MODE" == "--write" ]]; then
-  rm -rf "$OUT/social"
+  rm -rf "$OUT/social" "$OUT/contact" "$OUT/assets"
   cp -R "$tmp/out/." "$OUT/"
   {
     echo "signops-designer $SHA"
@@ -56,7 +62,7 @@ if [[ "$MODE" == "--write" ]]; then
     manifest "$OUT"
   } > "$OUT/PIN.txt"
 else
-  for f in designer.js designer.css LICENSE THIRD_PARTY_NOTICES.md social; do
+  for f in designer.js designer.css LICENSE THIRD_PARTY_NOTICES.md social contact assets; do
     diff -rq "$tmp/out/$f" "$OUT/$f" || fail "$f differs from a clean rebuild"
   done
   echo "Committed designer matches a clean rebuild."

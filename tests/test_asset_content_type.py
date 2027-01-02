@@ -71,7 +71,9 @@ def test_html_named_html_declared_png_is_refused(env):
         r = _upload(env, name, HTML, declared)
         assert r.status_code == 400, (name, r.text)
         assert "PNG, JPEG, GIF or WebP" in r.json()["detail"]
-    assert env.get("/api/assets", headers=AUTH).json() == []
+    names = {item["filename"] for item in env.get("/api/assets", headers=AUTH).json()}
+    assert names
+    assert not any(name.endswith((".html", ".htm")) or name in {"x.png", "logo.png"} for name in names)
 
 
 @pytest.mark.parametrize("name,declared", [("logo.svg", "image/svg+xml"), ("logo.png", "image/png"),

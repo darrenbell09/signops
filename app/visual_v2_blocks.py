@@ -155,7 +155,8 @@ def _social(b: dict, ctx: Ctx) -> str:
                 radius = "border-radius:50%;" if kind == "badge-circle" else ""
                 body = (
                     f'<table role="presentation" cellpadding="0" cellspacing="0"><tr><td class="so-badge" align="center" '
-                    f'width="{size}" height="{size}" bgcolor="{fill}" style="background:{fill};{radius}">'
+                    f'valign="middle" width="{size}" height="{size}" bgcolor="{fill}" '
+                    f'style="background:{fill};{radius}width:{size}px;height:{size}px;line-height:{size}px;">'
                     f'{body}</td></tr></table>'
                 )
             elif kind == "mono":
@@ -245,7 +246,8 @@ def compile_block(b: dict, ctx: Ctx, width: int) -> str:
         h = b["height"]
         return f'<tr><td height="{h}" style="height:{h}px;font-size:1px;line-height:{h}px;">&nbsp;</td></tr>'
     if not body:
-        return ""
+        # Compact replies can omit the visible notice and still need the hidden marker.
+        return after if kind == "legal" else ""
     pad = b["spacing"]["padding"] + b["spacing"]["margin"]
     css += f"padding:{max(pad, 2)}px {pad}px;" if pad else "padding:2px 0;"
     if style["align"] != "left":

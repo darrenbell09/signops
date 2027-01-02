@@ -108,7 +108,7 @@ export function openDesigner(root, lib, ctx) {
     if (emp) view.employeeId = emp.id;
     handle = lib.mountDesigner(mount, {
       document: doc || undefined,
-      startInGallery: !doc,
+      startInGallery: !!ctx.gallery && !ctx.starter,
       name: tpl.name,
       published: !!tpl.id && tpl.editor_mode === "visual",
       useTemplateCta: !!(tpl.cta_label && tpl.cta_url),
@@ -179,7 +179,7 @@ export function openDesigner(root, lib, ctx) {
   }
 
   if (tpl.editor_mode === "raw_html") showRaw();
-  else showVisual(ctx.gallery ? null : readDesign(tpl.visual_json));
+  else showVisual(ctx.gallery || ctx.starter ? null : readDesign(tpl.visual_json));
 
   return {
     get id() { return tpl.id || null; },

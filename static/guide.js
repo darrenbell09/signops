@@ -30,7 +30,7 @@ function chooser() {
   const options = el("div", "", "choices");
   for (const [mode, title, text, cls] of [
     ["easy", "Easy setup", "Brand, logo, licensed users, a default signature and delivery.", "btn primary"],
-    ["advanced", "Advanced setup", "Everything in Easy, plus legal notice, assignment rules, internal mail and IT sign-in.", "btn"],
+    ["advanced", "Advanced setup", "Everything in Easy, plus legal notice, assignment rules, internal mail and admin sign-in.", "btn"],
   ]) {
     const card = el("div", "", "card choice");
     card.append(el("h2", title), el("span", `${stepsFor(mode).length - 1} steps`, "badge"), el("p", text, "meta"),

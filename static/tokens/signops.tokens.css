@@ -1,31 +1,32 @@
-/* SignOps design tokens v6. Source of truth for SignOps console and designer.
-   Load before component styles. Do not edit a copy without updating this file. */
+/* SignOps design tokens. Matched to the SignOps site (Refero Steep).
+   Load before component styles. */
 :root {
-  --so-bg: #F5F6F5;
-  --so-bg-tint: #F0F2F1;
+  --so-bg: #FFFFFF;
+  --so-bg-tint: #FAFAFB;
   --so-surface: #FFFFFF;
-  --so-surface-2: #F0F2F1;
-  --so-surface-3: #E7EAE8;
-  --so-ink: #121715;
-  --so-ink-2: #3B4541;
-  --so-muted: #5C6662;
-  --so-faint: #5F6965;
-  --so-line: #E4E7E5;
-  --so-line-strong: #D3D8D5;
-  --so-accent: #0B3D2E;
-  --so-accent-hover: #082E22;
-  --so-accent-soft: #E8F0EC;
-  --so-accent-mid: #1F6B4F;
-  --so-primary-btn: #14201B;
-  --so-primary-btn-hover: #0B3D2E;
+  --so-surface-2: #F2F2F3;
+  --so-surface-3: #E8E7E3;
+  --so-ink: #17191C;
+  --so-ink-2: #3E4A45;
+  --so-muted: #5C606A;
+  --so-faint: #777B86;
+  --so-line: #E8E7E3;
+  --so-line-strong: #D9D8D4;
+  --so-accent: #17191C;
+  --so-accent-hover: #17191C;
+  --so-accent-soft: #FBE1D1;
+  --so-accent-mid: #5D2A1A;
+  --so-primary-btn: #17191C;
+  --so-primary-btn-hover: #2A2D32;
   --so-ok: #1B6B45;
-  --so-ok-soft: #E6F3EC;
-  --so-warn: #9A4A1C;
-  --so-warn-soft: #FBEDE3;
-  --so-err: #B42318;
-  --so-err-soft: #FDECEA;
+  --so-ok-soft: #E7F2EC;
+  --so-warn: #5D2A1A;
+  --so-warn-soft: #FBE1D1;
+  --so-err: #9B2C2C;
+  --so-err-soft: #F8E8E8;
 
   --so-font: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --so-font-heading: "Source Serif 4", "Georgia", ui-serif, serif;
   --so-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --so-font-features: "cv11", "ss01", "tnum";
   --so-text-xs: 12px;
@@ -47,20 +48,20 @@
   --so-space-6: 32px;
   --so-space-7: 48px;
 
-  --so-radius-sm: 8px;
-  --so-radius-md: 10px;
-  --so-radius-lg: 12px;
-  --so-radius-xl: 16px;
-  --so-radius-card: 16px;
-  --so-radius-control: 10px;
-  --so-radius-menu: 14px;
+  --so-radius-sm: 14px;
+  --so-radius-md: 16px;
+  --so-radius-lg: 19px;
+  --so-radius-xl: 22px;
+  --so-radius-card: 24px;
+  --so-radius-control: 999px;
+  --so-radius-menu: 16px;
   --so-radius-pill: 999px;
 
   --so-shadow-0: none;
-  --so-shadow-1: 0 1px 2px rgba(18, 23, 21, 0.04), 0 0 0 1px rgba(18, 23, 21, 0.05);
-  --so-shadow-2: 0 1px 2px rgba(18, 23, 21, 0.05), 0 12px 32px -16px rgba(18, 23, 21, 0.22), 0 0 0 1px rgba(18, 23, 21, 0.05);
-  --so-shadow-3: 0 4px 8px -2px rgba(18, 23, 21, 0.06), 0 16px 40px -12px rgba(18, 23, 21, 0.18), 0 0 0 1px rgba(18, 23, 21, 0.06);
-  --so-frost: rgba(255, 255, 255, 0.82);
+  --so-shadow-1: 0 0 0 1px #E8E7E3;
+  --so-shadow-2: 0 0 0 1px #E8E7E3;
+  --so-shadow-3: 0 18px 40px -24px rgba(23, 25, 28, 0.28), 0 0 0 1px #E8E7E3;
+  --so-frost: rgba(255, 255, 255, 0.92);
 
   --so-ease: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --so-spring: 160ms cubic-bezier(0.16, 1, 0.3, 1);

@@ -9,7 +9,7 @@ const STEPS = [
   { id: "legal", title: "Legal notice", lede: "The disclaimer added under each signature.", advanced: true, optional: true },
   { id: "rules", title: "Assignment rules", lede: "Give groups or OUs their own signature.", advanced: true, optional: true },
   { id: "internal", title: "Internal mail", lede: "Use a shorter signature, or none, for internal mail in Outlook.", advanced: true, optional: true },
-  { id: "signin", title: "IT sign-in", lede: "Let admins sign in with Microsoft Entra ID or Google.", advanced: true, optional: true },
+  { id: "signin", title: "Admin sign-in", lede: "Let admins sign in with Microsoft Entra ID or Google.", advanced: true, optional: true },
   { id: "deliver", title: "Delivery", lede: "How signatures reach mailboxes.", optional: true },
   { id: "finish", title: "Finish", lede: "Review what is in place." },
 ];
@@ -43,7 +43,7 @@ export function stepFacts(id, { state, rules, dirStatus, channels }) {
     legal: [!!legal, legal ? `${legal.title} · v${legal.version}` : "No active legal notice"],
     rules: [ruleCount > 0, count(ruleCount, "rule")],
     internal: [internal !== "same", internal === "same" ? "Same as external mail" : `Internal mode: ${internal}`],
-    signin: [!!state.sso, state.sso ? "IT sign-in is on" : "IT sign-in is off"],
+    signin: [!!state.sso, state.sso ? "Admin sign-in is on" : "Admin sign-in is off"],
     deliver: [live > 0, `${live} of ${total} delivery channels on`],
   };
   const [done, summary] = facts[id] || [false, ""];

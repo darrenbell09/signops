@@ -160,7 +160,7 @@ function sigPanel(state) {
   else if (!previewEmployeeId && people[0]) previewEmployeeId = people[0].id;
   const picker = el("select", "", "ov-user-picker", { "aria-label": "Previewing as licensed user" });
   if (sample) {
-    picker.append(el("option", "Alex Sample", "", { value: "" }));
+    picker.append(el("option", "Julia Tan", "", { value: "" }));
   } else {
     for (const e of people.slice(0, 50)) {
       const label = [e.first_name, e.last_name].filter(Boolean).join(" ") || e.email;

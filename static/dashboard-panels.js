@@ -145,7 +145,7 @@ export async function refreshLivePreview({
         ? await api(`/api/templates/${tpl.id}/preview?include_legal=1&variant=${encodeURIComponent(variant)}`)
         : null;
     if (!data) {
-      mail.replaceChildren(el("p", "Choose a default signature to preview Alex Sample.", "meta"));
+      mail.replaceChildren(el("p", "Choose a default signature to preview Julia Tan.", "meta"));
       return;
     }
     if (mine !== generation()) return;
