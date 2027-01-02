@@ -13,17 +13,20 @@ def test_flat_tokens_json_matches_designer_css_copy():
     flat = json.loads((STATIC / "tokens.json").read_text())
     # Font stacks are normalized in tokens.json for the styles.css block.
     for key, value in from_css.items():
-        if key in ("so-font", "so-font-mono", "so-font-features"):
+        if key in ("so-font", "so-font-heading", "so-font-mono", "so-font-features"):
             continue
         assert flat[key] == value, key
     assert "Inter" in flat["so-font"]
+    assert "Source Serif 4" in flat["so-font-heading"]
     assert "JetBrains Mono" in flat["so-font-mono"]
 
 
-def test_designer_token_json_is_v6():
+def test_designer_token_json_matches_site_system():
     data = json.loads((STATIC / "tokens" / "signops.tokens.json").read_text())
-    assert data["meta"]["version"] == "v6"
-    assert data["color"]["accent"] == "#0B3D2E"
+    assert data["meta"]["version"] == "steep"
+    assert data["color"]["accent"] == "#17191C"
+    assert data["color"]["bgTint"] == "#FAFAFB"
+    assert data["radius"]["card"] == "24px"
     assert data["radius"]["pill"] == "999px"
 
 

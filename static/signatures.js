@@ -88,7 +88,7 @@ export function clearSignatures() {
 export function showSignatures() {
   const rows = signatureRows(ctx.read());
 
-  const head = pageHead("Signatures", "IT-owned designs. Assignment rules decide who gets which one.",
+  const head = pageHead("Signatures", "Company designs. Assignment rules decide who gets which one.",
     button("Start blank", "btn", () => ctx.create(true)), button("New signature", "btn primary", () => ctx.create(false)));
   const root = $("#panel-signatures");
   if (!rows.length) {

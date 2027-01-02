@@ -21,9 +21,8 @@
     --so-faint: #8A9693;
     --so-line: #2E393C;
     --so-line-strong: #4A5558;
-    /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
-    --so-accent-text: #7CC3A2;
-    --so-accent-text-hover: #9FD4BC;
+    --so-accent-text: #F2F4F3;
+    --so-accent-text-hover: #FFFFFF;
     --so-badge-muted-bg: var(--so-surface-3);
     --so-badge-muted-text: var(--so-ink-2);
     --so-primary-btn: #F2F4F3;
@@ -51,9 +50,9 @@ html.dark, :root.dark {
   --so-faint: #8A9693;
   --so-line: #2E393C;
   --so-line-strong: #4A5558;
-  /* Accent text on dark surface #1C2426: #7CC3A2 ≈ 7.66:1 (>= 4.5:1). */
-  --so-accent-text: #7CC3A2;
-  --so-accent-text-hover: #9FD4BC;
+  /* Light ink on dark surface #1C2426, matching the restyled accent. */
+  --so-accent-text: #F2F4F3;
+  --so-accent-text-hover: #FFFFFF;
   --so-badge-muted-bg: var(--so-surface-3);
   --so-badge-muted-text: var(--so-ink-2);
   --so-primary-btn: #F2F4F3;
@@ -95,7 +94,7 @@ kbd { font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 4px; background
   background: var(--so-btn-secondary-bg) !important;
   background-color: var(--so-btn-secondary-bg) !important;
   color: var(--ink) !important;
-  box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(17, 24, 28, 0.05);
+  box-shadow: 0 0 0 1px var(--line);
   opacity: 1;
 }
 .btn:hover:not(:disabled),
@@ -529,7 +528,7 @@ button.connect-choice[aria-disabled="true"]:hover {
 .connect-progress-item {
   display: flex; align-items: center; gap: 10px; font-size: var(--text-sm); font-weight: 400;
 }
-.connect-progress-item.is-upcoming { color: #5F6965; }
+.connect-progress-item.is-upcoming { color: var(--so-faint); }
 .connect-progress-item.is-current { color: var(--ink); font-weight: 700; }
 .connect-progress-item.is-done { color: var(--so-ink-2); font-weight: 400; }
 .connect-progress-num {
@@ -537,14 +536,14 @@ button.connect-choice[aria-disabled="true"]:hover {
   border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1;
 }
 .connect-progress-item.is-upcoming .connect-progress-num {
-  color: #5F6965; background: transparent; box-shadow: inset 0 0 0 1.5px #5F6965;
+  color: var(--so-faint); background: transparent; box-shadow: inset 0 0 0 1.5px var(--so-faint);
 }
 .connect-progress-item.is-current .connect-progress-num {
   background: var(--ink); color: #fff; box-shadow: none;
 }
 .connect-progress-item.is-done .connect-progress-num {
   /* Hard accent: basecoat remaps --accent and made the done mark a faint ring. */
-  background: #0B3D2E; color: #FFFFFF; box-shadow: none;
+  background: var(--so-ink); color: #FFFFFF; box-shadow: none;
 }
 .connect-script {
   width: min(100%, 720px); max-width: 100%; margin: 0; padding: 0;

@@ -59,11 +59,11 @@ def _widths(cols: list[dict], usable: int) -> list[int]:
     return widths
 
 
-def _row(row: dict, ctx: Ctx) -> str:
+def _row(row: dict, ctx: Ctx, width: int = TABLE_WIDTH) -> str:
     if skipped(row, ctx):
         return ""
     cols = row["columns"]
-    usable = TABLE_WIDTH - 2 * _inset(row)
+    usable = width - 2 * _inset(row)
     attrs, css = _box(row)
     if len(cols) == 1:
         col = cols[0]
@@ -126,12 +126,13 @@ def compile_schema2(
     base = hosted_image_base(public_base_url)
     ctx = Ctx(audience, include_legal_html, legal_marker, compact, base, dark)
     tree = doc["reply"] if compact and _has_blocks(doc["reply"]) else doc["newMessage"]
-    body = "".join(_row(row, ctx) for row in tree)
+    width = doc["width"] if isinstance(doc.get("width"), int) else TABLE_WIDTH
+    body = "".join(_row(row, ctx, width) for row in tree)
     # Icon swap CSS only when we can host both light and dark PNG variants.
     head = dark_mode_head(dark, include_icon_swap=bool(base))
     root = table(
         body,
-        f' class="so-root" width="{TABLE_WIDTH}"',
-        f"border-collapse:collapse;width:{TABLE_WIDTH}px;",
+        f' class="so-root" width="{width}"',
+        f"border-collapse:collapse;width:{width}px;",
     )
     return head + root

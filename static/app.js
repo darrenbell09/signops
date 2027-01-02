@@ -267,7 +267,7 @@ function setSessionUnlocked(unlocked) {
   $("#coverageMeta").hidden = !unlocked;
   if (!unlocked) {
     closePalette();
-    if (state.org) $("#orgName").textContent = "IT-controlled signatures";
+    if (state.org) $("#orgName").textContent = "Company signatures";
     clearDashboard();
     clearGuide();
     clearSignatures();
@@ -744,7 +744,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
     renderPeopleFilters();
     setStatus(makeDefault
       ? "Template saved and set as the org default. Nobody's stored template changed; review pending drift on Assignment rules."
-      : "Template saved. Layout remains IT-locked.", "ok");
+      : "Template saved. Layout remains locked for admins.", "ok");
     if (state.rulesEnabled) loadRules();
     refreshTemplatePreview();
   } catch (err) {
@@ -1099,7 +1099,7 @@ async function openSharedMailbox(emp, opener) {
   const syncModes = [
     ["auto", "Auto — unlicensed disabled accounts may sync as shared; existing people are never promoted."],
     ["exclude", "Exclude — never treat as shared from directory sync."],
-    ["force", "Force — keep as shared when seen in Microsoft 365 (IT override)."],
+    ["force", "Force — keep as shared when seen in Microsoft 365 (admin override)."],
   ];
   for (const [value, label] of syncModes) {
     const opt = el("option", label, "", { value });
@@ -1779,7 +1779,7 @@ async function startSignIn() {
     $("#whoami").hidden = false;
     setSessionUnlocked(true);
     await loadAll();
-    if (me.role !== "admin") setStatus("You have read-only access. Ask an IT admin if you need to make changes.");
+    if (me.role !== "admin") setStatus("You have read-only access. Ask an administrator if you need to make changes.");
     return true;
   }
   window.location.replace("/login");

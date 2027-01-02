@@ -46,7 +46,7 @@ def admin_required(request: Request | None = None) -> bool:
 def _signin_required() -> HTTPException:
     return HTTPException(
         401,
-        {"code": "signin_required", "message": "Sign in with your IT account."},
+        {"code": "signin_required", "message": "Sign in with your administrator account."},
     )
 
 
@@ -65,7 +65,7 @@ def _token_removed() -> HTTPException:
 def _no_provider() -> HTTPException:
     return HTTPException(
         503,
-        "IT sign-in is required. Configure Microsoft or Google sign-in, or run the "
+        "Admin sign-in is required. Configure Microsoft or Google sign-in, or run the "
         "SignOps recovery command on the server.",
     )
 

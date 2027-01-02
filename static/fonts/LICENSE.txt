@@ -1,4 +1,9 @@
-Inter and JetBrains Mono are redistributed under the SIL Open Font License, Version 1.1.
+Inter, Source Serif 4, and JetBrains Mono are redistributed under the SIL Open Font License, Version 1.1.
+
+========== Source Serif 4 ==========
+
+Copyright 2014-2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
 
 ========== Inter ==========
 

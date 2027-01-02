@@ -117,7 +117,7 @@ def test_schedule_is_off_by_default(env, fake):
 @pytest.mark.parametrize("minutes,providers,token,reason", [
     ("60", "", True, "DIRECTORY_SYNC_SCHEDULE_PROVIDERS names no known provider"),
     ("60", "nope", True, "DIRECTORY_SYNC_SCHEDULE_PROVIDERS names no known provider"),
-    ("60", "google", False, "set SSO_PROVIDERS (IT sign-in must guard directory data)"),
+    ("60", "google", False, "set SSO_PROVIDERS (admin sign-in must guard directory data)"),
     ("0", "google", True, "DIRECTORY_SYNC_SCHEDULE_MINUTES is not set"),
     ("-5", "google", True, "DIRECTORY_SYNC_SCHEDULE_MINUTES is not set"),
 ])

@@ -149,6 +149,6 @@ export function checklist({ state, dirStatus, channels }) {
     { id: "template", title: "Choose a default signature", done: state.templates.some((t) => t.is_default), route: "signatures", action: "Open signatures" },
     { id: "legal", title: "Publish a legal notice", done: state.legal.some((n) => n.is_active), route: "legal", action: "Open legal notices" },
     { id: "deliver", title: "Enable a delivery channel", done: deliveryChannels(channels).live > 0, route: "rollout", action: "Open deploy" },
-    { id: "signin", title: "Switch to IT sign-in", done: !!state.sso, route: "access", action: "View sign-in" },
+    { id: "signin", title: "Switch to admin sign-in", done: !!state.sso, route: "access", action: "View sign-in" },
   ];
 }

@@ -916,15 +916,15 @@ def load_session(db: Session, request: Request) -> tuple[models.ConsoleSession, 
     """The request's live session and current role, or 401. Expired/removed sessions are deleted."""
     raw = request.cookies.get(SESSION_COOKIE, "")
     if not raw or len(raw) > 200:
-        raise _signin_error("signin_required", "Sign in with your IT account.")
+        raise _signin_error("signin_required", "Sign in with your administrator account.")
     if not _fetch_site_ok(request):
         raise HTTPException(403, {"code": "cross_site", "message": "Request refused: it came from another site."})
     row = db.get(models.ConsoleSession, _sha256(raw))
     if row is None:
-        raise _signin_error("signin_required", "Sign in with your IT account.")
+        raise _signin_error("signin_required", "Sign in with your administrator account.")
     # A first-admin session is accepted only from its own cookie, and only while IT sign-in is off.
     if row.provider == "local":
-        raise _signin_error("signin_required", "Sign in with your IT account.")
+        raise _signin_error("signin_required", "Sign in with your administrator account.")
     now = time.time()
     if now >= row.expires_at or now - row.last_seen_at >= idle_seconds():
         db.delete(row)
@@ -965,7 +965,7 @@ def authenticate_session(request: Request) -> ConsoleAuth:
     """Gate path for an SSO install without a bearer header (called in a worker thread)."""
     errors = config_errors()
     if errors:
-        raise HTTPException(503, "IT sign-in is misconfigured: " + "; ".join(errors))
+        raise HTTPException(503, "Admin sign-in is misconfigured: " + "; ".join(errors))
     import app.db as dbmod
 
     db = dbmod.SessionLocal()
@@ -1153,9 +1153,9 @@ def callback(provider: str, request: Request, db: Session = Depends(get_db)) -> 
 @router.get("/auth/me")
 def me(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
     if not sso_enabled():
-        raise HTTPException(404, "IT sign-in is not enabled on this install")
+        raise HTTPException(404, "Admin sign-in is not enabled on this install")
     if config_errors():
-        raise HTTPException(503, "IT sign-in is misconfigured")
+        raise HTTPException(503, "Admin sign-in is misconfigured")
     row, role = load_session(db, request)
     return JSONResponse(
         {"email": row.email, "name": row.name, "provider": row.provider, "role": role,

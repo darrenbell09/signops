@@ -52,7 +52,9 @@ def test_stylesheets_are_local(sheet):
 def test_v6_allows_pill_radii_in_tokens():
     tokens = json.loads(read("tokens.json"))
     assert tokens["so-radius-pill"] == "999px"
-    assert tokens["so-accent"] == "#0B3D2E"
+    assert tokens["so-accent"] == "#17191C"
+    assert tokens["so-radius-card"] == "24px"
+    assert tokens["so-radius-control"] == "999px"
 
 
 @pytest.mark.parametrize("page", ["index.html", "directory.html"])

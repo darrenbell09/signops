@@ -186,7 +186,7 @@ def _parse_column(value: Any, fallback_id: str, counter: list[int]) -> dict:
         )
     return {
         "id": safe_id(raw.get("id"), fallback_id),
-        "width": integer(raw.get("width"), 8, 100, 100),
+        "width": integer(raw.get("width"), 2, 100, 100),
         "blocks": [_parse_block(b, f"{fallback_id}_b{i}") for i, b in enumerate(blocks_in)],
         **parse_box(raw),
     }
@@ -252,5 +252,6 @@ def parse_schema2(doc: dict) -> dict:
         "newMessage": _parse_rows(raw.get("newMessage"), "newMessage"),
         "reply": _parse_rows(raw.get("reply"), "reply"),
         "updatedAt": as_str(raw.get("updatedAt"))[:40],
+        **({"width": integer(raw.get("width"), 320, 640, 480)} if "width" in raw else {}),
         **_refs(raw, ("brand_kit_id",)),
     }

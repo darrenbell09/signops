@@ -36,6 +36,18 @@ These packages are development dependencies only. They are not bundled into the 
 | esbuild | MIT |
 | playwright | Apache-2.0 |
 
+## Sample photography
+
+Demo headshots and banners are cropped from Pexels photographs. See [CREDITS.md](CREDITS.md) for photographers, source pages, and the Pexels License.
+
+## Template logos
+
+Fictional company marks in `demo/assets/logos/` are original SVGs created for this repository. Logoipsum was not bundled.
+
+## Contact glyphs
+
+Email, phone, mobile, and website icons in `demo/assets/contact/` are original to this repository.
+
 ## SignOps mark
 
 `demo/assets/logo.svg` is the SignOps logo from the SignOps project.

@@ -103,7 +103,7 @@ def test_delivery_channels_follow_the_tenant_provider():
 
 def test_faint_text_uses_the_aa_token():
     css = read("styles.css")
-    assert "--so-faint: #5F6965" in css
+    assert "--so-faint: #777B86" in css
     assert "color: var(--so-faint)" in css
     assert ".btn.primary:disabled" in css
     disabled = css.split(".btn.primary:disabled", 1)[1][:280]

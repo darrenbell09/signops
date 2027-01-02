@@ -75,7 +75,7 @@ export function revealConsole(orgName) {
   document.body.classList.remove("is-locked");
   $(".console-nav").inert = false;
   $$(".subnav").forEach(moveIndicator);
-  $("#orgName").textContent = orgName || "IT-controlled signatures";
+  $("#orgName").textContent = orgName || "Company signatures";
 }
 
 // One command per destination; sub-tabs are labelled with their section.

@@ -219,15 +219,17 @@ def test_dark_mode_accent_text_and_muted_pill_contrast():
     css = read("styles.css")
     console = read("console.css")
     dashboard = read("dashboard.css")
-    assert "--so-accent-text: #7CC3A2" in css
-    assert "--so-accent-text-hover: #9FD4BC" in css
+    assert "--so-accent-text: #F2F4F3" in css
+    assert "--so-accent-text-hover: #FFFFFF" in css
     assert "--so-badge-muted-text: var(--so-ink-2)" in css
-    assert "--so-accent-text: #7CC3A2" in console
+    assert "--so-accent-text: #F2F4F3" in console
+    assert "#7CC3A2" not in console
+    assert "#9FD4BC" not in console
     assert "var(--so-accent-text)" in dashboard[dashboard.index(".link-btn") :][:220]
     assert "color: var(--so-accent-text)" in css_rule("a") or "color: var(--so-accent-text)" in css
     assert "var(--so-badge-muted-text)" in css_rule(".badge")
-    # #7CC3A2 on dark surface #1C2426 must meet WCAG AA for normal text.
-    assert _contrast_ratio("#7CC3A2", "#1C2426") >= 4.5
+    # Light ink on dark surface #1C2426 must meet WCAG AA for normal text.
+    assert _contrast_ratio("#F2F4F3", "#1C2426") >= 4.5
     assert _contrast_ratio("#C5D0D2", "#2E393C") >= 4.5  # muted pill ink-2 on surface-3
     title_block = console[console.index(".sig-title") : console.index(".sig-top > .head-actions")]
     assert "flex-wrap: wrap" in title_block

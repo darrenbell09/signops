@@ -34,7 +34,7 @@ def test_without_sso_csv_only_install_fails_closed(client):
     assert "admin_token_accepted" not in health
     res = client.get("/api/employees")
     assert res.status_code == 503
-    assert "IT sign-in is required" in res.json()["detail"] or res.json()["detail"] == "Finish setup first."
+    assert "Admin sign-in is required" in res.json()["detail"] or res.json()["detail"] == "Finish setup first."
 
 
 @pytest.mark.parametrize("method,path", PROTECTED)

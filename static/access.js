@@ -12,12 +12,12 @@ export function accessSections({ state, dirStatus }, { config, providers, origin
   const names = (config?.providers || []).map((p) => p.label).join(", ");
   const signin = [
     state.sso
-      ? item("IT sign-in", names || "Configured on the server.", "On", "ok")
-      : item("IT sign-in", "Configure Microsoft or Google sign-in on the server. See docs/setup.md.", "Off"),
+      ? item("Admin sign-in", names || "Configured on the server.", "On", "ok")
+      : item("Admin sign-in", "Configure Microsoft or Google sign-in on the server. See docs/setup.md.", "Off"),
     item(
       "This session",
       signedInAs || "Not signed in.",
-      signedInAs ? "IT sign-in" : "None",
+      signedInAs ? "Admin sign-in" : "None",
       signedInAs ? "ok" : "",
     ),
   ];

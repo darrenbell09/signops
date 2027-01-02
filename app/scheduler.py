@@ -64,7 +64,7 @@ def disabled_reason() -> str | None:
     if not schedule_providers():
         return "DIRECTORY_SYNC_SCHEDULE_PROVIDERS names no known provider"
     if not guard_mode():
-        return "set SSO_PROVIDERS (IT sign-in must guard directory data)"
+        return "set SSO_PROVIDERS (admin sign-in must guard directory data)"
     return None
 
 

@@ -78,7 +78,7 @@ export function previewPayload(tpl, body, view) {
 
 export function designKey(json) {
   const doc = JSON.parse(json);
-  return JSON.stringify([doc.newMessage, doc.reply, doc.darkMode || null]);
+  return JSON.stringify([doc.newMessage, doc.reply, doc.darkMode || null, doc.width || null]);
 }
 
 function blocks(rows) {

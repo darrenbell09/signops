@@ -122,7 +122,7 @@ var SignOpsDesigner = (() => {
   };
   function normalizeWidths(widths) {
     const count = Math.min(4, Math.max(1, widths.length));
-    const sliced = widths.slice(0, count).map((width) => Number.isFinite(width) ? Math.max(8, width) : 100 / count);
+    const sliced = widths.slice(0, count).map((width) => Number.isFinite(width) ? Math.max(2, width) : 100 / count);
     const total = sliced.reduce((sum, width) => sum + width, 0) || count;
     const scaled = sliced.map((width) => Math.round(width / total * 100));
     const drift = 100 - scaled.reduce((sum, width) => sum + width, 0);
@@ -546,6 +546,12 @@ var SignOpsDesigner = (() => {
     if (!column) return rows;
     return insertBlock(rows, reidentifyBlock(source), { kind: "stack", columnId: column.id, index: at.blockIndex + 1 });
   }
+  function duplicateBlocks(rows, ids) {
+    return ids.reduce((next, id) => duplicateBlock(next, id), rows);
+  }
+  function removeBlocks(rows, ids) {
+    return ids.reduce((next, id) => removeBlock(next, id), rows);
+  }
   function moveBlockBy(rows, id, delta) {
     const at = locateBlock(rows, id);
     if (!at) return rows;
@@ -749,209 +755,15 @@ var SignOpsDesigner = (() => {
     const t = Math.min(1, Math.max(0.35, (floor - value) / Math.max(floor, 1)));
     return toHex(Math.round(r + (255 - r) * t), Math.round(g + (255 - g) * t), Math.round(b + (255 - b) * t));
   }
-  function resolveDarkModeColors(darkMode, brand) {
+  function resolveDarkModeColors(darkMode, brand2) {
     const raw = darkMode ?? defaultDarkModeColors();
-    const primary = safeHex(brand.primary) || "#0B3D2E";
+    const primary = safeHex(brand2.primary) || "#0B3D2E";
     return {
       text: safeHex(raw.text) || DARK_TEXT,
       muted: safeHex(raw.muted) || DARK_MUTED,
       link: safeHex(raw.link) || lightenForDark(primary),
       icon: safeHex(raw.icon) || DARK_ICON
     };
-  }
-
-  // src/model/types.ts
-  var SCHEMA_VERSION = 2;
-  var LEGACY_SCHEMA_VERSION = 1;
-
-  // src/model/starters.ts
-  function text(id, content, style = {}) {
-    const block = createBlock("text");
-    if (block.type !== "text") return block;
-    return { ...block, id, content, style: defaultStyle(style) };
-  }
-  function contact(id, fields, layout = "stack") {
-    const block = createBlock("contact");
-    if (block.type !== "contact") return block;
-    return { ...block, id, fields, layout, style: defaultStyle({ fontSize: 12, color: "muted" }) };
-  }
-  function logo(id) {
-    const block = createBlock("logo");
-    if (block.type !== "logo") return block;
-    return { ...block, id, width: 52 };
-  }
-  function photo(id, size) {
-    const block = createBlock("photo");
-    if (block.type !== "photo") return block;
-    return { ...block, id, size };
-  }
-  function divider(id, color = "primary") {
-    const block = createBlock("divider");
-    if (block.type !== "divider") return block;
-    return { ...block, id, style: defaultStyle({ color, paddingY: 6 }) };
-  }
-  function social(id, networks) {
-    const block = createBlock("social");
-    if (block.type !== "social") return block;
-    return { ...block, id, networks: networks.map((network) => createSocialItem(network)) };
-  }
-  function banner(id) {
-    const block = createBlock("banner");
-    if (block.type !== "banner") return block;
-    return { ...block, id, label: "See this quarter's briefing", href: "{{website_url}}" };
-  }
-  function legal(id, content) {
-    const block = createBlock("legal");
-    if (block.type !== "legal") return block;
-    return { ...block, id, content, style: defaultStyle({ color: "muted", fontSize: 11 }) };
-  }
-  function spacer(id) {
-    const block = createBlock("spacer");
-    if (block.type !== "spacer") return block;
-    return { ...block, id, height: 8 };
-  }
-  function stack(blocks) {
-    const row = rowFromBlocks(blocks);
-    return { ...row, id: newId("row") };
-  }
-  function split(left, right, widths = [40, 60]) {
-    return createRow([createColumn(left, widths[0]), createColumn(right, widths[1])]);
-  }
-  function doc(id, name, newMessage, reply) {
-    return {
-      schemaVersion: SCHEMA_VERSION,
-      id,
-      name,
-      brandKitId: "brightharbor",
-      darkMode: defaultDarkModeColors(),
-      newMessage,
-      reply,
-      updatedAt: "2026-12-29T00:00:00.000Z"
-    };
-  }
-  var replyCompact = [
-    stack([
-      text("r_name", "{{display_name}}", { bold: true, fontSize: 13, paddingY: 1 }),
-      text("r_title", "{{job_title}} \xB7 {{company}}", { color: "muted", fontSize: 12, paddingY: 1 }),
-      contact("r_contact", ["email", "phone"], "inline")
-    ])
-  ];
-  var STARTERS = [
-    {
-      id: "blank",
-      name: "Blank",
-      blurb: "One empty row. Add blocks when you are ready.",
-      document: doc("starter-blank", "Blank", [createRow([createColumn([], 100)])], [createRow([createColumn([], 100)])])
-    },
-    {
-      id: "classic",
-      name: "Classic details",
-      blurb: "Logo, photo beside identity, social icons, and a banner.",
-      document: doc("starter-classic", "Classic details", [
-        stack([logo("c_logo")]),
-        split(
-          [photo("c_photo", 72)],
-          [
-            text("c_name", "{{display_name}}", { bold: true, fontSize: 18, color: "primary", paddingY: 0 }),
-            text("c_title", "{{job_title}} \xB7 {{department}}", { color: "muted", fontSize: 13, paddingY: 2 }),
-            contact("c_contact", ["email", "phone", "mobile"])
-          ]
-        ),
-        stack([divider("c_div"), social("c_social", ["linkedin", "x", "website"]), banner("c_banner")])
-      ], replyCompact)
-    },
-    {
-      id: "rail",
-      name: "Photo and brand rail",
-      blurb: "Photo on the left, identity and contact on the right.",
-      document: doc("starter-rail", "Photo and brand rail", [
-        split(
-          [photo("rail_photo", 76)],
-          [
-            text("rail_name", "{{display_name}}", { bold: true, fontSize: 17, color: "primary" }),
-            text("rail_title", "{{job_title}} \xB7 {{office}}", { color: "muted", fontSize: 12 }),
-            contact("rail_contact", ["email", "phone", "website_url"])
-          ]
-        ),
-        stack([divider("rail_div", "accent"), logo("rail_logo")])
-      ], replyCompact)
-    },
-    {
-      id: "compact",
-      name: "Compact reply",
-      blurb: "A short identity line for replies and forwards.",
-      document: doc("starter-compact", "Compact reply", replyCompact, replyCompact)
-    },
-    {
-      id: "minimal",
-      name: "Minimal text",
-      blurb: "No images. Readable when a client blocks pictures.",
-      document: doc("starter-minimal", "Minimal text", [
-        stack([
-          text("m_name", "{{display_name}}", { bold: true, fontSize: 16, paddingY: 1 }),
-          text("m_title", "{{job_title}} \xB7 {{department}}", { color: "muted", fontSize: 13, paddingY: 1 }),
-          divider("m_div", "muted"),
-          contact("m_contact", ["email", "phone", "website_url"])
-        ])
-      ], replyCompact)
-    },
-    {
-      id: "promo",
-      name: "Social and banner",
-      blurb: "Identity, social links, and one call to action.",
-      document: doc("starter-promo", "Social and banner", [
-        stack([
-          logo("p_logo"),
-          text("p_name", "{{display_name}}", { bold: true, fontSize: 16, color: "primary", paddingY: 4 }),
-          text("p_title", "{{job_title}} \xB7 {{company}}", { color: "muted", fontSize: 12, paddingY: 1 }),
-          contact("p_contact", ["email", "phone"], "inline"),
-          social("p_social", ["linkedin", "website"]),
-          spacer("p_space"),
-          banner("p_banner")
-        ])
-      ], replyCompact)
-    },
-    {
-      id: "legal",
-      name: "Legal notice",
-      blurb: "Short identity block above a confidentiality notice.",
-      document: doc("starter-legal", "Legal notice", [
-        stack([
-          text("l_name", "{{display_name}}", { bold: true, fontSize: 15, color: "primary", paddingY: 1 }),
-          text("l_title", "{{job_title}} \xB7 {{company}}", { color: "muted", fontSize: 12, paddingY: 1 }),
-          contact("l_contact", ["email", "phone"], "inline"),
-          divider("l_div"),
-          legal("l_legal", "{{brand_name}}: This message is confidential and intended only for the named recipient.")
-        ])
-      ], replyCompact)
-    },
-    {
-      id: "executive",
-      name: "Executive offices",
-      blurb: "Title, office, and several contact lines.",
-      document: doc("starter-exec", "Executive offices", [
-        stack([
-          logo("e_logo"),
-          text("e_name", "{{display_name}}", { bold: true, fontSize: 18, color: "primary", paddingY: 6 }),
-          text("e_title", "{{job_title}}", { fontSize: 13, paddingY: 1 }),
-          text("e_office", "{{office}} \xB7 {{company}}", { color: "muted", fontSize: 12, paddingY: 1 }),
-          divider("e_div", "accent"),
-          contact("e_contact", ["phone", "mobile", "email", "website_url"]),
-          social("e_social", ["linkedin"])
-        ])
-      ], replyCompact)
-    }
-  ];
-  function starterById(id) {
-    const found = STARTERS.find((item2) => item2.id === id) ?? STARTERS.find((item2) => item2.id === "classic") ?? STARTERS[0];
-    if (!found) throw new Error("No starters defined");
-    return JSON.parse(JSON.stringify(found.document));
-  }
-  function blankDocument(name = "Untitled signature") {
-    const blank = STARTERS.find((item2) => item2.id === "blank");
-    if (!blank) throw new Error("Blank starter is missing");
-    const document2 = JSON.parse(JSON.stringify(blank.document));
-    return { ...document2, id: `sig_${Date.now().toString(36)}`, name };
   }
 
   // src/model/tokens.ts
@@ -1001,19 +813,19 @@ var SignOpsDesigner = (() => {
     const known = knownTokenKeys();
     return [...new Set(listTokens(text2).filter((key) => !known.has(key)))];
   }
-  function resolveToken(key, person, brand) {
-    if (key === "brand_name") return brand.company;
-    if (key === "cta_label") return brand.ctaLabel ?? "";
-    if (key === "cta_url") return brand.ctaUrl ?? "";
-    if (key === "website_url") return person.website_url || brand.websiteUrl;
-    if (key in person) {
-      const value = person[key];
+  function resolveToken(key, person2, brand2) {
+    if (key === "brand_name") return brand2.company;
+    if (key === "cta_label") return brand2.ctaLabel ?? "";
+    if (key === "cta_url") return brand2.ctaUrl ?? "";
+    if (key === "website_url") return person2.website_url || brand2.websiteUrl;
+    if (key in person2) {
+      const value = person2[key];
       return typeof value === "string" ? value : "";
     }
     return "";
   }
-  function mergeText(text2, person, brand) {
-    return text2.replace(TOKEN_RE, (_full, key) => resolveToken(key, person, brand));
+  function mergeText(text2, person2, brand2) {
+    return text2.replace(TOKEN_RE, (_full, key) => resolveToken(key, person2, brand2));
   }
   var SAMPLE_PERSON = {
     id: "nia-voss",
@@ -1027,11 +839,11 @@ var SignOpsDesigner = (() => {
     department: "Engineering",
     office: "Millbrook",
     company: "Bright Harbor Co",
-    photo_url: "",
+    photo_url: "./assets/people/nia-voss.jpg",
     linkedin_url: "https://www.linkedin.com/in/example",
     x_url: "https://x.com/example",
     github_url: "",
-    facebook_url: "",
+    facebook_url: "https://www.facebook.com/example",
     instagram_url: "https://www.instagram.com/example",
     youtube_url: "",
     tiktok_url: "",
@@ -1044,45 +856,968 @@ var SignOpsDesigner = (() => {
     id: "brightharbor",
     name: "Bright Harbor",
     company: "Bright Harbor Co",
-    primary: "#0B3D2E",
-    accent: "#C45C26",
-    ink: "#121715",
-    muted: "#5C6662",
+    primary: "#0C3F4A",
+    accent: "#F0A860",
+    ink: "#17191C",
+    muted: "#5C606A",
     fontStack: "Arial, Helvetica, sans-serif",
     logoUrl: "./assets/logo.svg",
-    bannerUrl: "",
+    bannerUrl: "./assets/banners/bright-harbor.jpg",
     websiteUrl: "https://brightharbor.example",
     disclaimer: "This message is intended only for the named recipient.",
     logoDarkOnTransparent: true
   };
 
+  // src/model/types.ts
+  var SCHEMA_VERSION = 2;
+  var LEGACY_SCHEMA_VERSION = 1;
+  var DEFAULT_SIGNATURE_WIDTH = 560;
+  var MIN_SIGNATURE_WIDTH = 320;
+  var MAX_SIGNATURE_WIDTH = 640;
+
+  // src/model/starters.ts
+  function text(id, content, style = {}) {
+    const block = createBlock("text");
+    if (block.type !== "text") return block;
+    return { ...block, id, content, style: defaultStyle(style) };
+  }
+  function contact(id, fields, layout = "stack", extra = {}) {
+    const block = createBlock("contact");
+    if (block.type !== "contact") return block;
+    return { ...block, id, fields, layout, icons: true, style: defaultStyle({ fontSize: 12, color: "#3E4A45" }), ...extra };
+  }
+  function logo(id, width = 52, src = "") {
+    const block = createBlock("logo");
+    if (block.type !== "logo") return block;
+    return {
+      ...block,
+      id,
+      width,
+      alt: "Company logo",
+      source: src ? "custom" : "brand",
+      src
+    };
+  }
+  function photo(id, size, radius = 0, src = "") {
+    const block = createBlock("photo");
+    if (block.type !== "photo") return block;
+    return {
+      ...block,
+      id,
+      size,
+      radius,
+      alt: "Headshot",
+      source: src ? "custom" : "person",
+      src
+    };
+  }
+  function divider(id, color = "primary", widthPercent = 100) {
+    const block = createBlock("divider");
+    if (block.type !== "divider") return block;
+    return { ...block, id, widthPercent, thickness: 3, style: defaultStyle({ color, paddingY: 8 }) };
+  }
+  function social(id, networks, iconStyle = "badge-square") {
+    const block = createBlock("social");
+    if (block.type !== "social") return block;
+    return { ...block, id, iconStyle, networks: networks.map((network) => createSocialItem(network)) };
+  }
+  function banner(id, label, mode = "button", extra = {}) {
+    const block = createBlock("banner");
+    if (block.type !== "banner") return block;
+    return { ...block, id, mode, label, href: "{{website_url}}", ...extra };
+  }
+  function legal(id, content, extra = {}) {
+    const block = createBlock("legal");
+    if (block.type !== "legal") return block;
+    return { ...block, id, content, style: defaultStyle({ color: "muted", fontSize: 11, ...extra }) };
+  }
+  function spacer(id, height = 8) {
+    const block = createBlock("spacer");
+    if (block.type !== "spacer") return block;
+    return { ...block, id, height };
+  }
+  function stack(blocks) {
+    const row = rowFromBlocks(blocks);
+    return { ...row, id: newId("row") };
+  }
+  function split(left, right, widths = [40, 60], gap = 16, valign = "top") {
+    const columns = [createColumn(left, widths[0]), createColumn(right, widths[1])].map((column) => ({ ...column, valign }));
+    return { ...createRow(columns, valign), gap };
+  }
+  function cols(columns, gap = 14, valign = "top") {
+    const built = columns.map((column) => ({
+      ...createColumn(column.blocks, column.width),
+      borderColor: column.borderColor ?? "",
+      borderWidth: column.borderWidth ?? 0,
+      background: column.background ?? "",
+      valign
+    }));
+    return { ...createRow(built, valign), gap };
+  }
+  function rule(color) {
+    return { blocks: [spacer(`rule_${color.slice(1)}`, 4)], width: 2, background: color };
+  }
+  function doc(id, name, newMessage, reply) {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      id,
+      name,
+      brandKitId: "brightharbor",
+      width: DEFAULT_SIGNATURE_WIDTH,
+      darkMode: defaultDarkModeColors(),
+      newMessage,
+      reply,
+      updatedAt: "2026-12-29T00:00:00.000Z"
+    };
+  }
+  function brand(partial) {
+    return {
+      ...SAMPLE_BRAND,
+      ink: "#17191C",
+      muted: "#5C606A",
+      fontStack: "Arial, Helvetica, sans-serif",
+      bannerUrl: SAMPLE_BRAND.bannerUrl,
+      websiteUrl: "https://example.com",
+      disclaimer: "This message is intended only for the named recipient.",
+      logoDarkOnTransparent: false,
+      ...partial
+    };
+  }
+  function person(partial) {
+    return {
+      ...SAMPLE_PERSON,
+      department: "",
+      office: "",
+      website_url: "",
+      ...partial
+    };
+  }
+  var replyCompact = [
+    stack([
+      text("r_name", "{{display_name}}", { bold: true, fontSize: 14, color: "ink", paddingY: 1 }),
+      text("r_title", "{{job_title}}  \xB7  {{company}}", { color: "muted", fontSize: 12, paddingY: 1 }),
+      contact("r_contact", ["email", "phone"], "inline")
+    ])
+  ];
+  var NETWORKS = ["linkedin", "x", "website"];
+  var STARTERS = [
+    {
+      id: "blank",
+      name: "Blank",
+      blurb: "One empty row. Drag blocks onto the canvas.",
+      category: "compact",
+      document: doc("starter-blank", "Blank", [createRow([createColumn([], 100)])], [createRow([createColumn([], 100)])])
+    },
+    {
+      id: "classic",
+      name: "Portrait and campaign",
+      blurb: "Rounded portrait, serif name, amber rule, and a sailing banner.",
+      category: "photo",
+      previewBrand: brand({
+        id: "brightharbor",
+        name: "Bright Harbor",
+        company: "Bright Harbor",
+        primary: "#0C3F4A",
+        accent: "#F0A860",
+        logoUrl: "./assets/logos/bright-harbor.svg",
+        bannerUrl: "./assets/banners/bright-harbor.jpg",
+        websiteUrl: "https://brightharbor.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "julia-tan",
+        display_name: "Julia Tan",
+        first_name: "Julia",
+        last_name: "Tan",
+        job_title: "Head of Partnerships",
+        photo_url: "./assets/people/julia-tan.jpg",
+        company: "Bright Harbor",
+        email: "julia@brightharbor.example",
+        phone: "+1 555 010 0142",
+        mobile: "+1 555 010 0143",
+        website_url: "https://brightharbor.example"
+      }),
+      document: doc("starter-classic", "Portrait and campaign", [
+        split(
+          [photo("c_photo", 104, 18)],
+          [
+            text("c_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 24, color: "primary", paddingY: 0 }),
+            text("c_title", "{{job_title}}", { color: "#4A5A5E", fontSize: 13, paddingY: 3 }),
+            divider("c_div", "accent", 100),
+            contact("c_contact", ["email", "phone", "website_url"], "stack", {
+              icons: true,
+              style: defaultStyle({ fontSize: 12, color: "primary" })
+            })
+          ],
+          [24, 76],
+          18,
+          "middle"
+        ),
+        cols(
+          [
+            { blocks: [logo("c_logo", 52)], width: 14 },
+            {
+              blocks: [
+                text("c_brand", "Bright Harbor", { font: "georgia", bold: true, fontSize: 16, color: "#0C3F4A", paddingY: 0 }),
+                text("c_line", "Coastal Travel", { fontSize: 11, color: "#4A5A5E", paddingY: 1 })
+              ],
+              width: 50
+            },
+            { blocks: [social("c_social", NETWORKS, "badge-circle")], width: 36 }
+          ],
+          10,
+          "middle"
+        ),
+        stack([
+          banner("c_banner", "Summer sailings are open", "image", { imageUrl: "./assets/banners/bright-harbor.jpg" })
+        ])
+      ], replyCompact)
+    },
+    {
+      id: "logo-left",
+      name: "Logo beside details",
+      blurb: "Stacked logo, gold rule, and a delivery campaign.",
+      category: "brand",
+      previewBrand: brand({
+        id: "swiftlane",
+        name: "Swiftlane",
+        company: "Swiftlane",
+        primary: "#1B3FA0",
+        accent: "#FFD166",
+        logoUrl: "./assets/logos/swiftlane.svg",
+        bannerUrl: "./assets/banners/swiftlane.jpg",
+        websiteUrl: "https://swiftlane.example"
+      }),
+      previewPerson: person({
+        id: "omar-haddad",
+        display_name: "Omar Haddad",
+        first_name: "Omar",
+        last_name: "Haddad",
+        job_title: "Customer Operations Lead",
+        photo_url: "",
+        email: "omar@swiftlane.example",
+        phone: "+1 555 018 0163",
+        mobile: "+1 555 018 0164",
+        company: "Swiftlane",
+        website_url: "https://swiftlane.example"
+      }),
+      document: doc("starter-logo-left", "Logo beside details", [
+        cols(
+          [
+            {
+              blocks: [
+                logo("ll_logo", 56, "./assets/logos/swiftlane.svg"),
+                text("ll_brand", "Swiftlane", { bold: true, fontSize: 15, color: "#1B3FA0", align: "center", paddingY: 4 }),
+                text("ll_line", "Local delivery", { fontSize: 11, color: "#5C606A", align: "center", paddingY: 0 })
+              ],
+              width: 24
+            },
+            rule("#FFD166"),
+            {
+              blocks: [
+                text("ll_name", "{{display_name}}", { bold: true, fontSize: 22, color: "#1B3FA0", paddingY: 0 }),
+                text("ll_title", "{{job_title}}", { fontSize: 13, color: "#3E4A45", paddingY: 3 }),
+                contact("ll_contact", ["email", "phone", "website_url"], "stack")
+              ],
+              width: 74
+            }
+          ],
+          14,
+          "middle"
+        ),
+        split(
+          [spacer("ll_sp", 8)],
+          [{ ...social("ll_social", NETWORKS, "badge-square"), style: defaultStyle({ align: "right" }) }],
+          [58, 42],
+          12,
+          "middle"
+        ),
+        stack([banner("ll_banner", "Now delivering on Sundays", "image", { imageUrl: "./assets/banners/swiftlane.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "centered",
+      name: "Centered studio",
+      blurb: "A centered mark, serif name, and a quiet rule.",
+      category: "brand",
+      previewBrand: brand({
+        id: "larkspur",
+        name: "Larkspur",
+        company: "Larkspur",
+        primary: "#3D3A35",
+        accent: "#E7C9A5",
+        logoUrl: "./assets/logos/larkspur.svg",
+        bannerUrl: "./assets/banners/larkspur.jpg",
+        websiteUrl: "https://larkspur.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "helen-voss",
+        display_name: "Helen Voss",
+        first_name: "Helen",
+        last_name: "Voss",
+        job_title: "Founding Architect",
+        photo_url: "./assets/people/helen-voss.jpg",
+        email: "helen@larkspur.example",
+        phone: "+1 555 017 0121",
+        mobile: "+1 555 017 0122",
+        company: "Larkspur",
+        website_url: "https://larkspur.example"
+      }),
+      document: doc("starter-centered", "Centered studio", [
+        stack([
+          { ...logo("ce_logo", 44, "./assets/logos/larkspur.svg"), style: defaultStyle({ align: "center" }) },
+          text("ce_brand", "Larkspur", { font: "georgia", bold: true, fontSize: 15, color: "#3D3A35", align: "center", paddingY: 4 }),
+          spacer("ce_sp", 8),
+          text("ce_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 24, align: "center", color: "#3D3A35", paddingY: 2 }),
+          text("ce_title", "{{job_title}}", { fontSize: 13, color: "#5C606A", align: "center", paddingY: 2 }),
+          { ...divider("ce_div", "#E7C9A5", 28), style: defaultStyle({ color: "#E7C9A5", paddingY: 8, align: "center" }) },
+          { ...contact("ce_contact", ["email", "phone", "website_url"], "inline"), style: defaultStyle({ fontSize: 12, color: "#3E4A45", align: "center" }) },
+          { ...social("ce_social", NETWORKS, "badge-square"), style: defaultStyle({ align: "center" }) }
+        ]),
+        stack([banner("ce_banner", "Inside the Mill House", "image", { imageUrl: "./assets/banners/larkspur.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "split-divider",
+      name: "Photo and gold rule",
+      blurb: "Portrait, accent rule, and an energy campaign.",
+      category: "brand",
+      previewBrand: brand({
+        id: "greywind",
+        name: "Greywind",
+        company: "Greywind",
+        primary: "#14505C",
+        accent: "#F0B562",
+        logoUrl: "./assets/logos/greywind.svg",
+        bannerUrl: "./assets/banners/greywind.jpg",
+        websiteUrl: "https://greywind.example"
+      }),
+      previewPerson: person({
+        id: "marco-silva",
+        display_name: "Marco Silva",
+        first_name: "Marco",
+        last_name: "Silva",
+        job_title: "Commercial Director",
+        photo_url: "./assets/people/marco-silva.jpg",
+        email: "marco@greywind.example",
+        phone: "+1 555 014 0177",
+        mobile: "+1 555 014 0178",
+        company: "Greywind",
+        website_url: "https://greywind.example"
+      }),
+      document: doc("starter-split", "Photo and gold rule", [
+        cols(
+          [
+            { blocks: [photo("sd_photo", 96, 48, "./assets/people/marco-silva.jpg")], width: 22 },
+            rule("#F0B562"),
+            {
+              blocks: [
+                text("sd_name", "{{display_name}}", { bold: true, fontSize: 22, color: "#14505C", paddingY: 0 }),
+                text("sd_title", "{{job_title}}", { fontSize: 13, color: "#3E4A45", paddingY: 3 }),
+                contact("sd_contact", ["email", "phone", "website_url"], "stack")
+              ],
+              width: 76
+            }
+          ],
+          14,
+          "middle"
+        ),
+        stack([social("sd_social", NETWORKS, "badge-square")]),
+        split(
+          [logo("sd_logo", 36, "./assets/logos/greywind.svg"), text("sd_brand", "Greywind", { bold: true, fontSize: 15, color: "#14505C", paddingY: 0 })],
+          [divider("sd_div", "#F0B562", 100)],
+          [36, 64],
+          12,
+          "middle"
+        ),
+        stack([banner("sd_banner", "Power your business with wind", "image", { imageUrl: "./assets/banners/greywind.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "promo",
+      name: "Hiring campaign",
+      blurb: "Portrait, meeting button, and a team photograph.",
+      category: "campaign",
+      previewBrand: brand({
+        id: "fieldstone",
+        name: "Fieldstone",
+        company: "Fieldstone",
+        primary: "#1F3A5F",
+        accent: "#E3B15F",
+        logoUrl: "./assets/logos/fieldstone.svg",
+        bannerUrl: "./assets/banners/fieldstone.jpg",
+        websiteUrl: "https://fieldstone.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "camila-reyes",
+        display_name: "Camila Reyes",
+        first_name: "Camila",
+        last_name: "Reyes",
+        job_title: "Senior Account Executive",
+        photo_url: "./assets/people/camila-reyes.jpg",
+        email: "camila@fieldstone.example",
+        phone: "+1 555 013 0110",
+        mobile: "+1 555 013 0111",
+        company: "Fieldstone",
+        website_url: "https://fieldstone.example"
+      }),
+      document: doc("starter-promo", "Hiring campaign", [
+        cols(
+          [
+            { blocks: [photo("p_photo", 96, 48, "./assets/people/camila-reyes.jpg")], width: 22 },
+            rule("#E3B15F"),
+            {
+              blocks: [
+                text("p_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 22, color: "#1F3A5F", paddingY: 0 }),
+                text("p_title", "{{job_title}}", { fontSize: 13, color: "#3E4A45", paddingY: 3 }),
+                contact("p_contact", ["email", "phone", "website_url"], "stack")
+              ],
+              width: 76
+            }
+          ],
+          14,
+          "middle"
+        ),
+        split(
+          [logo("p_logo", 36, "./assets/logos/fieldstone.svg"), text("p_brand", "Fieldstone", { font: "georgia", bold: true, fontSize: 16, color: "#1F3A5F", paddingY: 0 })],
+          [banner("p_cta", "Book a meeting", "button", { background: "#1F3A5F", color: "#F4FFFE", padX: 16, padY: 8 })],
+          [58, 42],
+          12,
+          "middle"
+        ),
+        stack([banner("p_banner", "We're hiring. Come and join us.", "image", { imageUrl: "./assets/banners/fieldstone.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "compact",
+      name: "Short reply",
+      blurb: "A small portrait and one contact line for replies.",
+      category: "compact",
+      previewBrand: brand({
+        id: "greywind-homes",
+        name: "Greywind Homes",
+        company: "Greywind Homes",
+        primary: "#8A3B1E",
+        accent: "#F3C58B",
+        logoUrl: "./assets/logos/greywind-homes.svg",
+        websiteUrl: "https://greywindhomes.example"
+      }),
+      previewPerson: person({
+        id: "anna-lindqvist",
+        display_name: "Anna Lindqvist",
+        first_name: "Anna",
+        last_name: "Lindqvist",
+        job_title: "Customer Success Manager",
+        photo_url: "./assets/people/anna-lindqvist.jpg",
+        email: "anna@greywindhomes.example",
+        phone: "+1 555 014 0192",
+        mobile: "+1 555 014 0193",
+        company: "Greywind Homes",
+        website_url: "https://greywindhomes.example"
+      }),
+      document: doc("starter-compact", "Short reply", [
+        split(
+          [photo("cp_photo", 56, 28, "./assets/people/anna-lindqvist.jpg")],
+          [
+            text("cp_name", "{{display_name}}", { bold: true, fontSize: 16, color: "#8A3B1E", paddingY: 0 }),
+            text("cp_title", "{{job_title}}", { fontSize: 12, color: "#5C606A", paddingY: 1 }),
+            contact("cp_contact", ["email", "phone"], "inline")
+          ],
+          [16, 84],
+          12,
+          "middle"
+        ),
+        split(
+          [logo("cp_logo", 28, "./assets/logos/greywind-homes.svg")],
+          [text("cp_brand", "Greywind Homes  \xB7  Solar and heating", { fontSize: 12, color: "#8A3B1E", paddingY: 0 })],
+          [12, 88],
+          8,
+          "middle"
+        )
+      ], replyCompact)
+    },
+    {
+      id: "legal",
+      name: "Law firm",
+      blurb: "Serif name, portrait, campaign, and a confidentiality line.",
+      category: "industry",
+      previewBrand: brand({
+        id: "meridian",
+        name: "Meridian",
+        company: "Meridian",
+        primary: "#5C2430",
+        accent: "#E5C59E",
+        logoUrl: "./assets/logos/meridian.svg",
+        bannerUrl: "./assets/banners/meridian.jpg",
+        websiteUrl: "https://meridian.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "eleanor-marsh",
+        display_name: "Eleanor Marsh",
+        first_name: "Eleanor",
+        last_name: "Marsh",
+        job_title: "Senior Partner",
+        photo_url: "./assets/people/eleanor-marsh.jpg",
+        email: "eleanor@meridian.example",
+        phone: "+1 555 017 0188",
+        mobile: "+1 555 017 0189",
+        company: "Meridian",
+        website_url: "https://meridian.example"
+      }),
+      document: doc("starter-legal", "Law firm", [
+        split(
+          [
+            text("l_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 22, color: "#5C2430", paddingY: 0 }),
+            text("l_title", "{{job_title}}", { font: "georgia", fontSize: 13, color: "#5C606A", paddingY: 3 })
+          ],
+          [photo("l_photo", 72, 8, "./assets/people/eleanor-marsh.jpg")],
+          [74, 26],
+          16,
+          "middle"
+        ),
+        stack([
+          contact("l_contact", ["email", "phone", "website_url"], "inline"),
+          divider("l_rule", "#5C2430", 100)
+        ]),
+        split(
+          [logo("l_logo", 34, "./assets/logos/meridian.svg"), text("l_brand", "Meridian", { font: "georgia", bold: true, fontSize: 16, color: "#5C2430", paddingY: 0 })],
+          [social("l_social", ["linkedin", "website"], "badge-square")],
+          [62, 38],
+          12,
+          "middle"
+        ),
+        stack([
+          banner("l_banner", "New rules for employers", "image", { imageUrl: "./assets/banners/meridian.jpg" }),
+          legal("l_legal", "This email may contain privileged information. If it reached you by mistake, please tell us and delete it.", { font: "georgia", fontSize: 11, color: "#5C606A" })
+        ])
+      ], replyCompact)
+    },
+    {
+      id: "agency",
+      name: "Retail portrait",
+      blurb: "Square portrait, knitwear campaign, and a warm serif name.",
+      category: "brand",
+      previewBrand: brand({
+        id: "cedar",
+        name: "Cedar & Co",
+        company: "Cedar & Co",
+        primary: "#7A2E26",
+        accent: "#F4D6B0",
+        logoUrl: "./assets/logos/cedar.svg",
+        bannerUrl: "./assets/banners/cedar.jpg",
+        websiteUrl: "https://cedar.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "sofia-marin",
+        display_name: "Sofia Marin",
+        first_name: "Sofia",
+        last_name: "Marin",
+        job_title: "Brand Director",
+        photo_url: "./assets/people/sofia-marin.jpg",
+        email: "sofia@cedar.example",
+        phone: "+1 555 018 0194",
+        mobile: "+1 555 018 0195",
+        company: "Cedar & Co",
+        website_url: "https://cedar.example"
+      }),
+      document: doc("starter-agency", "Retail portrait", [
+        split(
+          [photo("a_photo", 108, 16, "./assets/people/sofia-marin.jpg")],
+          [
+            text("a_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 22, color: "#7A2E26", paddingY: 0 }),
+            text("a_title", "{{job_title}}", { fontSize: 13, color: "#5C606A", paddingY: 3 }),
+            contact("a_contact", ["email", "phone", "website_url"], "stack")
+          ],
+          [26, 74],
+          16,
+          "middle"
+        ),
+        stack([divider("a_div", "#F4D6B0")]),
+        split(
+          [logo("a_logo", 36, "./assets/logos/cedar.svg"), text("a_brand", "Cedar & Co", { font: "georgia", bold: true, fontSize: 16, color: "#7A2E26", paddingY: 0 })],
+          [social("a_social", ["instagram", "linkedin", "website"], "badge-square")],
+          [58, 42],
+          12,
+          "middle"
+        ),
+        stack([banner("a_banner", "The winter edit", "image", { imageUrl: "./assets/banners/cedar.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "realty",
+      name: "Lodge portrait",
+      blurb: "Square portrait, lodge name, and a lakeside campaign.",
+      category: "industry",
+      previewBrand: brand({
+        id: "harbor-pine",
+        name: "Harbor & Pine",
+        company: "Harbor & Pine",
+        primary: "#1B4D3E",
+        accent: "#E6C88F",
+        logoUrl: "./assets/logos/harbor-pine.svg",
+        bannerUrl: "./assets/banners/harbor-pine.jpg",
+        websiteUrl: "https://harborpine.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "james-okonkwo",
+        display_name: "James Okonkwo",
+        first_name: "James",
+        last_name: "Okonkwo",
+        job_title: "Guest Experience Director",
+        photo_url: "./assets/people/james-okonkwo.jpg",
+        email: "james@harborpine.example",
+        phone: "+1 555 019 0144",
+        mobile: "+1 555 019 0145",
+        company: "Harbor & Pine",
+        website_url: "https://harborpine.example"
+      }),
+      document: doc("starter-realty", "Lodge portrait", [
+        split(
+          [photo("re_photo", 108, 16, "./assets/people/james-okonkwo.jpg")],
+          [
+            text("re_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 22, color: "#1B4D3E", paddingY: 0 }),
+            text("re_title", "{{job_title}}", { fontSize: 13, color: "#5C606A", paddingY: 3 }),
+            divider("re_div", "#E6C88F"),
+            contact("re_contact", ["email", "phone", "website_url"], "stack")
+          ],
+          [26, 74],
+          16,
+          "middle"
+        ),
+        split(
+          [
+            logo("re_logo", 34, "./assets/logos/harbor-pine.svg"),
+            text("re_brand", "Harbor & Pine", { font: "georgia", bold: true, fontSize: 16, color: "#1B4D3E", paddingY: 0 }),
+            text("re_line", "Lodges", { fontSize: 11, color: "#5C606A", paddingY: 1 })
+          ],
+          [social("re_social", NETWORKS, "badge-circle")],
+          [64, 36],
+          12,
+          "middle"
+        ),
+        stack([
+          banner("re_banner", "Wake up to this", "image", { imageUrl: "./assets/banners/harbor-pine.jpg" }),
+          text("re_note", "Spring stays from our lakeside lodges", { fontSize: 12, color: "#5C606A", paddingY: 4 })
+        ])
+      ], replyCompact)
+    },
+    {
+      id: "clinic",
+      name: "Clinic",
+      blurb: "Round portrait, clinic colors, and an evening-hours banner.",
+      category: "industry",
+      previewBrand: brand({
+        id: "solace",
+        name: "Solace",
+        company: "Solace",
+        primary: "#0F5C56",
+        accent: "#F6C6A4",
+        logoUrl: "./assets/logos/solace.svg",
+        bannerUrl: "./assets/banners/solace.jpg",
+        websiteUrl: "https://solace.example"
+      }),
+      previewPerson: person({
+        id: "grace-lin",
+        display_name: "Grace Lin",
+        first_name: "Grace",
+        last_name: "Lin",
+        job_title: "Practice Director",
+        photo_url: "./assets/people/grace-lin.jpg",
+        email: "grace@solace.example",
+        phone: "+1 555 011 0182",
+        mobile: "+1 555 011 0183",
+        company: "Solace",
+        website_url: "https://solace.example"
+      }),
+      document: doc("starter-clinic", "Clinic", [
+        cols(
+          [
+            { blocks: [photo("cl_photo", 96, 48, "./assets/people/grace-lin.jpg")], width: 22 },
+            rule("#F6C6A4"),
+            {
+              blocks: [
+                text("cl_name", "{{display_name}}", { bold: true, fontSize: 22, color: "#0F5C56", paddingY: 0 }),
+                text("cl_title", "{{job_title}}", { fontSize: 13, color: "#3E4A45", paddingY: 3 }),
+                contact("cl_contact", ["email", "phone", "website_url"], "stack")
+              ],
+              width: 76
+            }
+          ],
+          14,
+          "middle"
+        ),
+        split(
+          [logo("cl_logo", 34, "./assets/logos/solace.svg"), text("cl_brand", "Solace", { bold: true, fontSize: 16, color: "#0F5C56", paddingY: 0 })],
+          [social("cl_social", NETWORKS, "badge-square")],
+          [58, 42],
+          12,
+          "middle"
+        ),
+        stack([
+          banner("cl_banner", "Now open evenings", "image", { imageUrl: "./assets/banners/solace.jpg" }),
+          legal("cl_legal", "Please do not send medical details by email. Call the practice for urgent matters.", { color: "#5C606A" })
+        ])
+      ], replyCompact)
+    },
+    {
+      id: "field",
+      name: "Construction card",
+      blurb: "A brand-color card, portrait, and a project banner.",
+      category: "industry",
+      previewBrand: brand({
+        id: "atlas",
+        name: "Atlas",
+        company: "Atlas",
+        primary: "#1C3054",
+        accent: "#F4A13B",
+        logoUrl: "./assets/logos/atlas.svg",
+        bannerUrl: "./assets/banners/atlas.jpg",
+        websiteUrl: "https://atlasbuild.example"
+      }),
+      previewPerson: person({
+        id: "mark-sullivan",
+        display_name: "Mark Sullivan",
+        first_name: "Mark",
+        last_name: "Sullivan",
+        job_title: "Project Director",
+        photo_url: "./assets/people/mark-sullivan.jpg",
+        email: "mark@atlasbuild.example",
+        phone: "+1 555 013 0174",
+        mobile: "+1 555 013 0175",
+        company: "Atlas",
+        website_url: "https://atlasbuild.example"
+      }),
+      document: doc("starter-field", "Construction card", [
+        {
+          ...split(
+            [photo("f_photo", 112, 0, "./assets/people/mark-sullivan.jpg")],
+            [
+              text("f_name", "{{display_name}}", { bold: true, fontSize: 22, color: "#FFFFFF", paddingY: 0 }),
+              text("f_title", "{{job_title}}", { fontSize: 13, color: "#F4A13B", paddingY: 3 }),
+              divider("f_div", "#F4A13B"),
+              contact("f_contact", ["email", "phone", "website_url"], "stack", { icons: false, style: defaultStyle({ fontSize: 12, color: "#FFFFFF" }) })
+            ],
+            [28, 72],
+            16,
+            "middle"
+          ),
+          background: "#1C3054",
+          spacing: { padding: 12, margin: 0 }
+        },
+        stack([banner("f_banner", "Safe sites. On schedule.", "image", { imageUrl: "./assets/banners/atlas.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "executive",
+      name: "Capital letter",
+      blurb: "Name and portrait on one line, then contacts and a move notice.",
+      category: "brand",
+      previewBrand: brand({
+        id: "oak-river",
+        name: "Oak & River",
+        company: "Oak & River",
+        primary: "#1C2A26",
+        accent: "#D9B36C",
+        logoUrl: "./assets/logos/oak-river.svg",
+        bannerUrl: "./assets/banners/oak-river.jpg",
+        websiteUrl: "https://oakriver.example",
+        fontStack: "Georgia, Times, serif"
+      }),
+      previewPerson: person({
+        id: "robert-hale",
+        display_name: "Robert Hale",
+        first_name: "Robert",
+        last_name: "Hale",
+        job_title: "Managing Director",
+        photo_url: "./assets/people/robert-hale.jpg",
+        email: "robert@oakriver.example",
+        phone: "+1 555 016 0102",
+        mobile: "+1 555 016 0103",
+        company: "Oak & River",
+        website_url: "https://oakriver.example"
+      }),
+      document: doc("starter-exec", "Capital letter", [
+        split(
+          [
+            text("e_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 22, color: "#1C2A26", paddingY: 0 }),
+            text("e_title", "{{job_title}}", { font: "georgia", fontSize: 13, color: "#5C606A", paddingY: 3 })
+          ],
+          [photo("e_photo", 72, 36, "./assets/people/robert-hale.jpg")],
+          [74, 26],
+          16,
+          "middle"
+        ),
+        stack([divider("e_div", "#1C2A26")]),
+        stack([contact("e_contact", ["email", "phone", "website_url"], "inline")]),
+        split(
+          [logo("e_logo", 34, "./assets/logos/oak-river.svg"), text("e_brand", "Oak & River", { font: "georgia", bold: true, fontSize: 16, color: "#1C2A26", paddingY: 0 })],
+          [social("e_social", ["linkedin", "website"], "badge-square")],
+          [62, 38],
+          12,
+          "middle"
+        ),
+        stack([banner("e_banner", "We've moved", "image", { imageUrl: "./assets/banners/oak-river.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "rail",
+      name: "Photo and social rail",
+      blurb: "Portrait, accent rule, stacked social icons, and a report banner.",
+      category: "photo",
+      previewBrand: brand({
+        id: "northline",
+        name: "Northline",
+        company: "Northline",
+        primary: "#0F3D5C",
+        accent: "#F2C14E",
+        logoUrl: "./assets/logos/northline.svg",
+        bannerUrl: "./assets/banners/northline.jpg",
+        websiteUrl: "https://northline.example"
+      }),
+      previewPerson: person({
+        id: "maya-collins",
+        display_name: "Maya Collins",
+        first_name: "Maya",
+        last_name: "Collins",
+        job_title: "Head of Strategy",
+        photo_url: "./assets/people/maya-collins.jpg",
+        email: "maya@northline.example",
+        phone: "+1 555 014 0120",
+        mobile: "+1 555 014 0121",
+        company: "Northline",
+        website_url: "https://northline.example"
+      }),
+      document: doc("starter-rail", "Photo and social rail", [
+        cols(
+          [
+            { blocks: [photo("rail_photo", 76, 38)], width: 18 },
+            rule("#F2C14E"),
+            {
+              blocks: [
+                text("rail_name", "{{display_name}}", { bold: true, fontSize: 22, color: "#0F3D5C", paddingY: 0 }),
+                text("rail_title", "{{job_title}}", { color: "#3E4A45", fontSize: 13, paddingY: 3 }),
+                contact("rail_contact", ["email", "phone", "website_url"], "stack")
+              ],
+              width: 68
+            },
+            {
+              blocks: [
+                social("rail_social_in", ["linkedin"], "badge-square"),
+                spacer("rail_social_gap_1", 4),
+                social("rail_social_x", ["x"], "badge-square"),
+                spacer("rail_social_gap_2", 4),
+                social("rail_social_web", ["website"], "badge-square")
+              ],
+              width: 12
+            }
+          ],
+          12,
+          "middle"
+        ),
+        cols(
+          [
+            { blocks: [logo("rail_logo", 34, "./assets/logos/northline.svg")], width: 10 },
+            {
+              blocks: [
+                text("rail_brand", "Northline", { bold: true, fontSize: 15, color: "#0F3D5C", paddingY: 0 }),
+                text("rail_line", "Advisory", { fontSize: 11, color: "#5C606A", paddingY: 1 })
+              ],
+              width: 28
+            },
+            { blocks: [divider("rail_div", "#F2C14E", 100)], width: 62 }
+          ],
+          10,
+          "middle"
+        ),
+        stack([banner("rail_banner", "The 2027 market outlook", "image", { imageUrl: "./assets/banners/northline.jpg" })])
+      ], replyCompact)
+    },
+    {
+      id: "minimal",
+      name: "Text and mark",
+      blurb: "No portrait. Name, contacts, and the company mark.",
+      category: "compact",
+      previewBrand: brand({
+        id: "northwind",
+        name: "Northwind",
+        company: "Northwind",
+        primary: "#243044",
+        accent: "#8EC5F0",
+        logoUrl: "./assets/logos/northwind.svg",
+        websiteUrl: "https://northwind.example"
+      }),
+      previewPerson: person({
+        id: "daniel-yoon",
+        display_name: "Daniel Yoon",
+        first_name: "Daniel",
+        last_name: "Yoon",
+        job_title: "Head of Freight",
+        photo_url: "",
+        email: "daniel@northwind.example",
+        phone: "+1 555 015 0171",
+        mobile: "+1 555 015 0172",
+        company: "Northwind",
+        website_url: "https://northwind.example"
+      }),
+      document: doc("starter-minimal", "Text and mark", [
+        stack([
+          text("m_name", "{{display_name}}", { bold: true, fontSize: 20, color: "ink", paddingY: 0 }),
+          text("m_title", "{{job_title}}", { color: "muted", fontSize: 13, paddingY: 2 }),
+          divider("m_div", "#8EC5F0"),
+          contact("m_contact", ["email", "phone", "website_url"], "stack", { icons: false })
+        ]),
+        split(
+          [logo("m_logo", 40, "./assets/logos/northwind.svg")],
+          [social("m_social", ["linkedin", "website"], "mono")],
+          [28, 72],
+          12,
+          "middle"
+        )
+      ], replyCompact)
+    }
+  ];
+  function starterById(id) {
+    const found = STARTERS.find((item2) => item2.id === id) ?? STARTERS.find((item2) => item2.id === "classic") ?? STARTERS[0];
+    if (!found) throw new Error("No starters defined");
+    return JSON.parse(JSON.stringify(found.document));
+  }
+  function starterPreview(id) {
+    const found = STARTERS.find((item2) => item2.id === id);
+    return {
+      brand: found?.previewBrand ?? SAMPLE_BRAND,
+      person: found?.previewPerson ?? SAMPLE_PERSON
+    };
+  }
+  function blankDocument(name = "Untitled signature") {
+    const blank = STARTERS.find((item2) => item2.id === "blank");
+    if (!blank) throw new Error("Blank starter is missing");
+    const document2 = JSON.parse(JSON.stringify(blank.document));
+    return { ...document2, id: `sig_${Date.now().toString(36)}`, name };
+  }
+
   // src/signops.ts
   var TABLE_WIDTH = 480;
   var CONTACT_FIELDS = ["email", "phone", "mobile", "website_url", "office", "company", "department", "job_title"];
-  var SHORT = { email: "E", phone: "T", mobile: "M", website_url: "W", office: "Office", company: "Company", department: "Dept", job_title: "Title" };
-  var FULL = { email: "Email", phone: "Phone", mobile: "Mobile", website_url: "Web", office: "Office", company: "Company", department: "Department", job_title: "Title" };
-  function contactLabel(field4, style) {
-    const label = style === "short" ? SHORT[field4] : style === "full" ? FULL[field4] : "";
-    return label ? `${label}: ` : "";
-  }
+  var HOST_LINK_TOKENS = /* @__PURE__ */ new Set(["website_url", "linkedin_url", "x_url", "cta_url"]);
   function externalOnly(raw) {
     return raw.external_only === true ? { external_only: true } : {};
   }
-  function joinedText(content, person, brand) {
-    const parts = content.trim().split(/(\s*[·•|/,–—-]\s*)/);
-    const fields = parts.filter((_, i) => i % 2 === 0);
-    if (fields.length < 2 || !fields.every((f) => /^\{\{\s*[a-z_][a-z0-9_]*\s*\}\}$/.test(f.trim()))) {
-      return mergeText(content, person, brand).trim();
-    }
-    let out = "";
-    fields.forEach((field4, i) => {
-      const value = mergeText(field4, person, brand).trim();
-      if (value) out += (out ? parts[2 * i - 1] : "") + value;
-    });
-    return out;
-  }
   function hasBlocks(rows) {
     return rows.some((row) => row.columns.some((column) => column.blocks.length > 0));
+  }
+  function demoImage(src) {
+    return src.startsWith("./assets/") || src.startsWith("/static/designer/assets/");
+  }
+  function hostSocial(item2) {
+    if (item2.link.kind === "token" && !HOST_LINK_TOKENS.has(item2.link.token)) {
+      return { ...item2, link: { kind: "url", url: "" } };
+    }
+    return item2;
   }
   function newBlock(type, host) {
     const block = createBlock(type);
@@ -1090,6 +1825,26 @@ var SignOpsDesigner = (() => {
     if (block.type === "logo") return { ...block, width: 120 };
     if (block.type === "banner" && host.useTemplateCta) return { ...block, label: "{{cta_label}}", href: "{{cta_url}}" };
     return block;
+  }
+  function hostBlock(block, host) {
+    const id = newId();
+    if (block.type === "legal") return { ...block, id, content: "" };
+    if (block.type === "logo") {
+      const width = Math.min(240, Math.max(40, block.width));
+      if (block.source === "custom" && demoImage(block.src)) return { ...block, id, width, source: "brand", src: "" };
+      return { ...block, id, width };
+    }
+    if (block.type === "photo" && block.source === "custom" && demoImage(block.src)) {
+      return { ...block, id, source: "person", src: "" };
+    }
+    if (block.type === "banner") {
+      const imageUrl = demoImage(block.imageUrl) ? "" : block.imageUrl;
+      const next = { ...block, id, imageUrl };
+      if (host.useTemplateCta) return { ...next, label: "{{cta_label}}", href: "{{cta_url}}" };
+      return next;
+    }
+    if (block.type === "social") return { ...block, id, networks: block.networks.map(hostSocial) };
+    return { ...block, id };
   }
   function hostRows(rows, host) {
     if (!hasBlocks(rows)) return rows;
@@ -1101,14 +1856,8 @@ var SignOpsDesigner = (() => {
         ...column,
         id: newId("col"),
         blocks: column.blocks.map((block) => {
-          const id = newId();
-          if (block.type === "legal") {
-            legal2 = true;
-            return { ...block, id, content: "" };
-          }
-          if (block.type === "logo") return { ...block, id, width: Math.max(block.width, 120) };
-          if (block.type === "banner" && host.useTemplateCta) return { ...block, id, label: "{{cta_label}}", href: "{{cta_url}}" };
-          return { ...block, id };
+          if (block.type === "legal") legal2 = true;
+          return hostBlock(block, host);
         })
       }))
     }));
@@ -1120,7 +1869,13 @@ var SignOpsDesigner = (() => {
   }
   function hostStarter(doc2, host) {
     const next = cloneDocument(doc2);
-    return { ...next, name: host.name ?? next.name, newMessage: hostRows(next.newMessage, host), reply: hostRows(next.reply, host) };
+    return {
+      ...next,
+      name: host.name ?? next.name,
+      width: next.width || TABLE_WIDTH,
+      newMessage: hostRows(next.newMessage, host),
+      reply: hostRows(next.reply, host)
+    };
   }
   function galleryDocuments(host = {}) {
     const base = STARTERS[0]?.document;
@@ -1297,8 +2052,8 @@ var SignOpsDesigner = (() => {
           label: asString(raw.label, "Learn more"),
           href: asString(raw.href),
           imageUrl: asString(raw.imageUrl),
-          background: isBrandColor(raw.background) ? raw.background : "primary",
-          color: isBrandColor(raw.color) ? raw.color : "ink",
+          background: isStyleColor(raw.background) ? raw.background : "primary",
+          color: isStyleColor(raw.color) ? raw.color : "ink",
           padX: clampInt(raw.padX, 4, 24, 12),
           padY: clampInt(raw.padY, 2, 20, 8)
         };
@@ -1321,9 +2076,9 @@ var SignOpsDesigner = (() => {
   function parseLegacyBlock(value) {
     const raw = asRecord(value, "block");
     if (raw.type === "columns") {
-      const cols = Array.isArray(raw.columns) ? raw.columns : [];
-      const left = Array.isArray(cols[0]) ? cols[0].map(parseLegacyBlock) : [];
-      const right = Array.isArray(cols[1]) ? cols[1].map(parseLegacyBlock) : [];
+      const cols2 = Array.isArray(raw.columns) ? raw.columns : [];
+      const left = Array.isArray(cols2[0]) ? cols2[0].map(parseLegacyBlock) : [];
+      const right = Array.isArray(cols2[1]) ? cols2[1].map(parseLegacyBlock) : [];
       return { id: asString(raw.id) || newId(), type: "columns", columns: [left, right] };
     }
     return parseBlock(value);
@@ -1331,7 +2086,7 @@ var SignOpsDesigner = (() => {
   function parseColumn(value) {
     const raw = asRecord(value, "column");
     const blocks = Array.isArray(raw.blocks) ? raw.blocks.map(parseBlock) : [];
-    const column = createColumn(blocks, clampInt(raw.width, 8, 100, 100));
+    const column = createColumn(blocks, clampInt(raw.width, 2, 100, 100));
     return {
       ...column,
       id: asString(raw.id) || column.id,
@@ -1401,6 +2156,7 @@ var SignOpsDesigner = (() => {
       id: asString(doc2.id) || newId("sig"),
       name: asString(doc2.name, "Untitled signature"),
       brandKitId: asString(doc2.brandKitId, "brightharbor"),
+      width: clampInt(doc2.width, MIN_SIGNATURE_WIDTH, MAX_SIGNATURE_WIDTH, TABLE_WIDTH),
       darkMode: parseDarkMode(doc2.darkMode),
       newMessage: parseRows(doc2.newMessage, "newMessage", legacy),
       reply: parseRows(doc2.reply, "reply", legacy),
@@ -1483,11 +2239,54 @@ var SignOpsDesigner = (() => {
       label,
       savedAt: (/* @__PURE__ */ new Date()).toISOString(),
       document: cloneDocument(doc2),
-      author: extras.author ?? "IT admin",
+      author: extras.author ?? "Company admin",
       status: extras.status ?? "draft"
     };
     if (extras.summary) record.summary = extras.summary;
     return record;
+  }
+
+  // src/editor/tokenChips.ts
+  var TOKEN_RE2 = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
+  function tokenLabel(key) {
+    return FIELD_TOKENS.find((token) => token.key === key)?.label ?? key;
+  }
+  function soleToken(value) {
+    const match = value.trim().match(/^\{\{\s*([a-z0-9_]+)\s*\}\}$/i);
+    return match?.[1] ?? null;
+  }
+  function fillTokenEditor(node, content) {
+    node.replaceChildren();
+    let last = 0;
+    for (const match of content.matchAll(TOKEN_RE2)) {
+      const index = match.index ?? 0;
+      if (index > last) node.append(document.createTextNode(content.slice(last, index)));
+      const key = match[1] ?? "";
+      const chip = document.createElement("span");
+      chip.className = "sod-token-chip";
+      chip.contentEditable = "false";
+      chip.dataset.token = key;
+      chip.textContent = tokenLabel(key);
+      node.append(chip);
+      last = index + match[0].length;
+    }
+    if (last < content.length) node.append(document.createTextNode(content.slice(last)));
+  }
+  function readTokenEditor(node) {
+    let out = "";
+    const walk = (current) => {
+      if (current.nodeType === Node.TEXT_NODE) {
+        out += current.textContent ?? "";
+        return;
+      }
+      if (current instanceof HTMLElement && current.dataset.token) {
+        out += `{{${current.dataset.token}}}`;
+        return;
+      }
+      current.childNodes.forEach(walk);
+    };
+    node.childNodes.forEach(walk);
+    return out.replaceAll("\xA0", " ");
   }
 
   // src/sanitize/html.ts
@@ -1508,7 +2307,7 @@ var SignOpsDesigner = (() => {
     table: /* @__PURE__ */ new Set(["role", "cellpadding", "cellspacing", "border", "width", "style"]),
     tbody: /* @__PURE__ */ new Set([]),
     tr: /* @__PURE__ */ new Set([]),
-    td: /* @__PURE__ */ new Set(["width", "height", "align", "valign", "style", "colspan"]),
+    td: /* @__PURE__ */ new Set(["width", "align", "valign", "style", "colspan"]),
     a: /* @__PURE__ */ new Set(["href", "style", "target", "rel", "aria-label"]),
     img: /* @__PURE__ */ new Set(["src", "alt", "width", "height", "style", "border"]),
     span: /* @__PURE__ */ new Set(["style"]),
@@ -1537,11 +2336,14 @@ var SignOpsDesigner = (() => {
       return "";
     }
   }
-  var RELATIVE_IMAGE = /^\/(?:static\/designer\/social\/[a-z/-]+\.png|assets\/[0-9]+\/[A-Za-z0-9_][A-Za-z0-9._-]*)$/;
+  var RELATIVE_IMAGE = /^\.\/[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:svg|png|jpe?g|gif|webp)$/i;
+  var HOSTED_IMAGE = /^\/static\/designer\/(?:social|contact|assets)\/[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:svg|png|jpe?g|gif|webp)$/i;
+  var UPLOAD_IMAGE = /^\/assets\/[0-9]+\/[A-Za-z0-9_][A-Za-z0-9._-]*$/;
   function safeImageSrc(value) {
     const trimmed = value.trim();
     if (!trimmed || trimmed.includes("..") || trimmed.startsWith("//")) return "";
-    if (RELATIVE_IMAGE.test(trimmed)) return trimmed;
+    if (RELATIVE_IMAGE.test(trimmed)) return `/static/designer/assets/${trimmed.slice(2)}`;
+    if (HOSTED_IMAGE.test(trimmed) || UPLOAD_IMAGE.test(trimmed)) return trimmed;
     const absolute = safeUrl(trimmed);
     return absolute.startsWith("https:") ? absolute : "";
   }
@@ -1659,27 +2461,27 @@ var SignOpsDesigner = (() => {
     const b = Number.parseInt(raw.slice(4, 6), 16);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
-  function lightFill(brand, key) {
+  function lightFill(brand2, key) {
     switch (key) {
       case "primary":
-        return safeHex2(brand.primary, "#0B3D2E");
+        return safeHex2(brand2.primary, "#0B3D2E");
       case "accent":
-        return safeHex2(brand.accent, "#C45C26");
+        return safeHex2(brand2.accent, "#C45C26");
       case "muted":
-        return safeHex2(brand.muted, "#4B5B60");
+        return safeHex2(brand2.muted, "#4B5B60");
       case "ink":
-        return safeHex2(brand.ink, "#121715");
+        return safeHex2(brand2.ink, "#121715");
       default: {
         const exhaustive = key;
         return exhaustive;
       }
     }
   }
-  function colorOf(brand, key, appearance, darkColors, badge) {
+  function colorOf(brand2, key, appearance, darkColors, badge) {
     if (appearance === "dark" && badge) {
       const icon2 = safeHex2(darkColors.icon, "");
       if (icon2 && luma2(icon2) <= 140) return icon2;
-      const fill = lightFill(brand, key);
+      const fill = lightFill(brand2, key);
       return luma2(fill) <= 160 ? fill : "#344054";
     }
     if (appearance === "dark") {
@@ -1687,7 +2489,7 @@ var SignOpsDesigner = (() => {
         case "primary":
           return darkColors.link;
         case "accent":
-          return safeHex2(brand.accent, "#C45C26");
+          return safeHex2(brand2.accent, "#C45C26");
         case "muted":
           return darkColors.muted;
         case "ink":
@@ -1700,23 +2502,23 @@ var SignOpsDesigner = (() => {
     }
     switch (key) {
       case "primary":
-        return safeHex2(brand.primary, "#0B3D2E");
+        return safeHex2(brand2.primary, "#0B3D2E");
       case "accent":
-        return safeHex2(brand.accent, "#C45C26");
+        return safeHex2(brand2.accent, "#C45C26");
       case "muted":
-        return safeHex2(brand.muted, "#4B5B60");
+        return safeHex2(brand2.muted, "#4B5B60");
       case "ink":
-        return safeHex2(brand.ink, "#121715");
+        return safeHex2(brand2.ink, "#121715");
       default: {
         const exhaustive = key;
         return exhaustive;
       }
     }
   }
-  function resolveSocialHref(item2, person, brand) {
+  function resolveSocialHref(item2, person2, brand2) {
     if (item2.link.kind === "url") return isHttpsUrl(item2.link.url) ? item2.link.url.trim() : "";
     const token = item2.link.token;
-    const merged = mergeText(`{{${token}}}`, person, brand).trim();
+    const merged = mergeText(`{{${token}}}`, person2, brand2).trim();
     return safeUrl(merged);
   }
   function monoFolder(color, appearance) {
@@ -1743,11 +2545,11 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function renderSocialBlock(block, person, brand, appearance, darkMode = defaultDarkModeColors()) {
+  function renderSocialBlock(block, person2, brand2, appearance, darkMode = defaultDarkModeColors()) {
     const badgeStyle = block.iconStyle === "badge-circle" || block.iconStyle === "badge-square";
-    const fill = colorOf(brand, block.color, appearance, resolveDarkModeColors(darkMode, brand), badgeStyle);
+    const fill = colorOf(brand2, block.color, appearance, resolveDarkModeColors(darkMode, brand2), badgeStyle);
     const items = block.networks.map((item2) => {
-      const href = resolveSocialHref(item2, person, brand);
+      const href = resolveSocialHref(item2, person2, brand2);
       const url = safeUrl(href);
       if (!url) return "";
       const label = networkInfo(item2.network).label;
@@ -1776,19 +2578,19 @@ var SignOpsDesigner = (() => {
   function safeFontStack(value) {
     return /^[A-Za-z0-9 ,'-]+$/.test(value) ? value : "Arial, Helvetica, sans-serif";
   }
-  function colorOf2(paint, key) {
+  function colorOf2(paint2, key) {
     if (isHexColor(key)) return key;
     const token = isBrandColor(key) ? key : "ink";
-    if (paint.appearance === "dark") {
+    if (paint2.appearance === "dark") {
       switch (token) {
         case "primary":
-          return paint.darkColors.link;
+          return paint2.darkColors.link;
         case "accent":
-          return safeHex3(paint.brand.accent, "#C45C26");
+          return safeHex3(paint2.brand.accent, "#C45C26");
         case "muted":
-          return paint.darkColors.muted;
+          return paint2.darkColors.muted;
         case "ink":
-          return paint.darkColors.text;
+          return paint2.darkColors.text;
         default: {
           const exhaustive = token;
           return exhaustive;
@@ -1797,23 +2599,23 @@ var SignOpsDesigner = (() => {
     }
     switch (token) {
       case "primary":
-        return safeHex3(paint.brand.primary, "#0B3D2E");
+        return safeHex3(paint2.brand.primary, "#0B3D2E");
       case "accent":
-        return safeHex3(paint.brand.accent, "#C45C26");
+        return safeHex3(paint2.brand.accent, "#C45C26");
       case "muted":
-        return safeHex3(paint.brand.muted, "#4B5B60");
+        return safeHex3(paint2.brand.muted, "#4B5B60");
       case "ink":
-        return safeHex3(paint.brand.ink, "#121715");
+        return safeHex3(paint2.brand.ink, "#121715");
       default: {
         const exhaustive = token;
         return exhaustive;
       }
     }
   }
-  function fontOf(brand, key) {
+  function fontOf(brand2, key) {
     switch (key) {
       case "brand":
-        return safeFontStack(brand.fontStack);
+        return safeFontStack(brand2.fontStack);
       case "arial":
         return "Arial, Helvetica, sans-serif";
       case "georgia":
@@ -1824,102 +2626,134 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function hidden(visibility, paint) {
-    if (paint.variantReply && visibility.hideOnReply) return true;
-    if (paint.mobile && visibility.hideOnMobile) return true;
+  function hidden(visibility, paint2) {
+    if (paint2.variantReply && visibility.hideOnReply) return true;
+    if (paint2.mobile && visibility.hideOnMobile) return true;
     return false;
   }
-  function cellStyle(block, paint) {
-    const pad = block.spacing.padding + block.spacing.margin;
+  function cellStyle(block, paint2) {
     return [
-      `color:${colorOf2(paint, block.style.color)}`,
-      `font-family:${fontOf(paint.brand, block.style.font)}`,
+      `color:${colorOf2(paint2, block.style.color)}`,
+      `font-family:${fontOf(paint2.brand, block.style.font)}`,
       `font-size:${block.style.fontSize}px`,
       `font-weight:${block.style.fontWeight}`,
       `text-align:${block.style.align}`,
       `line-height:${block.style.lineHeight}`,
       `letter-spacing:${block.style.letterSpacing}px`,
-      `padding:${Math.max(pad, 2)}px ${pad}px`
+      `padding:${block.spacing.padding}px`,
+      `margin:${block.spacing.margin}px`
     ].join(";");
   }
-  function personValue(person, field4, brand) {
-    if (field4 === "website_url") return person.website_url || brand.websiteUrl;
-    if (field4 in person) {
-      const value = person[field4];
+  function personValue(person2, field4, brand2) {
+    if (field4 === "website_url") return person2.website_url || brand2.websiteUrl;
+    if (field4 in person2) {
+      const value = person2[field4];
       return typeof value === "string" ? value : "";
     }
     return "";
   }
-  function imageSrc(source, custom, paint, kind) {
+  function imageSrc(source, custom, paint2, kind) {
     if (source === "custom") return safeImageSrc(custom);
-    if (kind === "logo" || source === "brand") return safeImageSrc(paint.brand.logoUrl);
-    return safeImageSrc(paint.person.photo_url);
+    if (kind === "logo" || source === "brand") return safeImageSrc(paint2.brand.logoUrl);
+    return safeImageSrc(paint2.person.photo_url);
   }
-  function wrapLink(href, inner, paint) {
-    const url = safeUrl(mergeText(href, paint.person, paint.brand));
+  function wrapLink(href, inner, paint2) {
+    const url = safeUrl(mergeText(href, paint2.person, paint2.brand));
     if (!url) return inner;
     return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
   }
-  function renderBlock(block, paint, cell) {
-    if (hidden(block.visibility, paint)) return "";
-    const style = cellStyle(block, paint);
+  function fieldLabel(field4, style) {
+    if (style === "none") return "";
+    const short = { email: "E", phone: "P", mobile: "M", website_url: "W" };
+    const full = { email: "Email", phone: "Phone", mobile: "Mobile", website_url: "Web" };
+    const label = style === "short" ? short[field4] : full[field4];
+    return label ? `${label} ` : "";
+  }
+  function imageMargin(align) {
+    if (align === "center") return "margin:0 auto;";
+    if (align === "right") return "margin:0 0 0 auto;";
+    return "";
+  }
+  function renderBlock(block, paint2) {
+    if (hidden(block.visibility, paint2)) return "";
+    const style = cellStyle(block, paint2);
     switch (block.type) {
       case "logo": {
-        const src = imageSrc(block.source, block.src, paint, "logo");
+        const src = imageSrc(block.source, block.src, paint2, "logo");
         if (!src) {
-          return paint.galleryPlaceholders ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45))) : "";
+          return paint2.galleryPlaceholders ? mediaPlaceholder("Logo", block.width, Math.max(24, Math.round(block.width * 0.45))) : "";
         }
-        const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.brand.company);
-        const w = Math.min(block.width, cell);
+        const alt = escapeHtml(block.alt || paint2.brand.company);
         const radius = block.radius ? `border-radius:${block.radius}px;` : "";
-        const image = `<img src="${escapeHtml(src)}" alt="${alt}" width="${w}" style="display:block;border:0;width:${w}px;height:auto;${radius}" />`;
-        const plated = paint.appearance === "dark" && paint.brand.logoDarkOnTransparent ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;display:inline-table"><tr><td style="background:${LOGO_PLATE};padding:4px;line-height:0;width:${w}px">${image}</td></tr></table>` : paint.appearance === "dark" ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td style="background:${DARK_SURFACE};padding:6px">${image}</td></tr></table>` : image;
-        return wrapLink(block.href || block.style.link, plated, paint);
+        const image = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.width}" style="display:block;border:0;width:${block.width}px;height:auto;${radius}${imageMargin(block.style.align)}" />`;
+        const plated = paint2.appearance === "dark" && paint2.brand.logoDarkOnTransparent ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;display:inline-table"><tr><td style="background:${LOGO_PLATE};padding:4px;line-height:0;width:${block.width}px">${image}</td></tr></table>` : image;
+        return alignWrap(wrapLink(block.href || block.style.link, plated, paint2), block.style.align);
       }
       case "photo": {
-        const src = imageSrc(block.source, block.src, paint, "photo");
+        const src = imageSrc(block.source, block.src, paint2, "photo");
         if (!src) {
-          return paint.galleryPlaceholders ? mediaPlaceholder("Photo", block.size, block.size) : "";
+          return paint2.galleryPlaceholders ? mediaPlaceholder("Photo", block.size, block.size) : "";
         }
-        const alt = escapeHtml(mergeText(block.alt, paint.person, paint.brand) || paint.person.display_name);
+        const alt = escapeHtml(block.alt || paint2.person.display_name);
         const radius = `border-radius:${block.radius}px;`;
-        const body = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}" />`;
-        return wrapLink(block.href || block.style.link, body, paint);
+        const body = `<img src="${escapeHtml(src)}" alt="${alt}" width="${block.size}" height="${block.size}" style="display:block;border:0;width:${block.size}px;height:${block.size}px;${radius}${imageMargin(block.style.align)}" />`;
+        return alignWrap(wrapLink(block.href || block.style.link, body, paint2), block.style.align);
       }
       case "text": {
-        const text2 = joinedText(block.content, paint.person, paint.brand);
+        const text2 = mergeText(block.content, paint2.person, paint2.brand).trim();
         if (!text2) return "";
-        const body = escapeHtml(text2).replace(/\n/g, "<br>");
-        return wrapLink(block.style.link, body, paint);
+        const body = `<span style="${style}">${escapeHtml(text2)}</span>`;
+        return wrapLink(block.style.link, body, paint2);
       }
       case "contact": {
-        const parts = block.fields.map((field4) => {
-          const value = personValue(paint.person, field4, paint.brand).trim();
-          if (!value) return "";
-          const prefix = `${block.icons ? "\u2022 " : ""}${contactLabel(field4, block.labelStyle)}`;
-          const label = `${escapeHtml(prefix)}${escapeHtml(value)}`;
-          const url = field4 === "website_url" ? safeUrl(value) : "";
-          return url ? `<a href="${escapeHtml(url)}" style="color:${colorOf2(paint, block.style.color)};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
-        }).filter(Boolean);
-        if (!parts.length) return "";
-        const separator = block.separator.replaceAll(" ", "\xA0") || "\xA0\xB7\xA0";
-        return parts.join(block.layout === "stack" ? "<br />" : escapeHtml(separator));
+        const items = block.fields.map((field4) => {
+          const value = personValue(paint2.person, field4, paint2.brand).trim();
+          if (!value) return null;
+          const prefix = block.icons ? "" : fieldLabel(field4, block.labelStyle);
+          const shown = field4 === "website_url" ? value.replace(/^https:\/\//, "") : value;
+          const label = `${escapeHtml(prefix)}${escapeHtml(shown)}`;
+          let body;
+          if (field4 === "email") {
+            const url = safeUrl(`mailto:${value}`);
+            body = url ? `<a href="${escapeHtml(url)}" style="${style};text-decoration:none">${label}</a>` : `<span style="${style}">${label}</span>`;
+          } else if (field4 === "website_url") {
+            const url = safeUrl(value);
+            body = url ? `<a href="${escapeHtml(url)}" style="${style};text-decoration:none" target="_blank" rel="noopener noreferrer">${label}</a>` : `<span style="${style}">${label}</span>`;
+          } else {
+            body = `<span style="${style}">${label}</span>`;
+          }
+          return { field: field4, body };
+        }).filter((item2) => item2 !== null);
+        if (!items.length) return "";
+        if (!block.icons) {
+          const separator = block.separator.replaceAll(" ", "\xA0") || "\xA0\xB7\xA0";
+          return items.map((item2) => item2.body).join(block.layout === "stack" ? "<br />" : escapeHtml(separator));
+        }
+        return alignWrap(renderContactIcons(items, block.layout, paint2.appearance), block.style.align);
       }
-      case "social":
-        return renderSocialBlock(block, paint.person, paint.brand, paint.appearance, paint.darkColors);
+      case "social": {
+        const icons = renderSocialBlock(block, paint2.person, paint2.brand, paint2.appearance, paint2.darkColors);
+        if (!icons || block.style.align === "left") return icons;
+        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr><td align="${block.style.align}">${icons}</td></tr></table>`;
+      }
       case "banner": {
-        const label = escapeHtml(mergeText(block.label, paint.person, paint.brand) || "Learn more");
-        const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint.brand.bannerUrl : ""));
-        const inner = block.mode === "image" && img ? `<img src="${escapeHtml(img)}" alt="${label}" width="${cell}" style="display:block;border:0;width:${cell}px;height:auto" />` : `<span style="display:inline-block;background:${colorOf2({ ...paint, appearance: "light" }, block.background)};color:#F2F4F7;padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
-        return wrapLink(block.href || block.style.link, inner, paint);
+        const label = escapeHtml(mergeText(block.label, paint2.person, paint2.brand) || "Learn more");
+        const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint2.brand.bannerUrl : ""));
+        const inner = block.mode === "image" && img ? `<img src="${escapeHtml(img)}" alt="${label}" width="${paint2.contentWidth}" style="display:block;border:0;width:${paint2.contentWidth}px;height:auto" />` : `<span style="display:inline-block;background:${colorOf2({ ...paint2, appearance: "light" }, block.background)};color:${colorOf2({ ...paint2, appearance: "light" }, block.color)};padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint2.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
+        return alignWrap(wrapLink(block.href, inner, paint2), block.style.align);
       }
       case "legal": {
-        return escapeHtml(paint.brand.disclaimer);
+        const text2 = paint2.brand.disclaimer.trim();
+        if (!text2) return "";
+        return `<span style="${style}">${escapeHtml(text2)}</span>`;
       }
       case "divider": {
-        const width = Math.round(cell * block.widthPercent / 100);
-        const color = colorOf2(paint, block.style.color);
-        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\xA0</td></tr></table>`;
+        const width = Math.max(8, Math.round(paint2.contentWidth * block.widthPercent / 100));
+        const color = colorOf2(paint2, block.style.color);
+        return alignWrap(
+          `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px"><tr><td style="border-top:${block.thickness}px ${block.lineStyle} ${color};font-size:1px;line-height:1px;height:${block.thickness}px;width:${width}px">\xA0</td></tr></table>`,
+          block.style.align
+        );
       }
       case "spacer":
         return `<span style="font-size:0;line-height:${block.height}px">\xA0</span>`;
@@ -1929,8 +2763,30 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function paintBackground(background, paint) {
-    if (!background || paint.appearance !== "dark") return background;
+  function contactGlyph(field4) {
+    if (field4 === "website_url") return "website";
+    if (field4 === "mobile") return "mobile";
+    if (field4 === "phone") return "phone";
+    return "email";
+  }
+  function renderContactIcons(items, layout, appearance) {
+    const folder = appearance === "dark" ? "/static/designer/contact/dark" : "/static/designer/contact";
+    const iconCell = (field4) => {
+      const src = `${folder}/${contactGlyph(field4)}.png`;
+      return `<td width="22" valign="middle" style="width:22px;padding:2px 8px 2px 0;line-height:0"><img src="${src}" alt="" width="16" height="16" style="display:block;border:0;width:16px;height:16px" /></td>`;
+    };
+    if (layout === "inline") {
+      const cells = items.map((item2, index) => {
+        const gap = index === 0 ? "" : `<td width="12" style="width:12px;font-size:0;line-height:0">&nbsp;</td>`;
+        return `${gap}${iconCell(item2.field)}<td valign="middle" style="padding:2px 0">${item2.body}</td>`;
+      }).join("");
+      return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>${cells}</tr></table>`;
+    }
+    const rows = items.map((item2) => `<tr>${iconCell(item2.field)}<td valign="middle" style="padding:2px 0">${item2.body}</td></tr>`).join("");
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">${rows}</table>`;
+  }
+  function paintBackground(background, paint2) {
+    if (!background || paint2.appearance !== "dark") return background;
     const hex = background.trim().toUpperCase();
     if (!/^#[0-9A-F]{6}$/.test(hex)) return background;
     const n = Number.parseInt(hex.slice(1), 16);
@@ -1940,40 +2796,58 @@ var SignOpsDesigner = (() => {
     if ((r * 299 + g * 587 + b * 114) / 1e3 >= 200) return DARK_SURFACE;
     return background;
   }
-  function boxCss(background, borderWidth, borderColor, padding, margin, paint) {
-    const parts = [`padding:${padding + margin}px`];
-    const fill = paintBackground(background, paint);
+  function boxCss(background, borderWidth, borderColor, padding, margin, paint2) {
+    const parts = [`padding:${padding}px`, `margin:${margin}px`];
+    const fill = paintBackground(background, paint2);
     if (fill) parts.push(`background:${fill}`);
-    if (borderWidth > 0) parts.push(`border:${borderWidth}px solid ${borderColor || "#D0D5DD"}`);
+    if (borderWidth > 0 && borderColor) parts.push(`border:${borderWidth}px solid ${borderColor}`);
     return parts.join(";");
   }
-  function columnHasContent(column, paint, widthPx) {
-    return column.blocks.some((block) => Boolean(renderBlock(block, paint, widthPx)));
+  function alignWrap(html, align) {
+    if (!html || align === "left") return html;
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr><td align="${align}" style="text-align:${align}">${html}</td></tr></table>`;
   }
-  function renderColumn(column, paint, widthPx, valign) {
-    const inner = column.blocks.map((block) => {
-      let html = renderBlock(block, paint, widthPx);
-      if (block.style.align !== "left" && block.type !== "social") html = html.replace("display:block;", "display:inline-block;vertical-align:top;");
-      return html ? `<tr><td align="${block.style.align}" style="${cellStyle(block, paint)}">${html}</td></tr>` : "";
-    }).join("");
-    if (!inner) return "";
-    const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%">${inner}</table>`;
-    return `<td width="${widthPx}" valign="${column.valign === "top" ? valign : column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin, paint)}">${table}</td>`;
+  function isRuleColumn(column) {
+    return column.width <= 4 && isHexColor(column.background);
   }
-  function renderRow(row, paint) {
-    if (hidden(row.visibility, paint)) return "";
-    const live = row.columns.filter((column) => columnHasContent(column, paint, Math.max(24, Math.round(paint.width * column.width / 100))));
-    if (!live.length) return "";
-    const gapTotal = row.gap * Math.max(0, live.length - 1);
-    const usable = paint.width - gapTotal;
-    const totalWeight = live.reduce((sum, column) => sum + column.width, 0) || 100;
+  function columnHasContent(column, paint2) {
+    if (isRuleColumn(column)) return true;
+    return column.blocks.some((block) => Boolean(renderBlock(block, paint2)));
+  }
+  function renderColumn(column, paint2, widthPx) {
+    if (isRuleColumn(column)) {
+      const fill = paintBackground(column.background, paint2) || column.background;
+      return `<td width="${widthPx}" valign="${column.valign}" style="width:${widthPx}px;background:${fill};font-size:0;line-height:0;padding:0">\xA0</td>`;
+    }
+    const border = column.borderWidth > 0 && column.borderColor ? column.borderWidth * 2 : 0;
+    const innerWidth = Math.max(8, widthPx - column.spacing.padding * 2 - border);
+    const columnPaint = { ...paint2, contentWidth: innerWidth };
+    const blocks = column.blocks.map((block) => renderBlock(block, columnPaint)).filter(Boolean);
+    if (!blocks.length) return "";
+    const align = column.blocks.find((block) => block.style.align !== "left")?.style.align ?? "left";
+    const inner = blocks.map((html, index) => `<tr><td align="${align}" style="padding-top:${index === 0 ? 0 : 2}px;text-align:${align}">${html}</td></tr>`).join("");
+    const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${widthPx}" style="border-collapse:collapse;width:${widthPx}px">${inner}</table>`;
+    return `<td width="${widthPx}" valign="${column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin, paint2)}">${table}</td>`;
+  }
+  function renderRow(row, paint2) {
+    if (hidden(row.visibility, paint2)) return "";
+    const columns = row.columns.filter((column) => columnHasContent(column, paint2));
+    if (!columns.length) return "";
+    const gapTotal = row.gap * Math.max(0, columns.length - 1);
+    const ruleWidth = 2;
+    const ruleCount = columns.filter((column) => isRuleColumn(column)).length;
+    const rowBorder = row.borderWidth > 0 && row.borderColor ? row.borderWidth * 2 : 0;
+    const rowWidth = Math.max(40, paint2.width - row.spacing.padding * 2 - rowBorder);
+    const usable = Math.max(0, rowWidth - gapTotal - ruleCount * ruleWidth);
+    const flexWeight = columns.reduce((sum, column) => sum + (isRuleColumn(column) ? 0 : column.width), 0) || 100;
     const cells = [];
-    const widths = live.map((column) => Math.max(24, Math.round(usable * column.width / totalWeight)));
-    const drift = usable - widths.reduce((sum, width) => sum + width, 0);
-    if (widths.length) widths[widths.length - 1] = Math.max(24, (widths[widths.length - 1] ?? 24) + drift);
-    live.forEach((column, index) => {
+    const widths = columns.map((column) => isRuleColumn(column) ? ruleWidth : Math.max(4, Math.round(usable * column.width / flexWeight)));
+    const drift = usable - widths.reduce((sum, width, index) => sum + (isRuleColumn(columns[index]) ? 0 : width), 0);
+    const lastFlex = [...columns.keys()].reverse().find((index) => !isRuleColumn(columns[index]));
+    if (lastFlex !== void 0) widths[lastFlex] = Math.max(4, (widths[lastFlex] ?? 4) + drift);
+    columns.forEach((column, index) => {
       const widthPx = widths[index] ?? 24;
-      const cell = renderColumn(column, paint, widthPx, row.valign);
+      const cell = renderColumn(column, paint2, widthPx);
       if (!cell) return;
       if (cells.length && row.gap > 0) {
         cells.push(`<td width="${row.gap}" style="width:${row.gap}px;font-size:0;line-height:0">\xA0</td>`);
@@ -1981,28 +2855,34 @@ var SignOpsDesigner = (() => {
       cells.push(cell);
     });
     if (!cells.length) return "";
-    return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr>${cells.join("")}</tr></table></td></tr>`;
+    return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint2)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${rowWidth}" style="border-collapse:collapse;width:${rowWidth}px"><tr>${cells.join("")}</tr></table></td></tr>`;
+  }
+  function signatureWidth(value) {
+    if (!Number.isFinite(value)) return DEFAULT_SIGNATURE_WIDTH;
+    return Math.min(MAX_SIGNATURE_WIDTH, Math.max(MIN_SIGNATURE_WIDTH, Math.round(value)));
   }
   function renderRows(rows, options) {
-    const paint = {
+    const width = signatureWidth(options.width);
+    const paint2 = {
+      width,
+      contentWidth: width,
       person: options.person,
       brand: options.brand,
       appearance: options.appearance === "dark" ? "dark" : "light",
       mobile: options.mobile === true,
       variantReply: options.variant === "reply",
       darkColors: resolveDarkModeColors(options.darkMode ?? defaultDarkModeColors(), options.brand),
-      width: options.width ?? TABLE_WIDTH,
       galleryPlaceholders: options.galleryPlaceholders === true
     };
-    const surface = paint.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
-    const body = rows.map((row) => renderRow(row, paint)).join("");
+    const surface = paint2.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
+    const body = rows.map((row) => renderRow(row, paint2)).join("");
     return sanitizeHtml(
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${paint.width}" style="border-collapse:collapse;width:${options.fluid ? "100%" : `${paint.width}px`};background:${surface}">${body}</table>`
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px;background:${surface}">${body}</table>`
     );
   }
   function renderHtml(doc2, options) {
-    const rows = options.variant === "reply" && hasBlocks(doc2.reply) ? doc2.reply : doc2.newMessage;
-    return renderRows(rows, { ...options, darkMode: options.darkMode ?? doc2.darkMode });
+    const rows = options.variant === "reply" && doc2.reply.some((row) => row.columns.some((column) => column.blocks.length > 0)) ? doc2.reply : doc2.newMessage;
+    return renderRows(rows, { ...options, darkMode: options.darkMode ?? doc2.darkMode, width: options.width ?? doc2.width });
   }
 
   // src/editor/dom.ts
@@ -2019,6 +2899,156 @@ var SignOpsDesigner = (() => {
     }
     if (target.isContentEditable) return true;
     return Boolean(target.closest("input, textarea, select"));
+  }
+
+  // src/editor/dropHit.ts
+  function contains(rect, x, y, pad = 0) {
+    return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad;
+  }
+  function nearestBlock(blocks, x, y) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const block of blocks) {
+      const cx = (block.rect.left + block.rect.right) / 2;
+      const cy = (block.rect.top + block.rect.bottom) / 2;
+      const dx = x < block.rect.left ? block.rect.left - x : x > block.rect.right ? x - block.rect.right : 0;
+      const dy = y < block.rect.top ? block.rect.top - y : y > block.rect.bottom ? y - block.rect.bottom : 0;
+      const dist = dx * dx + dy * dy + (dx === 0 && dy === 0 ? 0 : Math.hypot(x - cx, y - cy) * 0.01);
+      if (dist < bestDist) {
+        best = block;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+  function resolveDropHit(x, y, blocks, columns, rows) {
+    const overBlock = blocks.find((block) => contains(block.rect, x, y, 10));
+    if (overBlock) {
+      const relX = overBlock.rect.width ? (x - overBlock.rect.left) / overBlock.rect.width : 0.5;
+      const relY = overBlock.rect.height ? (y - overBlock.rect.top) / overBlock.rect.height : 0.5;
+      const canSplit = overBlock.columnCount < 4;
+      if (canSplit && relX <= 0.34) {
+        return { target: { kind: "beside", blockId: overBlock.blockId, side: "left" }, guide: "left", rect: overBlock.rect };
+      }
+      if (canSplit && relX >= 0.66) {
+        return { target: { kind: "beside", blockId: overBlock.blockId, side: "right" }, guide: "right", rect: overBlock.rect };
+      }
+      if (relY <= 0.38) {
+        return {
+          target: { kind: "stack", columnId: overBlock.columnId, index: overBlock.blockIndex },
+          guide: "above",
+          rect: overBlock.rect
+        };
+      }
+      if (relY >= 0.62) {
+        return {
+          target: { kind: "stack", columnId: overBlock.columnId, index: overBlock.blockIndex + 1 },
+          guide: "below",
+          rect: overBlock.rect
+        };
+      }
+      return {
+        target: { kind: "stack", columnId: overBlock.columnId, index: overBlock.blockIndex + 1 },
+        guide: "into",
+        rect: overBlock.rect
+      };
+    }
+    const overColumn = columns.find((column) => contains(column.rect, x, y, 16));
+    if (overColumn) {
+      return {
+        target: { kind: "stack", columnId: overColumn.columnId, index: overColumn.blockCount },
+        guide: "into",
+        rect: overColumn.rect
+      };
+    }
+    if (!rows.length) {
+      return { target: { kind: "row", index: 0 }, guide: "row", rect: null };
+    }
+    const ordered = [...rows].sort((a, b) => a.rect.top - b.rect.top);
+    const first = ordered[0];
+    const last = ordered[ordered.length - 1];
+    if (first && y < first.rect.top + 22) {
+      return { target: { kind: "row", index: first.rowIndex }, guide: "row", rect: first.rect };
+    }
+    for (let i = 0; i < ordered.length - 1; i += 1) {
+      const current = ordered[i];
+      const next = ordered[i + 1];
+      if (!current || !next) continue;
+      if (y >= current.rect.bottom - 18 && y <= next.rect.top + 18) {
+        return { target: { kind: "row", index: next.rowIndex }, guide: "row", rect: next.rect };
+      }
+    }
+    if (last && y > last.rect.bottom - 22) {
+      return { target: { kind: "row", index: last.rowIndex + 1 }, guide: "below", rect: last.rect };
+    }
+    const overRow = ordered.find((row) => contains(row.rect, x, y, 18));
+    if (overRow) {
+      const rowColumns = columns.filter((column) => column.rowId === overRow.rowId);
+      const nearest = rowColumns.sort((a, b) => Math.abs((a.rect.left + a.rect.right) / 2 - x) - Math.abs((b.rect.left + b.rect.right) / 2 - x))[0];
+      if (nearest) {
+        if (rowColumns.length < 4 && x < nearest.rect.left + nearest.rect.width * 0.3) {
+          const block = blocks.find((item2) => item2.columnId === nearest.columnId);
+          if (block) return { target: { kind: "beside", blockId: block.blockId, side: "left" }, guide: "left", rect: nearest.rect };
+        }
+        return {
+          target: { kind: "stack", columnId: nearest.columnId, index: nearest.blockCount },
+          guide: "into",
+          rect: nearest.rect
+        };
+      }
+    }
+    const fallback = nearestBlock(blocks, x, y);
+    if (fallback) {
+      return {
+        target: { kind: "stack", columnId: fallback.columnId, index: fallback.blockIndex + 1 },
+        guide: "into",
+        rect: fallback.rect
+      };
+    }
+    return { target: { kind: "row", index: rows.length }, guide: "row", rect: last?.rect ?? null };
+  }
+  function collectDropHits(root) {
+    const rows = [];
+    const columns = [];
+    const blocks = [];
+    const rowNodes = Array.from(root.querySelectorAll(".sod-layout-row"));
+    rowNodes.forEach((rowNode, rowIndex) => {
+      const rowRect = rowNode.getBoundingClientRect();
+      const rowId = rowNode.getAttribute("data-row") ?? `row-${rowIndex}`;
+      rows.push({
+        rowId,
+        rowIndex,
+        rect: rowRect
+      });
+      const colNodes = Array.from(rowNode.querySelectorAll(":scope > .sod-layout-cols > .sod-layout-col"));
+      colNodes.forEach((colNode, columnIndex) => {
+        const columnId = colNode.getAttribute("data-column") ?? `col-${rowIndex}-${columnIndex}`;
+        const blockNodes = Array.from(colNode.querySelectorAll(":scope > .sod-block"));
+        columns.push({
+          columnId,
+          rowId,
+          rowIndex,
+          columnIndex,
+          blockCount: blockNodes.length,
+          rect: colNode.getBoundingClientRect()
+        });
+        blockNodes.forEach((blockNode, blockIndex) => {
+          const blockId = blockNode.getAttribute("data-block");
+          if (!blockId) return;
+          blocks.push({
+            blockId,
+            columnId,
+            rowId,
+            rowIndex,
+            columnIndex,
+            blockIndex,
+            columnCount: colNodes.length,
+            rect: blockNode.getBoundingClientRect()
+          });
+        });
+      });
+    });
+    return { blocks, columns, rows };
   }
 
   // src/editor/icons.ts
@@ -2066,9 +3096,147 @@ var SignOpsDesigner = (() => {
     return svg;
   }
 
+  // src/editor/pointerDrag.ts
+  function guideText(guide) {
+    switch (guide) {
+      case "left":
+        return "Place left";
+      case "right":
+        return "Place right";
+      case "above":
+        return "Place above";
+      case "below":
+        return "Place below";
+      case "into":
+        return "Drop into column";
+      case "row":
+        return "New row";
+      default: {
+        const exhaustive = guide;
+        return exhaustive;
+      }
+    }
+  }
+  function paint(drop, guide, rect) {
+    let overlay = drop.querySelector(".sod-drop-guide");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.className = "sod-drop-guide";
+      overlay.setAttribute("aria-hidden", "true");
+      const label2 = document.createElement("span");
+      label2.className = "sod-drop-guide-label";
+      overlay.append(label2);
+      drop.append(overlay);
+    }
+    overlay.dataset.guide = guide;
+    overlay.hidden = false;
+    const label = overlay.querySelector(".sod-drop-guide-label");
+    if (label) label.textContent = guideText(guide);
+    const host = drop.getBoundingClientRect();
+    if (!rect) {
+      overlay.style.left = "8px";
+      overlay.style.top = "8px";
+      overlay.style.width = `${Math.max(24, host.width - 16)}px`;
+      overlay.style.height = "4px";
+      return;
+    }
+    if (guide === "left" || guide === "right") {
+      overlay.style.top = `${rect.top - host.top}px`;
+      overlay.style.height = `${rect.height}px`;
+      overlay.style.width = "4px";
+      overlay.style.left = `${(guide === "left" ? rect.left : rect.right) - host.left - 2}px`;
+      return;
+    }
+    overlay.style.left = `${rect.left - host.left}px`;
+    overlay.style.width = `${rect.width}px`;
+    overlay.style.height = guide === "into" ? `${rect.height}px` : "4px";
+    if (guide === "above" || guide === "row") overlay.style.top = `${rect.top - host.top - 2}px`;
+    else if (guide === "below") overlay.style.top = `${rect.bottom - host.top - 2}px`;
+    else overlay.style.top = `${rect.top - host.top}px`;
+  }
+  function hide(drop) {
+    const overlay = drop?.querySelector(".sod-drop-guide");
+    if (overlay) overlay.hidden = true;
+    for (const node of Array.from(drop?.querySelectorAll(".sod-land") ?? [])) node.remove();
+  }
+  function bindPointerDrag(source, payload, label, root, onDrop) {
+    source.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const button = target.closest("button");
+        if (button && button !== source) return;
+        if (target.closest("a, .sod-mini, .sod-inline, .sod-split")) return;
+      }
+      const host = root ?? source.closest(".sod-root");
+      if (!host) return;
+      const session = {
+        payload,
+        label,
+        startX: event.clientX,
+        startY: event.clientY,
+        active: false,
+        ghost: null
+      };
+      const move = (moveEvent) => {
+        const dx = moveEvent.clientX - session.startX;
+        const dy = moveEvent.clientY - session.startY;
+        if (!session.active && Math.hypot(dx, dy) < 5) return;
+        if (!session.active) {
+          session.active = true;
+          source.setAttribute("draggable", "false");
+          host.classList.add("sod-dragging");
+          session.ghost = document.createElement("div");
+          session.ghost.className = "sod-drag-ghost";
+          session.ghost.textContent = session.label;
+          document.body.append(session.ghost);
+          source.setPointerCapture?.(event.pointerId);
+        }
+        if (session.ghost) {
+          session.ghost.style.left = `${moveEvent.clientX}px`;
+          session.ghost.style.top = `${moveEvent.clientY}px`;
+        }
+        const drop = host.querySelector(".sod-drop");
+        if (!drop) return;
+        const hits = collectDropHits(drop);
+        const hit = resolveDropHit(moveEvent.clientX, moveEvent.clientY, hits.blocks, hits.columns, hits.rows);
+        paint(drop, hit.guide, hit.rect);
+      };
+      const up = (upEvent) => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        const drop = host.querySelector(".sod-drop");
+        if (session.active && drop) {
+          const hits = collectDropHits(drop);
+          const hit = resolveDropHit(upEvent.clientX, upEvent.clientY, hits.blocks, hits.columns, hits.rows);
+          hide(drop);
+          host.classList.remove("sod-dragging");
+          session.ghost?.remove();
+          source.setAttribute("draggable", "true");
+          source.addEventListener(
+            "click",
+            (clickEvent) => {
+              clickEvent.preventDefault();
+              clickEvent.stopPropagation();
+            },
+            { capture: true, once: true }
+          );
+          onDrop(session.payload, hit.target);
+          return;
+        }
+        hide(drop);
+        host.classList.remove("sod-dragging");
+        session.ghost?.remove();
+        if (session.active) source.setAttribute("draggable", "true");
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
+  }
+
   // src/editor/zoom.ts
   var ZOOM_LEVELS = [100, 125, 150];
-  var DEFAULT_ZOOM = 125;
+  var DEFAULT_ZOOM = "fit";
   var ZOOM_STORAGE_KEY = "sod-zoom";
   function zoomClass(zoom) {
     return zoom === "fit" ? "sod-zoom-fit" : `sod-zoom-${zoom}`;
@@ -2079,6 +3247,7 @@ var SignOpsDesigner = (() => {
   function parseStoredZoom(raw) {
     if (raw === "fit") return "fit";
     const numeric = Number(raw);
+    if (raw === null || raw === "") return DEFAULT_ZOOM;
     return isZoomLevel(numeric) ? numeric : DEFAULT_ZOOM;
   }
   function readStoredZoom(storage = globalThis.sessionStorage) {
@@ -2121,42 +3290,175 @@ var SignOpsDesigner = (() => {
     markDrop(zone, target, actions);
     return zone;
   }
+  function landingGhost(guide) {
+    return el("div", { class: `sod-land sod-land-${guide}`, "aria-hidden": "true" }, guideLabel(guide));
+  }
+  function clearLanding(drop) {
+    for (const node of Array.from(drop.querySelectorAll(".sod-land"))) node.remove();
+  }
+  function placeLanding(drop, hit) {
+    clearLanding(drop);
+    const ghost = landingGhost(hit.guide);
+    if (hit.target.kind === "beside") {
+      const block = drop.querySelector(`[data-block="${hit.target.blockId}"]`);
+      if (!block) return;
+      if (hit.target.side === "left") block.before(ghost);
+      else block.after(ghost);
+      return;
+    }
+    if (hit.target.kind === "stack") {
+      const column = drop.querySelector(`[data-column="${hit.target.columnId}"]`);
+      if (!column) return;
+      const blocks = Array.from(column.querySelectorAll(":scope > .sod-block"));
+      const anchor2 = blocks[hit.target.index];
+      if (anchor2) anchor2.before(ghost);
+      else column.append(ghost);
+      return;
+    }
+    const rows = Array.from(drop.querySelectorAll(":scope > .sod-layout-row"));
+    const anchor = rows[hit.target.index];
+    if (anchor) anchor.before(ghost);
+    else drop.append(ghost);
+  }
+  function guideLabel(guide) {
+    switch (guide) {
+      case "left":
+        return "Place left";
+      case "right":
+        return "Place right";
+      case "above":
+        return "Place above";
+      case "below":
+        return "Place below";
+      case "into":
+        return "Drop into column";
+      case "row":
+        return "New row";
+      default: {
+        const exhaustive = guide;
+        return exhaustive;
+      }
+    }
+  }
+  function paintGuide(drop, guide, rect) {
+    let overlay = drop.querySelector(".sod-drop-guide");
+    if (!overlay) {
+      overlay = el("div", { class: "sod-drop-guide", "aria-hidden": "true" });
+      overlay.append(el("span", { class: "sod-drop-guide-label" }));
+      drop.append(overlay);
+    }
+    overlay.dataset.guide = guide;
+    overlay.hidden = false;
+    const label = overlay.querySelector(".sod-drop-guide-label");
+    if (label) label.textContent = guideLabel(guide);
+    const host = drop.getBoundingClientRect();
+    if (!rect) {
+      overlay.style.left = "8px";
+      overlay.style.top = "8px";
+      overlay.style.width = `${Math.max(24, host.width - 16)}px`;
+      overlay.style.height = "4px";
+      return;
+    }
+    if (guide === "left" || guide === "right") {
+      overlay.style.top = `${rect.top - host.top}px`;
+      overlay.style.height = `${rect.height}px`;
+      overlay.style.width = "4px";
+      overlay.style.left = `${(guide === "left" ? rect.left : rect.right) - host.left - 2}px`;
+      return;
+    }
+    overlay.style.left = `${rect.left - host.left}px`;
+    overlay.style.width = `${rect.width}px`;
+    overlay.style.height = guide === "into" ? `${rect.height}px` : "4px";
+    if (guide === "above" || guide === "row") overlay.style.top = `${rect.top - host.top - 2}px`;
+    else if (guide === "below") overlay.style.top = `${rect.bottom - host.top - 2}px`;
+    else overlay.style.top = `${rect.top - host.top}px`;
+  }
+  function hideGuide(drop) {
+    const overlay = drop.querySelector(".sod-drop-guide");
+    if (overlay) overlay.hidden = true;
+  }
+  function hitFromEvent(drop, event) {
+    const hits = collectDropHits(drop);
+    return resolveDropHit(event.clientX, event.clientY, hits.blocks, hits.columns, hits.rows);
+  }
   function renderCanvas(state, actions) {
     const zoom = state.zoom ?? DEFAULT_ZOOM;
     const pane = el("div", {
       class: `sod-canvas${state.appearance === "dark" ? " dark-stage" : ""} ${zoomClass(state.mobile ? 100 : zoom)}`.trim()
     });
-    const note = state.mobile ? "Narrow layout preview." : state.appearance === "dark" ? "Dark mode simulation. Table, text, and logo plate are remapped. This is not a real client." : "Editing canvas. Tables and fixed widths only. Use the preview below to see the HTML SignOps sends.";
+    const width = state.mobile ? 360 : state.signatureWidth ?? DEFAULT_SIGNATURE_WIDTH;
+    const note = state.mobile ? "Mobile 360px layout. Zoom controls do not apply." : state.appearance === "dark" ? "Dark mode simulation. Table, text, and logo plate are remapped. This is not a real client." : "Outlook desktop simulation. Tables and fixed widths only.";
     const sample = state.samplePerson ? ` ${state.person.display_name || "Sample person"}${state.person.job_title ? ` \xB7 ${state.person.job_title}` : ""} \xB7 sample data.` : "";
-    pane.append(el("p", { class: "sod-note" }, `${note}${sample}`));
+    const scroll = el("div", { class: "sod-canvas-scroll" });
+    scroll.append(el("p", { class: "sod-note sod-canvas-note" }, `${note}${sample}`));
     const stage = el("div", { class: "sod-stage" });
     const mail = el("div", { class: `sod-mail${state.mobile ? " mobile" : ""}${state.appearance === "dark" ? " dark" : ""}` });
-    const bar = el("div", { class: "sod-mail-bar" });
-    bar.append(el("span", { class: "sod-mail-dot" }), el("span", { class: "sod-mail-dot" }), el("span", { class: "sod-mail-dot" }));
-    bar.append(el("span", { class: "sod-mail-title" }, "Message"));
+    mail.style.width = `${width + 24}px`;
+    mail.style.maxWidth = "100%";
     const body = el("div", { class: "sod-mail-body" });
-    body.append(el("p", { class: "sod-note" }, "To: partner@external.example \xB7 Subject: Q1 plan"));
+    if (state.showMailChrome) {
+      const bar = el("div", { class: "sod-mail-bar" });
+      bar.append(el("span", { class: "sod-mail-title" }, "Message"));
+      bar.append(el("span", { class: "sod-mail-width" }, state.mobile ? "360px preview" : `Signature ${width}px`));
+      mail.append(bar);
+      body.append(el("p", { class: "sod-note sod-mail-meta" }, "To: partner@external.example \xB7 Subject: Q1 plan"));
+    }
     const drop = el("div", { class: "sod-drop" });
-    drop.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      pane.closest(".sod-root")?.classList.add("sod-dragging");
+    drop.addEventListener("click", (event) => {
+      if (event.target === drop) actions.selectBlock(null);
     });
+    const selected = new Set(state.selectedIds ?? (state.selectedId ? [state.selectedId] : []));
+    drop.addEventListener(
+      "dragover",
+      (event) => {
+        event.preventDefault();
+        pane.closest(".sod-root")?.classList.add("sod-dragging");
+        const hit = hitFromEvent(drop, event);
+        paintGuide(drop, hit.guide, hit.rect);
+        placeLanding(drop, hit);
+        drop.dataset.dropKind = hit.target.kind;
+      },
+      true
+    );
     drop.addEventListener("dragleave", (event) => {
-      if (event.target === drop) pane.closest(".sod-root")?.classList.remove("sod-dragging");
+      if (event.target === drop) {
+        pane.closest(".sod-root")?.classList.remove("sod-dragging");
+        hideGuide(drop);
+        clearLanding(drop);
+      }
     });
-    drop.addEventListener("drop", () => pane.closest(".sod-root")?.classList.remove("sod-dragging"));
+    drop.addEventListener(
+      "drop",
+      (event) => {
+        pane.closest(".sod-root")?.classList.remove("sod-dragging");
+        hideGuide(drop);
+        clearLanding(drop);
+        const payload = payloadOf(event);
+        if (!payload) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const hit = hitFromEvent(drop, event);
+        actions.drop(payload, hit.target);
+      },
+      true
+    );
     drop.append(insertion("Insert row at start", { kind: "row", index: 0 }, actions));
     state.rows.forEach((row, rowIndex) => {
-      drop.append(renderRow2(row, rowIndex, state, actions));
+      drop.append(renderRow2(row, rowIndex, state, actions, selected));
       drop.append(insertion("Insert row", { kind: "row", index: rowIndex + 1 }, actions));
     });
     if (!state.rows.length) drop.append(el("p", { class: "sod-empty" }, "Drop a block here to start the signature."));
     body.append(drop);
-    mail.append(bar, body);
+    mail.append(body);
+    if (state.selectedId) {
+      const block = state.rows.flatMap((row) => row.columns.flatMap((column) => column.blocks)).find((item2) => item2.id === state.selectedId);
+      if (block) stage.append(selectionBar(block, actions));
+    }
     stage.append(mail);
     const sizer = el("div", { class: "sod-stage-sizer" });
     sizer.append(stage);
-    pane.append(sizer);
+    scroll.append(sizer);
+    pane.append(scroll);
     if (!state.mobile && actions.setZoom) {
       const zoomBar = el("div", { class: "sod-zoom-float sod-tab-track", role: "group", "aria-label": "Canvas zoom" });
       zoomBar.append(el("span", { class: "sod-zoom-label" }, "Zoom"));
@@ -2171,9 +3473,12 @@ var SignOpsDesigner = (() => {
     }
     return pane;
   }
-  function renderRow2(row, rowIndex, state, actions) {
+  function renderRow2(row, rowIndex, state, actions, selected) {
     const hasBg = isHexColor(row.background);
-    const wrap = el("div", { class: `sod-layout-row${state.selectedRowId === row.id ? " selected" : ""}${hasBg ? " has-bg" : ""}` });
+    const wrap = el("div", {
+      class: `sod-layout-row${state.selectedRowId === row.id ? " selected" : ""}${hasBg ? " has-bg" : ""}`,
+      "data-row": row.id
+    });
     if (hasBg) wrap.style.background = row.background;
     const chrome = el("button", {
       class: "sod-row-handle",
@@ -2188,24 +3493,32 @@ var SignOpsDesigner = (() => {
       wrap.closest(".sod-root")?.classList.add("sod-dragging");
     });
     chrome.addEventListener("dragend", () => wrap.closest(".sod-root")?.classList.remove("sod-dragging"));
-    const cols = el("div", { class: "sod-layout-cols" });
-    cols.style.background = row.background;
-    cols.style.padding = `${row.spacing.padding}px`;
-    cols.style.gridTemplateColumns = row.columns.map((column) => `${column.width}fr`).join(" 8px ");
+    const cols2 = el("div", { class: "sod-layout-cols" });
+    const gap = Math.max(0, row.gap);
+    cols2.style.gridTemplateColumns = row.columns.map((column) => column.width <= 4 ? "2px" : `${column.width}fr`).join(` ${gap}px `);
+    cols2.style.alignItems = row.valign === "middle" ? "center" : row.valign === "bottom" ? "end" : "start";
     row.columns.forEach((column, columnIndex) => {
-      const col = el("div", { class: `sod-layout-col${state.selectedColumnId === column.id ? " selected" : ""}` });
-      col.style.background = column.background;
-      col.style.padding = `${column.spacing.padding}px`;
-      if (column.borderWidth) col.style.border = `${column.borderWidth}px solid ${column.borderColor || "#D0D5DD"}`;
-      const valign = column.valign === "top" ? row.valign : column.valign;
-      col.style.alignSelf = valign === "middle" ? "center" : valign === "bottom" ? "end" : "start";
+      const col = el("div", {
+        class: `sod-layout-col${state.selectedColumnId === column.id ? " selected" : ""}`,
+        "data-column": column.id
+      });
+      if (isHexColor(column.background)) col.style.background = column.background;
+      if (column.borderWidth > 0 && isHexColor(column.borderColor)) {
+        col.style.boxShadow = `inset 0 0 0 ${column.borderWidth}px ${column.borderColor}`;
+      }
       col.addEventListener("click", (event) => {
         if (event.target === col) actions.selectColumn(column.id);
       });
       markDrop(col, { kind: "stack", columnId: column.id, index: column.blocks.length }, actions);
+      if (column.width <= 4 && isHexColor(column.background)) {
+        col.classList.add("sod-rule-col");
+        cols2.append(col);
+        if (columnIndex < row.columns.length - 1) cols2.append(divider2(row, columnIndex, cols2, actions));
+        return;
+      }
       col.append(insertion("Drop at start of column", { kind: "stack", columnId: column.id, index: 0 }, actions));
       column.blocks.forEach((block, blockIndex) => {
-        col.append(renderBlock2(block, state, actions, Math.round(TABLE_WIDTH * column.width / 100)));
+        col.append(renderBlock2(block, state, actions, selected.has(block.id)));
         col.append(insertion("Drop in column", { kind: "stack", columnId: column.id, index: blockIndex + 1 }, actions));
       });
       if (!column.blocks.length) {
@@ -2213,14 +3526,15 @@ var SignOpsDesigner = (() => {
         markDrop(empty, { kind: "stack", columnId: column.id, index: 0 }, actions);
         col.append(empty);
       }
-      cols.append(col);
-      if (columnIndex < row.columns.length - 1) cols.append(divider2(row, columnIndex, cols, actions));
+      cols2.append(col);
+      if (columnIndex < row.columns.length - 1) cols2.append(divider2(row, columnIndex, cols2, actions));
     });
-    wrap.append(chrome, cols);
+    wrap.append(chrome, cols2);
     return wrap;
   }
-  function divider2(row, index, cols, actions) {
+  function divider2(row, index, cols2, actions) {
     const handle = el("button", { class: "sod-split", type: "button", "aria-label": "Drag to resize columns" });
+    handle.style.width = `${Math.max(8, row.gap)}px`;
     handle.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
@@ -2236,13 +3550,13 @@ var SignOpsDesigner = (() => {
       const widths = row.columns.map((column) => column.width);
       let next = [...widths];
       const move = (moveEvent) => {
-        const delta = (moveEvent.clientX - startX) / Math.max(1, cols.clientWidth) * 100;
+        const delta = (moveEvent.clientX - startX) / Math.max(1, cols2.clientWidth) * 100;
         next = [...widths];
         const left = next[index] ?? 50;
         const right = next[index + 1] ?? 50;
         next[index] = left + delta;
         next[index + 1] = right - delta;
-        cols.style.gridTemplateColumns = next.map((width) => `${Math.max(8, width)}fr`).join(" 8px ");
+        cols2.style.gridTemplateColumns = next.map((width) => `${Math.max(2, width)}fr`).join(` ${Math.max(0, row.gap)}px `);
       };
       const up = () => {
         window.removeEventListener("pointermove", move);
@@ -2254,16 +3568,16 @@ var SignOpsDesigner = (() => {
     });
     return handle;
   }
-  function renderBlock2(block, state, actions, width) {
-    const selected = state.selectedId === block.id;
-    const editing = selected && block.type === "text";
+  function renderBlock2(block, state, actions, selected) {
+    const editing = selected && state.selectedId === block.id && (block.type === "text" || block.type === "legal");
     const media = block.type === "logo" || block.type === "photo";
     const card = el("div", {
       class: `sod-block${selected ? " selected" : ""}${media ? " sod-media" : ""}`,
       draggable: editing ? "false" : "true",
       tabindex: "0",
       "data-block": block.id,
-      "data-type": block.type
+      "data-type": block.type,
+      "data-align": block.style.align
     });
     card.addEventListener("dragstart", (event) => {
       event.dataTransfer?.setData("text/plain", `block:${block.id}`);
@@ -2275,16 +3589,18 @@ var SignOpsDesigner = (() => {
       card.classList.remove("dragging");
       card.closest(".sod-root")?.classList.remove("sod-dragging");
       window.getSelection()?.removeAllRanges();
-      actions.selectBlock("");
     });
+    if (!editing) {
+      bindPointerDrag(card, `block:${block.id}`, block.type, null, actions.drop);
+    }
     card.setAttribute("role", "button");
     card.setAttribute("aria-label", `${block.type} block`);
+    card.setAttribute("aria-pressed", selected ? "true" : "false");
     card.addEventListener("click", (event) => {
       event.stopPropagation();
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("a") && !target.closest(".sod-add-logo")) event.preventDefault();
-      if (selected) return;
-      actions.selectBlock(block.id);
+      actions.selectBlock(block.id, event.shiftKey || event.metaKey || event.ctrlKey);
     });
     card.addEventListener("keydown", (event) => {
       if (event.target !== card) return;
@@ -2297,10 +3613,6 @@ var SignOpsDesigner = (() => {
     const besideRight = el("div", { class: "sod-beside right", "aria-label": "Drop to the right" });
     markDrop(besideLeft, { kind: "beside", blockId: block.id, side: "left" }, actions);
     markDrop(besideRight, { kind: "beside", blockId: block.id, side: "right" }, actions);
-    if (selected) {
-      const tag = block.type === "text" ? "Name & title" : block.type.charAt(0).toUpperCase() + block.type.slice(1);
-      card.append(el("span", { class: "sod-block-tag", "aria-hidden": "true" }, tag));
-    }
     const body = el("div", { class: "sod-block-body" });
     if (block.type === "logo" && !state.brand.logoUrl) {
       const add = el("a", { class: "sod-add-logo", href: "#assets" }, "Add logo");
@@ -2308,8 +3620,9 @@ var SignOpsDesigner = (() => {
       body.append(add);
     } else if (editing) {
       const edit = el("div", { class: "sod-inline", contenteditable: "true", role: "textbox", "aria-label": "Edit text" });
-      edit.textContent = block.content;
-      const publish = () => actions.draftText(block.id, edit.textContent ?? "");
+      fillTokenEditor(edit, block.content);
+      edit.style.textAlign = block.style.align;
+      const publish = () => actions.draftText(block.id, readTokenEditor(edit));
       edit.addEventListener("click", (event) => event.stopPropagation());
       edit.addEventListener("input", publish);
       edit.addEventListener("paste", (event) => {
@@ -2317,7 +3630,7 @@ var SignOpsDesigner = (() => {
         const text2 = event.clipboardData?.getData("text/plain") ?? "";
         const selection = window.getSelection();
         if (!selection || selection.rangeCount === 0) {
-          edit.textContent = `${edit.textContent ?? ""}${text2}`;
+          edit.append(document.createTextNode(text2));
         } else {
           selection.deleteFromDocument();
           selection.getRangeAt(0).insertNode(document.createTextNode(text2));
@@ -2325,7 +3638,7 @@ var SignOpsDesigner = (() => {
         }
         publish();
       });
-      edit.addEventListener("blur", () => actions.commitText(block.id, edit.textContent ?? ""));
+      edit.addEventListener("blur", () => actions.commitText(block.id, readTokenEditor(edit)));
       body.append(edit);
     } else {
       body.innerHTML = renderRows([rowFromBlocks([block])], {
@@ -2335,24 +3648,31 @@ var SignOpsDesigner = (() => {
         appearance: state.appearance,
         mobile: state.mobile,
         darkMode: state.darkMode,
-        width,
-        fluid: true
+        width: state.signatureWidth ?? DEFAULT_SIGNATURE_WIDTH
       });
-      if (!body.querySelector("table table tr")) body.append(el("p", { class: "sod-note" }, `${block.type[0]?.toUpperCase()}${block.type.slice(1)} hidden: empty for this person`));
     }
     if (block.type === "logo" && state.warnDarkLogo) {
       body.append(
-        el(
-          "span",
-          {
-            class: "sod-logo-warn",
-            title: "Logo may disappear on dark backgrounds",
-            "aria-label": "Dark logo warning"
-          },
-          "!"
-        )
+        el("span", {
+          class: "sod-logo-warn",
+          title: "This logo may fade on dark backgrounds",
+          "aria-label": "Logo contrast hint"
+        })
       );
     }
+    if (block.type === "logo" && !block.alt.trim()) {
+      body.append(
+        el("span", {
+          class: "sod-logo-hint",
+          title: "Add alt text for this logo",
+          "aria-label": "Missing alt text"
+        })
+      );
+    }
+    card.append(besideLeft, body, besideRight);
+    return card;
+  }
+  function selectionBar(block, actions) {
     const mini = el("div", { class: "sod-mini", role: "toolbar", "aria-label": `${block.type} actions` });
     const action = (label, name, run, key) => {
       const btn = el("button", { type: "button", "aria-label": label, "data-hint": label });
@@ -2378,9 +3698,7 @@ var SignOpsDesigner = (() => {
       });
       mini.prepend(bold);
     }
-    if (block.external_only) body.append(el("span", { class: "sod-badge" }, "External only"));
-    card.append(besideLeft, body, besideRight, mini);
-    return card;
+    return mini;
   }
 
   // src/editor/editing.ts
@@ -2425,8 +3743,9 @@ var SignOpsDesigner = (() => {
     const padX = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
     const padY = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
     const available = frame.clientWidth - padX;
-    const scale = previewScale(available, content.scrollWidth);
-    if (scale === 1) {
+    const neededW = Math.max(content.scrollWidth, 1);
+    const scale = frame.classList.contains("sod-thumb") ? Math.min(1.35, available / neededW) : previewScale(available, neededW);
+    if (Math.abs(scale - 1) < 0.01) {
       content.style.width = "";
       content.style.transform = "";
       const needed = content.offsetHeight + padY;
@@ -2438,37 +3757,53 @@ var SignOpsDesigner = (() => {
     frame.style.height = `${Math.ceil(content.offsetHeight * scale + padY)}px`;
   }
   function expandZoomScroll(root, zoom, mobile) {
-    const canvas = root.querySelector(".sod-canvas");
     const stage = root.querySelector(".sod-stage");
     const sizer = root.querySelector(".sod-stage-sizer");
-    if (!canvas || !stage || !sizer) return;
-    if (mobile || zoom === 100 || zoom === "fit") {
+    if (!stage || !sizer) return;
+    if (mobile) {
       sizer.style.width = "";
       sizer.style.height = "";
+      sizer.style.margin = "";
+      return;
+    }
+    if (zoom === "fit") return;
+    if (zoom === 100) {
+      sizer.style.width = "";
+      sizer.style.height = "";
+      sizer.style.margin = "";
       return;
     }
     const scale = zoom / 100;
     sizer.style.width = `${Math.ceil(stage.offsetWidth * scale)}px`;
     sizer.style.height = `${Math.ceil(stage.offsetHeight * scale)}px`;
   }
-  function fitCanvas(drop) {
-    const parent = drop.parentElement;
-    if (!parent) return;
-    drop.style.transform = "none";
-    drop.style.width = "";
-    parent.style.height = "";
-    const needed = drop.scrollWidth;
-    const scale = previewScale(parent.clientWidth, needed);
-    if (scale === 1) return;
-    drop.style.width = `${needed}px`;
-    drop.style.transformOrigin = "top left";
-    drop.style.transform = `scale(${scale})`;
-    parent.style.height = `${Math.ceil(drop.offsetHeight * scale)}px`;
+  function fitStage(root) {
+    const scroll = root.querySelector(".sod-canvas-scroll");
+    const stage = root.querySelector(".sod-stage");
+    const mail = root.querySelector(".sod-mail");
+    const sizer = root.querySelector(".sod-stage-sizer");
+    if (!scroll || !stage || !mail || !sizer) return;
+    stage.style.transform = "none";
+    stage.style.width = "max-content";
+    sizer.style.width = "";
+    sizer.style.height = "";
+    const marginX = 56;
+    const marginY = 40;
+    const availableW = Math.max(160, scroll.clientWidth - marginX * 2);
+    const availableH = Math.max(160, scroll.clientHeight - marginY * 2);
+    const neededW = Math.max(mail.offsetWidth, 320);
+    const neededH = Math.max(stage.offsetHeight, mail.offsetHeight, 180);
+    const scale = Math.min(1.85, availableW / neededW, availableH / neededH);
+    stage.style.transformOrigin = "top center";
+    stage.style.transform = `scale(${scale})`;
+    sizer.style.width = `${Math.ceil(neededW * scale)}px`;
+    sizer.style.height = `${Math.ceil(neededH * scale)}px`;
+    sizer.style.margin = "0 auto";
   }
 
   // src/checks/deliverability.ts
   var SHORTENERS = ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly"];
-  function checkDeliverability(doc2, html, brand) {
+  function checkDeliverability(doc2, html, brand2) {
     const warnings = [];
     if (html.length > 1e4) {
       warnings.push({
@@ -2526,7 +3861,7 @@ var SignOpsDesigner = (() => {
     walkBlocks(trees, (block) => {
       if (!logoId && block.type === "logo") logoId = block.id;
     });
-    if (brand.logoDarkOnTransparent && brand.logoUrl && logoId) {
+    if (brand2.logoDarkOnTransparent && brand2.logoUrl && logoId) {
       warnings.push({
         code: "dark_logo_dark_mode",
         blockId: logoId,
@@ -2543,9 +3878,9 @@ var SignOpsDesigner = (() => {
     if (action) row.append(action);
     return row;
   }
-  function renderDeliverabilityPanel(doc2, person, brand, actions) {
-    const html = renderHtml(doc2, { person, brand, variant: "newMessage" });
-    const warnings = checkDeliverability(doc2, html, brand);
+  function renderDeliverabilityPanel(doc2, person2, brand2, actions) {
+    const html = renderHtml(doc2, { person: person2, brand: brand2, variant: "newMessage" });
+    const warnings = checkDeliverability(doc2, html, brand2);
     const pane = document.createElement("details");
     pane.className = "sod-deliverability";
     pane.open = true;
@@ -2560,7 +3895,7 @@ var SignOpsDesigner = (() => {
     const body = el("div", { class: "sod-deliverability-body" });
     body.append(item("ok", "Width fits the Outlook desktop template"));
     const unresolved = warnings.filter((w) => w.code === "unknown_token");
-    if (!unresolved.length) body.append(item("ok", `All fields resolve for ${person.display_name || person.email || "preview user"}`));
+    if (!unresolved.length) body.append(item("ok", `All fields resolve for ${person2.display_name || person2.email || "preview user"}`));
     for (const warning of warnings) {
       const fix = warning.code === "dark_logo_dark_mode" ? (() => {
         const btn = el("button", { class: "sod-btn sod-check-fix", type: "button" }, "Use light logo variant");
@@ -2596,14 +3931,14 @@ var SignOpsDesigner = (() => {
 
   // src/editor/colorPicker.ts
   var PRESETS = ["primary", "accent", "ink", "muted"];
-  function colorPicker(brand, current, onPick, allowHex = true) {
+  function colorPicker(brand2, current, onPick, allowHex = true) {
     const wrap = el("div", { class: "sod-color-picker" });
     const group = el("div", { class: "sod-swatches", role: "group", "aria-label": "Brand kit color" });
     const colors = {
-      primary: brand.primary,
-      accent: brand.accent,
-      ink: brand.ink,
-      muted: brand.muted
+      primary: brand2.primary,
+      accent: brand2.accent,
+      ink: brand2.ink,
+      muted: brand2.muted
     };
     for (const value of PRESETS) {
       const btn = el("button", {
@@ -2674,8 +4009,8 @@ var SignOpsDesigner = (() => {
     });
     return field(label, input);
   }
-  function renderDarkModeInspector(pane, brand, darkMode, patchDarkMode) {
-    const resolved = resolveDarkModeColors(darkMode, brand);
+  function renderDarkModeInspector(pane, brand2, darkMode, patchDarkMode) {
+    const resolved = resolveDarkModeColors(darkMode, brand2);
     pane.append(el("p", { class: "sod-label" }, "DARK MODE COLORS"));
     pane.append(el("p", { class: "sod-note" }, "Used when the reader prefers a dark theme. Empty fields use auto defaults from the brand. Icon color recolors badge fills only when it is dark enough for white icons."));
     const patch = (partial) => {
@@ -2706,9 +4041,9 @@ var SignOpsDesigner = (() => {
     }
     return group;
   }
-  function swatches(brand, current, onPick) {
+  function swatches(brand2, current, onPick) {
     const group = el("div", { class: "sod-swatches", role: "group", "aria-label": "Icon color" });
-    const colors = { primary: brand.primary, accent: brand.accent, ink: brand.ink, muted: brand.muted };
+    const colors = { primary: brand2.primary, accent: brand2.accent, ink: brand2.ink, muted: brand2.muted };
     for (const value of ["primary", "accent", "ink", "muted"]) {
       const btn = el("button", { class: "sod-swatch", type: "button", "aria-label": value, "aria-pressed": current === value ? "true" : "false" });
       btn.style.background = colors[value];
@@ -2741,7 +4076,7 @@ var SignOpsDesigner = (() => {
     if (item2.link.kind === "token") {
       const select = el("select", { "aria-label": `${networkInfo(item2.network).label} profile field` });
       for (const token of URL_TOKENS) {
-        const option = el("option", { value: token }, `{{${token}}}`);
+        const option = el("option", { value: token }, FIELD_TOKENS.find((item3) => item3.key === token)?.label ?? token);
         if (token === item2.link.token) option.selected = true;
         select.append(option);
       }
@@ -2766,7 +4101,7 @@ var SignOpsDesigner = (() => {
     }
     return row;
   }
-  function renderSocialInspector(pane, brand, block, patchBlock) {
+  function renderSocialInspector(pane, brand2, block, patchBlock) {
     const patchNetworks = (networks) => patchBlock({ networks });
     pane.append(el("p", { class: "sod-label" }, "NETWORKS"));
     pane.append(el("p", { class: "sod-note" }, "An icon stays hidden until its profile field or https URL has a link."));
@@ -2779,7 +4114,7 @@ var SignOpsDesigner = (() => {
       if (value === "Circle") patchBlock({ iconStyle: "badge-circle" });
       if (value === "Square") patchBlock({ iconStyle: "badge-square" });
     })));
-    if (block.iconStyle !== "brand") pane.append(field2("Icon color", swatches(brand, block.color, (color) => patchBlock({ color }))));
+    if (block.iconStyle !== "brand") pane.append(field2("Icon color", swatches(brand2, block.color, (color) => patchBlock({ color }))));
   }
   function networkPicker(items, patch) {
     const used = new Set(items.map((item2) => item2.network));
@@ -2863,6 +4198,20 @@ var SignOpsDesigner = (() => {
     }
     return group;
   }
+  function linkInput(value, onChange) {
+    const key = soleToken(value);
+    if (!key) return textInput(value, onChange);
+    const wrap = el("div", { class: "sod-link-token" });
+    wrap.append(el("span", { class: "sod-token-chip" }, tokenLabel(key)));
+    const custom = el("button", { class: "sod-btn", type: "button" }, "Custom URL");
+    custom.addEventListener("click", () => {
+      const input = textInput("https://", onChange);
+      wrap.replaceChildren(input);
+      input.focus();
+    });
+    wrap.append(custom);
+    return wrap;
+  }
   function textInput(value, onChange) {
     const input = el("input", { type: "text", value });
     input.value = value;
@@ -2939,11 +4288,11 @@ var SignOpsDesigner = (() => {
       if (hit) onPick(hit[1]);
     });
   }
-  function renderInspector(pane, brand, selected, row, column, actions, darkMode = defaultDarkModeColors()) {
+  function renderInspector(pane, brand2, selected, row, column, actions, darkMode = defaultDarkModeColors()) {
     if (selected) {
       const title = selected.type === "text" ? "Name & title" : selected.type.charAt(0).toUpperCase() + selected.type.slice(1);
       pane.append(el("p", { class: "sod-label" }, title));
-      blockControls(pane, brand, selected, actions);
+      blockControls(pane, brand2, selected, actions);
       return;
     }
     if (column && row) {
@@ -2963,7 +4312,7 @@ var SignOpsDesigner = (() => {
     }
     pane.append(el("p", { class: "sod-label" }, "INSPECTOR"));
     pane.append(el("p", { class: "sod-note" }, "Select a block, column, or row to edit it."));
-    renderDarkModeInspector(pane, brand, darkMode, actions.patchDarkMode);
+    renderDarkModeInspector(pane, brand2, darkMode, actions.patchDarkMode);
   }
   function rowControls(pane, row, actions) {
     const presets = ["1", "1:1", "1:2", "2:1", "1:1:1", "1:1:1:1"];
@@ -3001,16 +4350,16 @@ var SignOpsDesigner = (() => {
     box.append(summary, body);
     return box;
   }
-  function blockControls(pane, brand, selected, actions) {
+  function blockControls(pane, brand2, selected, actions) {
     const patchStyle = (style) => actions.patchBlock(selected.id, { style: { ...selected.style, ...style } });
     pane.append(section("Content", true, (body) => {
       if (selected.type === "legal") {
         body.append(el("p", { class: "sod-note" }, "This block places the template's legal notice. Edit the wording under Legal notices."));
       }
       if (selected.type === "text") {
-        const area = el("textarea", { rows: "3" });
-        area.value = selected.content;
-        area.addEventListener("input", () => actions.patchBlock(selected.id, { content: area.value }));
+        const area = el("div", { class: "sod-inline sod-token-editor", contenteditable: "true", role: "textbox", "aria-label": "Text" });
+        fillTokenEditor(area, selected.content);
+        area.addEventListener("input", () => actions.patchBlock(selected.id, { content: readTokenEditor(area) }));
         area.addEventListener("blur", () => actions.commitText?.());
         body.append(field3("Text", area));
         const groups = [
@@ -3018,29 +4367,34 @@ var SignOpsDesigner = (() => {
           { id: "social", title: "Social" },
           { id: "brand", title: "Brand kit" }
         ];
-        const insert = section("Insert field", false, (tokenBody) => {
-          for (const group of groups) {
-            const tokens = FIELD_TOKENS.filter((token) => token.group === group.id);
-            if (!tokens.length) continue;
-            tokenBody.append(el("p", { class: "sod-label" }, group.title));
-            const list = el("div", { class: "sod-tokens" });
-            for (const token of tokens) {
-              const chip = el("button", { class: "sod-token sod-token-friendly", type: "button" }, token.label);
-              chip.title = `{{${token.key}}}`;
-              chip.addEventListener("mousedown", (event) => event.preventDefault());
-              chip.addEventListener("click", () => {
-                const box = body.querySelector("textarea");
-                const base = box?.value ?? selected.content;
-                const next = `${base}{{${token.key}}}`;
-                if (box) box.value = next;
-                actions.patchBlock(selected.id, { content: next });
-                actions.commitText?.();
-              });
-              list.append(chip);
-            }
-            tokenBody.append(list);
+        const insert = document.createElement("details");
+        insert.className = "sod-insert-field";
+        const summary = document.createElement("summary");
+        summary.textContent = "+ Insert field";
+        const menu = el("div", { class: "sod-insert-field-menu", role: "group", "aria-label": "Insert field" });
+        for (const group of groups) {
+          const tokens = FIELD_TOKENS.filter((token) => token.group === group.id);
+          if (!tokens.length) continue;
+          menu.append(el("p", { class: "sod-label" }, group.title));
+          const list = el("div", { class: "sod-tokens" });
+          for (const token of tokens) {
+            const chip = el("button", { class: "sod-token sod-token-friendly", type: "button" }, token.label);
+            chip.title = `{{${token.key}}}`;
+            chip.addEventListener("mousedown", (event) => event.preventDefault());
+            chip.addEventListener("click", () => {
+              const box = body.querySelector(".sod-token-editor");
+              const base = box ? readTokenEditor(box) : selected.content;
+              const next = `${base}{{${token.key}}}`;
+              if (box) fillTokenEditor(box, next);
+              actions.patchBlock(selected.id, { content: next });
+              actions.commitText?.();
+              insert.open = false;
+            });
+            list.append(chip);
           }
-        });
+          menu.append(list);
+        }
+        insert.append(summary, menu);
         body.append(insert);
       }
       if (selected.type === "logo" || selected.type === "photo") {
@@ -3055,7 +4409,7 @@ var SignOpsDesigner = (() => {
         }
         body.append(field3("Shape", shapePreset(selected.radius, (radius) => actions.patchBlock(selected.id, { radius }))));
         body.append(field3("Alt text", textInput(selected.alt, (alt) => actions.patchBlock(selected.id, { alt }))));
-        body.append(field3("Image link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+        body.append(field3("Image link", linkInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
       }
       if (selected.type === "contact") {
         const fields = CONTACT_FIELDS;
@@ -3070,7 +4424,7 @@ var SignOpsDesigner = (() => {
         })));
       }
       if (selected.type === "social") {
-        renderSocialInspector(body, brand, selected, (patch) => actions.patchBlock(selected.id, patch));
+        renderSocialInspector(body, brand2, selected, (patch) => actions.patchBlock(selected.id, patch));
         body.append(slider("Icon size", selected.size, 16, 36, (size) => actions.patchBlock(selected.id, { size })));
       }
       if (selected.type === "banner") {
@@ -3078,7 +4432,7 @@ var SignOpsDesigner = (() => {
           if (mode === "button" || mode === "image") actions.patchBlock(selected.id, { mode });
         })));
         body.append(field3("Label", textInput(selected.label, (label) => actions.patchBlock(selected.id, { label }))));
-        body.append(field3("Link", textInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+        body.append(field3("Link", linkInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
         body.append(field3("Image URL", textInput(selected.imageUrl, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
         upload(body, actions, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }));
       }
@@ -3096,7 +4450,7 @@ var SignOpsDesigner = (() => {
         body.append(field3("Text style", textStylePresets(selected.style, (style) => patchStyle(style))));
       }
       if (selected.type !== "social" && selected.type !== "logo" && selected.type !== "photo") {
-        body.append(field3("Color (Brand kit)", colorPicker(brand, selected.style.color, (color) => patchStyle({ color }))));
+        body.append(field3("Color (Brand kit)", colorPicker(brand2, selected.style.color, (color) => patchStyle({ color }))));
         body.append(field3("Spacing", spacingPreset(selected.spacing.padding, (padding) => {
           actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } });
         })));
@@ -3107,7 +4461,6 @@ var SignOpsDesigner = (() => {
           body.append(slider("Size", selected.style.fontSize, 10, 28, (fontSize) => patchStyle({ fontSize })));
         }
       }
-      body.append(check("External recipients only", selected.external_only === true, (external_only) => actions.patchBlock(selected.id, { external_only })));
       if (actions.shiftColumn) {
         const moves = el("div", { class: "sod-seg" });
         const left = el("button", { class: "sod-btn", type: "button" }, "Column left");
@@ -3122,24 +4475,22 @@ var SignOpsDesigner = (() => {
         const used = el("div", { class: "sod-tokens" });
         const keys = [...selected.content.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map((m) => m[1]);
         for (const key of [...new Set(keys)]) {
-          used.append(el("span", { class: "sod-token" }, key));
+          used.append(el("span", { class: "sod-token sod-token-chip" }, tokenLabel(key ?? "")));
         }
         if (!keys.length) used.append(el("span", { class: "sod-note" }, "No field tokens yet."));
         body.append(used);
       }
     }));
     const advanced = section("Advanced", actions.advancedOpen === true, (body) => {
-      const textual = selected.type === "text" || selected.type === "contact" || selected.type === "legal";
-      if (textual || selected.type === "banner") body.append(field3("Font", segment2(["brand", "arial", "georgia"], selected.style.font, (font) => {
+      body.append(field3("Font", segment2(["brand", "arial", "georgia"], selected.style.font, (font) => {
         if (font === "brand" || font === "arial" || font === "georgia") patchStyle({ font });
       })));
-      if (textual) {
-        body.append(slider("Weight", selected.style.fontWeight, 400, 700, (fontWeight) => patchStyle({ fontWeight, bold: fontWeight >= 600 })));
-        body.append(slider("Line height", Math.round(selected.style.lineHeight * 10), 10, 20, (value) => patchStyle({ lineHeight: value / 10 })));
-        body.append(slider("Tracking", Math.round(selected.style.letterSpacing * 10), -10, 40, (value) => patchStyle({ letterSpacing: value / 10 })));
-      }
-      if (selected.type === "text") body.append(field3("Link", textInput(selected.style.link, (link) => patchStyle({ link }))));
-      if (selected.type !== "spacer") body.append(slider("Padding", selected.spacing.padding, 0, 24, (padding) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } })));
+      body.append(slider("Weight", selected.style.fontWeight, 400, 700, (fontWeight) => patchStyle({ fontWeight, bold: fontWeight >= 600 })));
+      body.append(slider("Line height", Math.round(selected.style.lineHeight * 10), 10, 20, (value) => patchStyle({ lineHeight: value / 10 })));
+      body.append(slider("Tracking", Math.round(selected.style.letterSpacing * 10), -10, 40, (value) => patchStyle({ letterSpacing: value / 10 })));
+      body.append(field3("Link", textInput(selected.style.link, (link) => patchStyle({ link }))));
+      body.append(slider("Padding", selected.spacing.padding, 0, 24, (padding) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, padding } })));
+      body.append(slider("Margin", selected.spacing.margin, 0, 24, (margin) => actions.patchBlock(selected.id, { spacing: { ...selected.spacing, margin } })));
       if (selected.type === "contact") {
         body.append(check("Icons", selected.icons, (icons) => actions.patchBlock(selected.id, { icons })));
         body.append(field3("Separator", textInput(selected.separator, (separator) => actions.patchBlock(selected.id, { separator }))));
@@ -3151,7 +4502,7 @@ var SignOpsDesigner = (() => {
         body.append(slider("Icon spacing", selected.iconGap, 0, 16, (iconGap) => actions.patchBlock(selected.id, { iconGap })));
       }
       if (selected.type === "banner") {
-        body.append(field3("Button color", colorPicker(brand, selected.background, (background) => {
+        body.append(field3("Button color", colorPicker(brand2, selected.background, (background) => {
           if (background === "primary" || background === "accent" || background === "ink" || background === "muted") {
             actions.patchBlock(selected.id, { background });
           }
@@ -3160,6 +4511,7 @@ var SignOpsDesigner = (() => {
         body.append(slider("Pad Y", selected.padY, 2, 20, (padY) => actions.patchBlock(selected.id, { padY })));
       }
       body.append(check("Hide on reply", selected.visibility.hideOnReply, (hideOnReply) => actions.patchBlock(selected.id, { visibility: { ...selected.visibility, hideOnReply } })));
+      body.append(check("External recipients only", selected.external_only === true, (external_only) => actions.patchBlock(selected.id, { external_only })));
     });
     advanced.addEventListener("toggle", () => actions.setAdvancedOpen?.(advanced.open));
     pane.append(advanced);
@@ -3212,14 +4564,20 @@ var SignOpsDesigner = (() => {
     for (const frame of Array.from(root.querySelectorAll(".sod-thumb"))) fitFrame(frame);
     if (zoom === "fit" && !mobile) {
       const drop = root.querySelector(".sod-drop");
-      if (drop) fitCanvas(drop);
+      const body = drop?.parentElement;
+      if (drop) {
+        drop.style.transform = "";
+        drop.style.width = "";
+      }
+      if (body) body.style.height = "";
+      fitStage(root);
     }
     expandZoomScroll(root, zoom, mobile);
   }
   function mountDesigner(root, options = {}) {
     const samplePerson = options.person === void 0 || options.person.is_sample === true;
-    const person = options.person ?? SAMPLE_PERSON;
-    let brand = { ...options.brand ?? SAMPLE_BRAND };
+    let person2 = options.person ?? SAMPLE_PERSON;
+    let brand2 = { ...options.brand ?? SAMPLE_BRAND };
     const opened = options.document ? parseDocument(options.document) : blankDocument();
     let history = createHistory({ ...opened, name: options.name ?? opened.name });
     let saving = false;
@@ -3234,9 +4592,13 @@ var SignOpsDesigner = (() => {
     let versions = options.document ? sampleVersionHistory(history.present) : [snapshotVersion(history.present, "Opened", { status: "current", author: "Nia Voss" })];
     let selectedVersionId = versions[0]?.id ?? null;
     let galleryPick = STARTERS.some((item2) => item2.id === "classic") ? "starter:classic" : STARTERS[0] ? `starter:${STARTERS[0].id}` : null;
-    let selectedId = firstBlockId(history.present.newMessage);
+    let galleryFilter = "all";
+    let selectedId = null;
+    let selectedIds = [];
     let selectedRowId = null;
     let selectedColumnId = null;
+    let leftOpen = true;
+    let rightOpen = true;
     let variant = "newMessage";
     let client = "outlook-desktop";
     let theme = "light";
@@ -3253,6 +4615,8 @@ var SignOpsDesigner = (() => {
     let editingName = false;
     let namingForPublish = false;
     let focusInline = false;
+    let focusMode = false;
+    let showMailChrome = false;
     const editSession = createEditSession();
     const wrap = el("div", { class: "sod-root" });
     root.replaceChildren(wrap);
@@ -3279,20 +4643,23 @@ var SignOpsDesigner = (() => {
     const setTree = (next) => commit(withTree(history.present, variant, next));
     const draftText = (id, content) => {
       history = { ...history, present: draftEdit(editSession, history.present, variant, id, content) };
-      const area = wrap.querySelector(".sod-pane.right textarea");
-      if (area && document.activeElement !== area) area.value = content;
+      const area = wrap.querySelector(".sod-pane.right .sod-token-editor");
+      if (area && document.activeElement !== area) fillTokenEditor(area, content);
       const inline = wrap.querySelector(".sod-inline");
-      if (inline && document.activeElement !== inline && inline.textContent !== content) inline.textContent = content;
-      notify();
+      if (inline && document.activeElement !== inline) fillTokenEditor(inline, content);
     };
     function render() {
       if (destroyed) return;
       notify();
       wrap.replaceChildren();
+      wrap.classList.toggle("sod-focus", focusMode);
       wrap.append(topBar(), previewBar());
       wrap.append(mobileTabs());
-      const grid = el("div", { class: "sod-grid", "data-pane": mobilePane });
-      grid.append(toolbox(), canvas(), inspector());
+      const grid = el("div", {
+        class: `sod-grid${leftOpen ? "" : " left-collapsed"}${rightOpen ? "" : " right-collapsed"}`,
+        "data-pane": mobilePane
+      });
+      grid.append(toolbox(), canvasShell(), inspector());
       wrap.append(grid);
       if (showGallery) wrap.append(gallery());
       if (showHistory) wrap.append(historyView());
@@ -3348,6 +4715,19 @@ var SignOpsDesigner = (() => {
         history = redo(history);
         render();
       });
+      const focusBtn = el("button", { class: "sod-btn", type: "button" }, focusMode ? "Exit focus" : "Focus");
+      focusBtn.setAttribute("aria-pressed", focusMode ? "true" : "false");
+      focusBtn.addEventListener("click", () => {
+        focusMode = !focusMode;
+        if (focusMode) {
+          leftOpen = false;
+          rightOpen = false;
+        } else {
+          leftOpen = true;
+          rightOpen = true;
+        }
+        render();
+      });
       const historyBtn = el("button", { class: "sod-btn", type: "button" }, "Version history");
       historyBtn.addEventListener("click", () => {
         showHistory = true;
@@ -3362,7 +4742,7 @@ var SignOpsDesigner = (() => {
       saveBtn.addEventListener("click", () => publish());
       actions.append(modeTrack, undoBtn, redoBtn);
       if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
-      actions.append(historyBtn, sendTest, saveBtn);
+      actions.append(focusBtn, historyBtn, sendTest, saveBtn);
       if (options.topEnd) actions.append(options.topEnd());
       bar.append(titleWrap, actions);
       return bar;
@@ -3401,9 +4781,9 @@ var SignOpsDesigner = (() => {
         class: "sod-preview-as",
         type: "button",
         "aria-haspopup": "listbox",
-        "aria-label": `Preview as ${person.display_name || person.email}`
+        "aria-label": `Preview as ${person2.display_name || person2.email}`
       });
-      const identity = person.display_name ? `${person.display_name}${person.job_title ? ` \xB7 ${person.job_title}` : ""}` : person.email;
+      const identity = person2.display_name ? `${person2.display_name}${person2.job_title ? ` \xB7 ${person2.job_title}` : ""}` : person2.email;
       const label = samplePerson ? `${identity} \xB7 sample data` : identity;
       previewAs.append(
         el("span", { class: "sod-preview-as-label" }, "Preview as"),
@@ -3451,7 +4831,25 @@ var SignOpsDesigner = (() => {
         showFields = !showFields;
         render();
       });
-      right.append(clientTrack, themeTrack, fieldsBtn);
+      const widthSelect = el("select", { class: "sod-width-select", "aria-label": "Signature width" });
+      for (const value of [500, 560, 600]) {
+        const option = el("option", { value: String(value) }, `${value}px`);
+        if ((history.present.width ?? DEFAULT_SIGNATURE_WIDTH) === value) option.setAttribute("selected", "selected");
+        widthSelect.append(option);
+      }
+      widthSelect.value = String(history.present.width ?? DEFAULT_SIGNATURE_WIDTH);
+      widthSelect.addEventListener("change", () => {
+        const next = Number(widthSelect.value);
+        const width = Math.min(MAX_SIGNATURE_WIDTH, Math.max(MIN_SIGNATURE_WIDTH, next));
+        commit({ ...history.present, width });
+      });
+      const chromeBtn = el("button", { class: "sod-tab", type: "button" }, "Mail chrome");
+      chromeBtn.setAttribute("aria-pressed", showMailChrome ? "true" : "false");
+      chromeBtn.addEventListener("click", () => {
+        showMailChrome = !showMailChrome;
+        render();
+      });
+      right.append(clientTrack, themeTrack, widthSelect, chromeBtn, fieldsBtn);
       bar.append(left, right);
       return bar;
     }
@@ -3477,6 +4875,7 @@ var SignOpsDesigner = (() => {
           const next = cloneDocument(history.present);
           const rows = hostRows(preset.rows(), options);
           selectedId = firstBlockId(rows);
+          selectedIds = selectedId ? [selectedId] : [];
           showGallery = false;
           commit(withTree(next, variant, rows));
         });
@@ -3484,12 +4883,23 @@ var SignOpsDesigner = (() => {
       }
       const starter = STARTERS.find((item2) => item2.id === id) ?? STARTERS[0];
       if (!starter) return;
+      if (samplePerson) {
+        const preview = starterPreview(starter.id);
+        brand2 = { ...preview.brand };
+        person2 = { ...preview.person };
+      }
       void applyLayout(() => {
+        if (samplePerson) {
+          const preview = starterPreview(starter.id);
+          brand2 = { ...preview.brand };
+          person2 = { ...preview.person };
+        }
         const next = hostStarter({ ...cloneDocument(starter.document), name: starter.name }, options);
         history = createHistory(next);
         versions = sampleVersionHistory(history.present);
         selectedVersionId = versions[0]?.id ?? null;
         selectedId = firstBlockId(history.present.newMessage);
+        selectedIds = selectedId ? [selectedId] : [];
         showGallery = false;
         render();
       });
@@ -3511,25 +4921,39 @@ var SignOpsDesigner = (() => {
         el(
           "p",
           { class: "sod-note" },
-          `Rendered with the ${brand.company || brand.name} brand kit and ${person.display_name || "sample person"}. Example data.`
+          "Each layout is shown with its own sample company, logo, and photography. Applying a layout keeps the structure; your brand kit still supplies the live logo and details."
         )
       );
+      const filters = el("div", { class: "sod-gallery-filters", role: "toolbar", "aria-label": "Filter starting layouts" });
+      const filterOptions = [
+        ["all", "All"],
+        ["photo", "Photo"],
+        ["brand", "Brand"],
+        ["campaign", "Campaign"],
+        ["industry", "Industry"],
+        ["compact", "Compact"]
+      ];
+      for (const [id, label] of filterOptions) {
+        const chip = el("button", {
+          class: "sod-gallery-filter",
+          type: "button",
+          "aria-pressed": galleryFilter === id ? "true" : "false"
+        }, label);
+        chip.addEventListener("click", () => {
+          galleryFilter = id;
+          render();
+        });
+        filters.append(chip);
+      }
+      body.append(filters);
       const grid = el("div", { class: "sod-gallery" });
-      for (const starter of STARTERS) {
+      const visible = STARTERS.filter((starter) => galleryFilter === "all" || starter.category === galleryFilter);
+      for (const starter of visible) {
         const rows = variant === "reply" ? starter.document.reply : starter.document.newMessage;
         const pick = `starter:${starter.id}`;
+        const preview = starterPreview(starter.id);
         grid.append(
-          galleryCard(pick, starter.name, starter.blurb, rows, starter.id === "classic", () => {
-            galleryPick = pick;
-            render();
-          })
-        );
-      }
-      for (const preset of LAYOUT_PRESETS) {
-        if (preset.id === "blank") continue;
-        const pick = `layout:${preset.id}`;
-        grid.append(
-          galleryCard(pick, preset.name, preset.blurb, preset.rows(), false, () => {
+          galleryCard(pick, starter.name, starter.blurb, rows, starter.id === "classic", preview, starter.document.width, () => {
             galleryPick = pick;
             render();
           })
@@ -3550,7 +4974,7 @@ var SignOpsDesigner = (() => {
       });
       return overlay;
     }
-    function galleryCard(id, name, blurb, rows, isDefault, onPick) {
+    function galleryCard(id, name, blurb, rows, isDefault, preview, width, onPick) {
       const selected = galleryPick === id;
       const card = el("article", { class: `sod-card${selected ? " is-selected" : ""}` });
       card.setAttribute("aria-pressed", selected ? "true" : "false");
@@ -3565,13 +4989,17 @@ var SignOpsDesigner = (() => {
       const head = el("div", { class: "sod-card-head" });
       head.append(el("h3", {}, name));
       if (isDefault) head.append(el("span", { class: "sod-badge sod-badge-ok" }, "Default"));
-      const thumb = el("div", { class: "sod-thumb" });
-      thumb.innerHTML = renderRows(rows, {
-        person,
-        brand,
+      if (selected) head.append(el("span", { class: "sod-badge sod-badge-ok" }, "Selected"));
+      const thumb = el("div", { class: "sod-thumb sod-thumb-lg" });
+      const scale = el("div", { class: "sod-thumb-scale" });
+      scale.innerHTML = renderRows(rows, {
+        person: preview.person,
+        brand: preview.brand,
         variant: "newMessage",
-        galleryPlaceholders: !brand.logoUrl || !person.photo_url
+        width,
+        galleryPlaceholders: !preview.brand.logoUrl || !preview.person.photo_url
       });
+      thumb.append(scale);
       card.append(head, el("p", { class: "sod-note" }, blurb), thumb);
       return card;
     }
@@ -3630,6 +5058,7 @@ var SignOpsDesigner = (() => {
           wrap.classList.add("sod-dragging");
         });
         tile.addEventListener("dragend", () => wrap.classList.remove("sod-dragging"));
+        bindPointerDrag(tile, `palette:${item2.type}`, item2.label, wrap, (payload, target) => applyDrop(payload, target));
         tile.addEventListener("click", () => addPaletteBlock(item2.type));
         tile.addEventListener("keydown", (event) => {
           if (event.key === "Enter") {
@@ -3672,31 +5101,70 @@ var SignOpsDesigner = (() => {
       });
       return pane;
     }
+    function canvasShell() {
+      const shell = el("div", { class: "sod-canvas-shell" });
+      const leftToggle = el("button", {
+        class: "sod-pane-toggle left",
+        type: "button",
+        "aria-label": leftOpen ? "Collapse blocks panel" : "Expand blocks panel",
+        "aria-pressed": leftOpen ? "true" : "false"
+      }, leftOpen ? "\u2039" : "\u203A");
+      leftToggle.addEventListener("click", () => {
+        leftOpen = !leftOpen;
+        render();
+      });
+      const rightToggle = el("button", {
+        class: "sod-pane-toggle right",
+        type: "button",
+        "aria-label": rightOpen ? "Collapse style panel" : "Expand style panel",
+        "aria-pressed": rightOpen ? "true" : "false"
+      }, rightOpen ? "\u203A" : "\u2039");
+      rightToggle.addEventListener("click", () => {
+        rightOpen = !rightOpen;
+        render();
+      });
+      shell.append(leftToggle, canvas(), rightToggle);
+      return shell;
+    }
     function canvas() {
       return renderCanvas(
         {
           rows: tree(),
           selectedId,
+          selectedIds,
           selectedRowId,
           selectedColumnId,
-          person,
-          brand,
+          person: person2,
+          brand: brand2,
           appearance: theme,
           mobile: client === "mobile",
           reply: variant === "reply",
           darkMode: history.present.darkMode ?? defaultDarkModeColors(),
           zoom,
           showFields,
-          warnDarkLogo: brand.logoDarkOnTransparent === true,
-          samplePerson
+          warnDarkLogo: brand2.logoDarkOnTransparent === true,
+          samplePerson,
+          signatureWidth: history.present.width ?? DEFAULT_SIGNATURE_WIDTH,
+          showMailChrome
         },
         {
-          selectBlock: (id) => {
+          selectBlock: (id, additive = false) => {
             commitText();
-            selectedId = id || null;
+            if (!id) {
+              selectedId = null;
+              selectedIds = [];
+              selectedRowId = null;
+              selectedColumnId = null;
+            } else if (additive) {
+              selectedIds = selectedIds.includes(id) ? selectedIds.filter((item2) => item2 !== id) : [...selectedIds, id];
+              selectedId = selectedIds[selectedIds.length - 1] ?? id;
+            } else {
+              selectedId = id;
+              selectedIds = [id];
+            }
             selectedRowId = null;
             selectedColumnId = null;
-            focusInline = Boolean(id);
+            focusInline = Boolean(selectedId) && !additive;
             render();
           },
           selectRow: (id) => {
@@ -3721,10 +5189,12 @@ var SignOpsDesigner = (() => {
           drop: (payload, target) => applyDrop(payload, target),
           moveBlock: (id, delta) => setTree(moveBlockBy(tree(), id, delta)),
           shiftColumn: (id, delta) => setTree(shiftBlockColumn(tree(), id, delta)),
-          duplicate: (id) => setTree(duplicateBlock(tree(), id)),
+          duplicate: (id) => setTree(duplicateBlocks(tree(), selectedIds.includes(id) ? selectedIds : [id])),
           remove: (id) => {
+            const ids = selectedIds.includes(id) ? selectedIds : [id];
             selectedId = null;
-            setTree(removeBlock(tree(), id));
+            selectedIds = [];
+            setTree(removeBlocks(tree(), ids));
           },
           resize: (rowId, widths) => setTree(setColumnWidths(tree(), rowId, widths)),
           patchStyle: (id, patch) => {
@@ -3789,7 +5259,7 @@ var SignOpsDesigner = (() => {
         const selected = selectedId ? findBlock(tree(), selectedId) : null;
         const row = selectedRowId ? findRow(tree(), selectedRowId) : null;
         const columnHit = selectedColumnId ? findColumn(tree(), selectedColumnId) : null;
-        renderInspector(pane, brand, selected, row ?? columnHit?.row ?? null, columnHit?.column ?? null, {
+        renderInspector(pane, brand2, selected, row ?? columnHit?.row ?? null, columnHit?.column ?? null, {
           patchBlock: (id, patch) => {
             const keys = Object.keys(patch);
             if (keys.length === 1 && "content" in patch && typeof patch.content === "string") {
@@ -3829,7 +5299,7 @@ var SignOpsDesigner = (() => {
         pane.append(el("p", { class: "sod-note" }, "Deliverability lives under the inspector. Toggle Checks off to edit block properties."));
       }
       pane.append(
-        renderDeliverabilityPanel(history.present, person, brand, {
+        renderDeliverabilityPanel(history.present, person2, brand2, {
           selectBlock: (id) => {
             selectedId = id;
             selectedRowId = null;
@@ -3838,7 +5308,7 @@ var SignOpsDesigner = (() => {
             render();
           },
           useLightLogoVariant: () => {
-            brand = { ...brand, logoDarkOnTransparent: false };
+            brand2 = { ...brand2, logoDarkOnTransparent: false };
             savedNote = "Using light logo variant for this session";
             render();
           }
@@ -3866,7 +5336,7 @@ var SignOpsDesigner = (() => {
         const when = formatLocalTime(version.savedAt);
         btn.append(
           el("strong", {}, version.label),
-          el("span", { class: "sod-note" }, `${version.author ?? "IT admin"} \xB7 ${when}`)
+          el("span", { class: "sod-note" }, `${version.author ?? "Company admin"} \xB7 ${when}`)
         );
         if (version.status === "published") btn.append(el("span", { class: "sod-badge sod-badge-ok" }, "Published"));
         if (version.status === "current") btn.append(el("span", { class: "sod-badge" }, "Current"));
@@ -3881,10 +5351,15 @@ var SignOpsDesigner = (() => {
       if (selected) {
         detail.append(el("p", { class: "sod-label" }, selected.label.toUpperCase()));
         detail.append(
-          el("p", { class: "sod-note" }, `${selected.author ?? "IT admin"} \xB7 ${formatLocalTime(selected.savedAt)}`)
+          el("p", { class: "sod-note" }, `${selected.author ?? "Company admin"} \xB7 ${formatLocalTime(selected.savedAt)}`)
         );
         const thumb = el("div", { class: "sod-thumb sod-history-thumb" });
-        thumb.innerHTML = renderRows(selected.document.newMessage, { person, brand, variant: "newMessage" });
+        thumb.innerHTML = renderRows(selected.document.newMessage, {
+          person: person2,
+          brand: brand2,
+          variant: "newMessage",
+          width: selected.document.width
+        });
         detail.append(thumb);
         if (selected.summary?.length) {
           const changes = el("ul", { class: "sod-history-summary" });
@@ -4088,6 +5563,16 @@ var SignOpsDesigner = (() => {
       if (isTypingTarget(event.target)) return;
       if (event.key === "Escape") {
         selectedId = null;
+        selectedIds = [];
+        selectedRowId = null;
+        selectedColumnId = null;
+        render();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        selectedIds = tree().flatMap((row) => row.columns.flatMap((column) => column.blocks.map((block) => block.id)));
+        selectedId = selectedIds[0] ?? null;
         selectedRowId = null;
         selectedColumnId = null;
         render();
@@ -4100,6 +5585,7 @@ var SignOpsDesigner = (() => {
         const index = selectedId ? ids.indexOf(selectedId) : -1;
         const next = event.key === "ArrowDown" ? Math.min(ids.length - 1, index + 1) : Math.max(0, index <= 0 ? 0 : index - 1);
         selectedId = ids[next] ?? ids[0] ?? null;
+        selectedIds = selectedId ? [selectedId] : [];
         selectedRowId = null;
         selectedColumnId = null;
         render();
@@ -4126,14 +5612,15 @@ var SignOpsDesigner = (() => {
       if (!selectedId) return;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
-        const id = selectedId;
+        const ids = selectedIds.length ? selectedIds : [selectedId];
         selectedId = null;
-        setTree(removeBlock(tree(), id));
+        selectedIds = [];
+        setTree(removeBlocks(tree(), ids));
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
         event.preventDefault();
-        setTree(duplicateBlock(tree(), selectedId));
+        setTree(duplicateBlocks(tree(), selectedIds.length ? selectedIds : [selectedId]));
         return;
       }
       if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -4154,6 +5641,7 @@ var SignOpsDesigner = (() => {
       load(input) {
         history = createHistory(parseDocument(input));
         selectedId = firstBlockId(history.present.newMessage);
+        selectedIds = selectedId ? [selectedId] : [];
         showGallery = false;
         render();
       },
@@ -4162,10 +5650,11 @@ var SignOpsDesigner = (() => {
         return serializeDocument(history.present);
       },
       renderHtml(nextVariant = variant) {
-        return renderHtml(history.present, { person, brand, variant: nextVariant });
+        return renderHtml(history.present, { person: person2, brand: brand2, variant: nextVariant });
       },
       destroy() {
         destroyed = true;
+        scope.stop();
         window.removeEventListener("keydown", onKey);
         window.removeEventListener("resize", onResize);
         root.replaceChildren();
@@ -4202,30 +5691,30 @@ var SignOpsDesigner = (() => {
   }
 
   // src/render/text.ts
-  function personValue2(person, field4, brand) {
-    if (field4 === "website_url") return person.website_url || brand.websiteUrl;
-    if (field4 in person) {
-      const value = person[field4];
+  function personValue2(person2, field4, brand2) {
+    if (field4 === "website_url") return person2.website_url || brand2.websiteUrl;
+    if (field4 in person2) {
+      const value = person2[field4];
       return typeof value === "string" ? value : "";
     }
     return "";
   }
-  function renderBlock3(block, person, brand) {
+  function renderBlock3(block, person2, brand2) {
     switch (block.type) {
       case "logo":
-        return brand.company;
+        return brand2.company;
       case "photo":
         return "";
       case "text":
-        return mergeText(block.content, person, brand).trim();
+        return mergeText(block.content, person2, brand2).trim();
       case "contact":
-        return block.fields.map((field4) => personValue2(person, field4, brand).trim()).filter(Boolean).join(block.layout === "stack" ? "\n" : block.separator);
+        return block.fields.map((field4) => personValue2(person2, field4, brand2).trim()).filter(Boolean).join(block.layout === "stack" ? "\n" : block.separator);
       case "social":
-        return block.networks.map((item2) => resolveSocialHref(item2, person, brand)).filter(Boolean).join("\n");
+        return block.networks.map((item2) => resolveSocialHref(item2, person2, brand2)).filter(Boolean).join("\n");
       case "banner":
-        return [mergeText(block.label, person, brand), mergeText(block.href, person, brand)].filter(Boolean).join(" ");
+        return [mergeText(block.label, person2, brand2), mergeText(block.href, person2, brand2)].filter(Boolean).join(" ");
       case "legal":
-        return mergeText(block.content || brand.disclaimer, person, brand).trim();
+        return mergeText(block.content || brand2.disclaimer, person2, brand2).trim();
       case "divider":
         return "---";
       case "spacer":
@@ -4236,9 +5725,9 @@ var SignOpsDesigner = (() => {
       }
     }
   }
-  function renderRows2(rows, person, brand) {
+  function renderRows2(rows, person2, brand2) {
     return rows.map(
-      (row) => row.columns.map((column) => column.blocks.map((block) => renderBlock3(block, person, brand)).filter(Boolean).join("\n")).filter(Boolean).join("\n")
+      (row) => row.columns.map((column) => column.blocks.map((block) => renderBlock3(block, person2, brand2)).filter(Boolean).join("\n")).filter(Boolean).join("\n")
     ).filter(Boolean).join("\n");
   }
   function renderText(doc2, options) {

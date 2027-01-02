@@ -1545,7 +1545,7 @@ export async function openExplain(employeeId, opener) {
     const lv = d.levels;
     const rows = [];
     rows.push(lv.override
-      ? { lvl: "Override", what: "Pinned by IT", tpl: lv.override.template_name, win: res?.source === "override" }
+      ? { lvl: "Override", what: "Pinned by an admin", tpl: lv.override.template_name, win: res?.source === "override" }
       : { lvl: "Override", what: "none", tpl: "—" });
     if (lv.legacy) {
       rows.push({ lvl: "Legacy pin", what: "Template before assignment rules", tpl: lv.legacy.template_name, win: res?.source === "legacy" });
@@ -1616,7 +1616,7 @@ export async function openExplain(employeeId, opener) {
     if (pending) {
       block.append(confirmBox());
     } else if (st.source === "override") {
-      block.append(el("p", `Pinned to ${st.template_name} by IT${st.assigned_at ? ` on ${fmt(st.assigned_at)}` : ""}.`));
+      block.append(el("p", `Pinned to ${st.template_name} by an admin${st.assigned_at ? ` on ${fmt(st.assigned_at)}` : ""}.`));
       const clr = button("Clear override", "btn", () => previewOverride(null));
       clr.disabled = !d.active;
       block.append(clr);
