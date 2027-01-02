@@ -3607,16 +3607,19 @@ var SignOpsDesigner = (() => {
     drop.append(open);
     body.append(drop);
     mail.append(body);
-    if (state.selectedId) {
-      const block = state.rows.flatMap((row) => row.columns.flatMap((column) => column.blocks)).find((item2) => item2.id === state.selectedId);
-      const host = block ? drop.querySelector(`[data-block="${block.id}"]`) : null;
-      if (block && host) host.append(selectionBar(block, actions));
-    }
     stage.append(mail);
     const sizer = el("div", { class: "sod-stage-sizer" });
     sizer.append(stage);
     scroll.append(sizer);
     pane.append(scroll);
+    if (state.selectedId) {
+      const block = state.rows.flatMap((row) => row.columns.flatMap((column) => column.blocks)).find((item2) => item2.id === state.selectedId);
+      if (block) {
+        const bar = selectionBar(block, actions);
+        bar.classList.add("sod-canvas-actions");
+        pane.append(bar);
+      }
+    }
     if (!state.mobile && actions.setZoom) {
       const zoomBar = el("div", { class: "sod-zoom-float sod-tab-track", role: "group", "aria-label": "Canvas zoom" });
       zoomBar.append(el("span", { class: "sod-zoom-label" }, "Zoom"));
@@ -3900,17 +3903,26 @@ var SignOpsDesigner = (() => {
 
   // src/editor/fitPreview.ts
   var ARTBOARD_MIN_HEIGHT = 220;
+  var FIT_MAX_SCALE = 1.75;
+  var FIT_SCALE_UP_MIN_WIDTH = 1400;
+  var ARTBOARD_SIGNATURE_RATIO = 1.6;
   function previewScale(available, needed) {
     if (!(available > 0) || !(needed > available)) return 1;
     return available / needed;
   }
   function fitScale(availableW, neededW) {
     if (!(availableW > 0) || !(neededW > 0)) return 1;
-    return Math.min(1, availableW / neededW);
+    if (availableW < neededW) return availableW / neededW;
+    if (availableW < FIT_SCALE_UP_MIN_WIDTH) return 1;
+    return Math.min(FIT_MAX_SCALE, availableW / neededW);
   }
-  function artboardHeight(availableH, scale, chrome = 0) {
+  function artboardHeight(availableH, scale, chrome = 0, signatureH = 0, viewportH = 0) {
     const safeScale = scale > 0 ? scale : 1;
-    return Math.max(ARTBOARD_MIN_HEIGHT, Math.floor((availableH - chrome) / safeScale));
+    const fill = Math.max(ARTBOARD_MIN_HEIGHT, Math.floor((availableH - chrome) / safeScale));
+    if (!(signatureH > 0)) return fill;
+    const signatureCap = Math.max(ARTBOARD_MIN_HEIGHT, Math.ceil(signatureH * ARTBOARD_SIGNATURE_RATIO));
+    const viewportCap = viewportH > 0 ? Math.max(ARTBOARD_MIN_HEIGHT, Math.floor(viewportH / safeScale)) : fill;
+    return Math.min(fill, signatureCap, viewportCap);
   }
   function fitFrame(frame) {
     const content = frame.firstElementChild;
@@ -3962,24 +3974,39 @@ var SignOpsDesigner = (() => {
     const padX = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
     const padY = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
     return {
-      availableW: Math.max(160, scroll.clientWidth - padX),
-      availableH: Math.max(160, scroll.clientHeight - padY)
+      availableW: Math.max(0, scroll.clientWidth - padX),
+      availableH: Math.max(0, scroll.clientHeight - padY)
     };
+  }
+  function signatureContentHeight(mail) {
+    const end = mail.querySelector(".sod-sig-end");
+    if (!end) return 0;
+    return end.offsetTop + end.offsetHeight + 28;
   }
   function sizeArtboard(root, scale) {
     const scroll = root.querySelector(".sod-canvas-scroll");
-    const stage = root.querySelector(".sod-stage");
     const mail = root.querySelector(".sod-mail");
-    if (!scroll || !stage || !mail) return;
+    if (!scroll || !mail) return;
+    if (scroll.clientWidth < 32 || scroll.clientHeight < 32) return;
     mail.style.height = "";
     mail.style.minHeight = "";
     const { availableH } = canvasBox(scroll);
-    const bar = stage.querySelector(".sod-mini");
-    const chrome = bar ? bar.offsetHeight + 8 : 0;
-    const target = artboardHeight(availableH, scale, chrome);
+    const signatureH = signatureContentHeight(mail);
+    const target = artboardHeight(availableH, scale, 0, signatureH, scroll.clientHeight);
     mail.style.minHeight = `${target}px`;
     if (mail.scrollHeight <= target + 1) mail.style.height = `${target}px`;
     mail.dataset.artboardHeight = String(target);
+  }
+  function applyStageScale(stage, mail, sizer, scale, neededW) {
+    stage.style.transformOrigin = "top center";
+    stage.style.transform = `scale(${scale})`;
+    const scaledW = Math.ceil(neededW * scale);
+    const scaledH = Math.ceil(Math.max(stage.offsetHeight, mail.offsetHeight) * scale);
+    sizer.style.width = `${scaledW}px`;
+    sizer.style.height = `${scaledH}px`;
+    sizer.style.marginLeft = "auto";
+    sizer.style.marginRight = "auto";
+    sizer.dataset.fitScale = scale.toFixed(3);
   }
   function fitStage(root) {
     const scroll = root.querySelector(".sod-canvas-scroll");
@@ -3987,6 +4014,7 @@ var SignOpsDesigner = (() => {
     const mail = root.querySelector(".sod-mail");
     const sizer = root.querySelector(".sod-stage-sizer");
     if (!scroll || !stage || !mail || !sizer) return;
+    if (scroll.clientWidth < 32) return;
     stage.style.transform = "none";
     stage.style.width = "max-content";
     mail.style.maxWidth = "none";
@@ -3997,18 +4025,33 @@ var SignOpsDesigner = (() => {
     sizer.style.marginTop = "";
     sizer.style.marginBottom = "";
     const { availableW } = canvasBox(scroll);
+    if (!(availableW > 0)) return;
     const neededW = Math.max(mail.offsetWidth, 320);
     const scale = fitScale(availableW, neededW);
     sizeArtboard(root, scale);
-    stage.style.transformOrigin = "top center";
-    stage.style.transform = `scale(${scale})`;
-    const scaledW = Math.ceil(neededW * scale);
-    const scaledH = Math.ceil(Math.max(stage.offsetHeight, mail.offsetHeight) * scale);
-    sizer.style.width = `${scaledW}px`;
-    sizer.style.height = `${scaledH}px`;
-    sizer.style.marginLeft = "auto";
-    sizer.style.marginRight = "auto";
-    sizer.dataset.fitScale = scale.toFixed(3);
+    applyStageScale(stage, mail, sizer, scale, neededW);
+  }
+  function fitMobileStage(root) {
+    const scroll = root.querySelector(".sod-canvas-scroll");
+    const stage = root.querySelector(".sod-stage");
+    const mail = root.querySelector(".sod-mail");
+    const sizer = root.querySelector(".sod-stage-sizer");
+    if (!scroll || !stage || !mail || !sizer) return;
+    if (scroll.clientWidth < 32) return;
+    stage.style.transform = "none";
+    stage.style.width = "max-content";
+    const { availableW } = canvasBox(scroll);
+    if (!(availableW > 0)) return;
+    const neededW = Math.max(mail.offsetWidth, 1);
+    const scale = availableW < neededW ? availableW / neededW : 1;
+    if (scale >= 0.999) {
+      stage.style.transform = "";
+      sizer.style.width = "";
+      sizer.style.height = "";
+      sizer.dataset.fitScale = "1.000";
+      return;
+    }
+    applyStageScale(stage, mail, sizer, scale, neededW);
   }
 
   // src/checks/deliverability.ts
@@ -4777,28 +4820,10 @@ var SignOpsDesigner = (() => {
     { type: "divider", label: "Divider" },
     { type: "spacer", label: "Spacer" }
   ];
-  function placeSelectionBar(root) {
-    const bar = root.querySelector(".sod-block.selected > .sod-mini");
-    const block = root.querySelector(".sod-block.selected");
-    const mail = root.querySelector(".sod-mail");
-    if (!bar || !block || !mail) return;
-    const mailBox = mail.getBoundingClientRect();
-    const blockBox = block.getBoundingClientRect();
-    const scale = block.offsetWidth > 0 ? blockBox.width / block.offsetWidth : 1;
-    const barBox = bar.getBoundingClientRect();
-    let top = blockBox.top - barBox.height - 4;
-    if (top < mailBox.top + 6) top = mailBox.top + 6;
-    if (top + barBox.height > mailBox.bottom - 6) top = mailBox.bottom - barBox.height - 6;
-    let left = blockBox.right - barBox.width;
-    if (left < mailBox.left + 6) left = mailBox.left + 6;
-    if (left + barBox.width > mailBox.right - 6) left = mailBox.right - barBox.width - 6;
-    bar.style.top = `${(top - blockBox.top) / scale}px`;
-    bar.style.bottom = "auto";
-    bar.style.right = "auto";
-    bar.style.left = `${(left - blockBox.left) / scale}px`;
-  }
   function fitEditorPreviews(root, zoom, mobile) {
     for (const frame of Array.from(root.querySelectorAll(".sod-thumb"))) fitFrame(frame);
+    const scroll = root.querySelector(".sod-canvas-scroll");
+    if (scroll && scroll.clientWidth < 32) return;
     if (!mobile) {
       const drop = root.querySelector(".sod-drop");
       const body = drop?.parentElement;
@@ -4811,7 +4836,6 @@ var SignOpsDesigner = (() => {
         if (zoom === "fit") fitStage(root);
         else sizeArtboard(root, zoomScale(zoom));
         expandZoomScroll(root, zoom, mobile);
-        placeSelectionBar(root);
       };
       layout();
       requestAnimationFrame(layout);
@@ -4820,6 +4844,7 @@ var SignOpsDesigner = (() => {
       }
       return;
     }
+    fitMobileStage(root);
     expandZoomScroll(root, zoom, mobile);
   }
   function mountDesigner(root, options = {}) {
@@ -4867,6 +4892,9 @@ var SignOpsDesigner = (() => {
     let focusInline = false;
     let focusMode = false;
     let showMailChrome = false;
+    let phoneNoteDismissed = false;
+    let layoutObserver = null;
+    let lastCanvasBox = "";
     const editSession = createEditSession();
     const wrap = el("div", { class: "sod-root" });
     root.replaceChildren(wrap);
@@ -4905,13 +4933,16 @@ var SignOpsDesigner = (() => {
       const nextKey = selectionKey();
       if (nextKey !== inspectorKey) {
         inspectorKey = nextKey;
-        if (!focusMode) rightOpen = Boolean(selectedId || selectedRowId || selectedColumnId);
+        if (!focusMode && window.innerWidth >= 1200) rightOpen = Boolean(selectedId || selectedRowId || selectedColumnId);
       }
       if (destroyed) return;
       notify();
       wrap.replaceChildren();
       wrap.classList.toggle("sod-focus", focusMode);
+      wrap.classList.toggle("sod-phone", window.innerWidth < 768);
+      wrap.classList.toggle("sod-note-dismissed", phoneNoteDismissed);
       wrap.append(topBar(), previewBar());
+      if (window.innerWidth < 768 && !phoneNoteDismissed) wrap.append(phoneNote());
       wrap.append(mobileTabs());
       const grid = el("div", {
         class: `sod-grid${leftOpen ? "" : " left-collapsed"}${rightOpen ? "" : " right-collapsed"}`,
@@ -4923,7 +4954,7 @@ var SignOpsDesigner = (() => {
       if (showHistory) wrap.append(historyView());
       if (namingForPublish) wrap.append(namePrompt());
       fitEditorPreviews(wrap, zoom, client === "mobile");
-      placeSelectionBar(wrap);
+      watchCanvas();
       if (focusInline) {
         focusInline = false;
         const inline = wrap.querySelector(".sod-inline");
@@ -4996,15 +5027,154 @@ var SignOpsDesigner = (() => {
       const sendTest = el("button", { class: "sod-btn", type: "button" }, "Send test to me");
       sendTest.disabled = true;
       sendTest.title = "Send test needs a wired SignOps endpoint.";
-      const saveBtn = el("button", { class: "sod-btn primary", type: "button", "aria-label": "Publish", "data-key": shortcutLabel("S") }, "Publish");
+      const saveBtn = el("button", { class: "sod-btn primary sod-publish", type: "button", "aria-label": "Publish", "data-key": shortcutLabel("S") }, "Publish");
       saveBtn.disabled = saving || showGallery;
       saveBtn.addEventListener("click", () => publish());
       actions.append(modeTrack, undoBtn, redoBtn);
       if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
-      actions.append(focusBtn, historyBtn, sendTest, saveBtn);
+      actions.append(focusBtn, historyBtn, sendTest, phoneMoreMenu(), saveBtn);
       if (options.topEnd) actions.append(options.topEnd());
       bar.append(titleWrap, actions);
       return bar;
+    }
+    function phoneNote() {
+      const note = el("div", { class: "sod-phone-note", role: "note" });
+      note.append(el("span", {}, "Editing is easiest on a larger screen"));
+      const dismiss = el("button", { type: "button" }, "Dismiss");
+      dismiss.addEventListener("click", () => {
+        phoneNoteDismissed = true;
+        render();
+      });
+      note.append(dismiss);
+      return note;
+    }
+    function phoneMoreMenu() {
+      const menu = el("details", { class: "sod-more-menu" });
+      const summary = el("summary", { class: "sod-btn" }, "More");
+      summary.setAttribute("aria-label", "More designer controls");
+      const panel = el("div", { class: "sod-more-panel" });
+      const modeTrack = el("div", { class: "sod-tabs sod-tab-track" });
+      for (const [id, label] of [["visual", "Visual"], ["html", "HTML"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+        btn.setAttribute("aria-pressed", id === "visual" ? "true" : "false");
+        if (id === "html") {
+          btn.disabled = true;
+          btn.title = "HTML mode editing is not available in this build yet.";
+        }
+        modeTrack.append(btn);
+      }
+      const undoBtn = el("button", { class: "sod-btn", type: "button" }, "Undo");
+      undoBtn.disabled = history.past.length === 0;
+      undoBtn.addEventListener("click", () => {
+        commitText();
+        history = undo(history);
+        render();
+      });
+      const redoBtn = el("button", { class: "sod-btn", type: "button" }, "Redo");
+      redoBtn.disabled = history.future.length === 0;
+      redoBtn.addEventListener("click", () => {
+        commitText();
+        history = redo(history);
+        render();
+      });
+      const focusBtn = el("button", { class: "sod-btn", type: "button" }, focusMode ? "Exit focus" : "Focus");
+      focusBtn.addEventListener("click", () => {
+        focusMode = !focusMode;
+        if (focusMode) {
+          leftOpen = false;
+          rightOpen = false;
+        } else {
+          leftOpen = true;
+          rightOpen = window.innerWidth >= 1200 && Boolean(selectedId || selectedRowId || selectedColumnId);
+        }
+        render();
+      });
+      const historyBtn = el("button", { class: "sod-btn", type: "button" }, "Version history");
+      historyBtn.addEventListener("click", () => {
+        showHistory = true;
+        showGallery = false;
+        render();
+      });
+      const sendTest = el("button", { class: "sod-btn", type: "button" }, "Send test to me");
+      sendTest.disabled = true;
+      sendTest.title = "Send test needs a wired SignOps endpoint.";
+      const variantTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Message type" });
+      for (const [id, label] of [["newMessage", "New email"], ["reply", "Reply"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+        btn.setAttribute("aria-pressed", variant === id ? "true" : "false");
+        btn.addEventListener("click", () => {
+          variant = id;
+          selectedId = null;
+          selectedIds = [];
+          selectedRowId = null;
+          selectedColumnId = null;
+          render();
+        });
+        variantTrack.append(btn);
+      }
+      const clientTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Client preview" });
+      for (const [id, label] of [["outlook-desktop", "Outlook desktop"], ["outlook-web", "Outlook web"], ["mobile", "Mobile"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+        btn.setAttribute("aria-pressed", client === id ? "true" : "false");
+        btn.addEventListener("click", () => {
+          client = id;
+          render();
+        });
+        clientTrack.append(btn);
+      }
+      const widthTrack = el("div", { class: "sod-tabs sod-tab-track sod-width-seg", role: "radiogroup", "aria-label": "Signature width" });
+      const currentWidth = history.present.width ?? DEFAULT_SIGNATURE_WIDTH;
+      for (const value of [500, 560, 600]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, String(value));
+        btn.setAttribute("aria-pressed", currentWidth === value ? "true" : "false");
+        btn.setAttribute("aria-label", `${value}px`);
+        btn.addEventListener("click", () => {
+          const width = Math.min(MAX_SIGNATURE_WIDTH, Math.max(MIN_SIGNATURE_WIDTH, value));
+          commit({ ...history.present, width });
+        });
+        widthTrack.append(btn);
+      }
+      const themeTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Preview theme" });
+      for (const [id, label] of [["light", "Light"], ["dark", "Dark"]]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, label);
+        btn.setAttribute("aria-pressed", theme === id ? "true" : "false");
+        btn.addEventListener("click", () => {
+          theme = id;
+          render();
+        });
+        themeTrack.append(btn);
+      }
+      const chromeBtn = el("button", { class: "sod-btn", type: "button" }, "Mail chrome");
+      chromeBtn.setAttribute("aria-pressed", showMailChrome ? "true" : "false");
+      chromeBtn.addEventListener("click", () => {
+        showMailChrome = !showMailChrome;
+        render();
+      });
+      const fieldsBtn = el("button", { class: "sod-btn", type: "button" }, "Show fields");
+      fieldsBtn.setAttribute("aria-pressed", showFields ? "true" : "false");
+      fieldsBtn.addEventListener("click", () => {
+        showFields = !showFields;
+        render();
+      });
+      panel.append(
+        modeTrack,
+        undoBtn,
+        redoBtn,
+        focusBtn,
+        historyBtn,
+        sendTest,
+        el("p", { class: "sod-label" }, "MESSAGE"),
+        variantTrack,
+        el("p", { class: "sod-label" }, "PREVIEW"),
+        clientTrack,
+        el("p", { class: "sod-label" }, "WIDTH"),
+        widthTrack,
+        themeTrack,
+        chromeBtn,
+        fieldsBtn
+      );
+      menu.append(summary, panel);
+      return menu;
     }
     async function persist() {
       if (saving || showGallery) return;
@@ -5269,11 +5439,23 @@ var SignOpsDesigner = (() => {
       card.append(head, el("p", { class: "sod-note" }, blurb), thumb);
       return card;
     }
+    function compactLayout() {
+      return window.innerWidth < 1024 || wrap.clientWidth < 901;
+    }
     function addPaletteBlock(type) {
       const block = newBlock(type, options);
+      const besideId = selectedId;
       selectedId = block.id;
       selectedIds = [block.id];
+      selectedRowId = null;
+      selectedColumnId = null;
       focusInline = block.type === "text" || block.type === "legal";
+      if (compactLayout()) {
+        mobilePane = "canvas";
+        const rows = tree();
+        setTree(besideId ? insertBlock(rows, block, { kind: "beside", blockId: besideId, side: "right" }) : insertBlock(rows, block, { kind: "row", index: rows.length }));
+        return;
+      }
       setTree(appendBlock(tree(), block));
     }
     function toolbox() {
@@ -5351,6 +5533,7 @@ var SignOpsDesigner = (() => {
         const right = newBlock("contact", options);
         selectedId = left.id;
         selectedIds = [left.id];
+        if (compactLayout()) mobilePane = "canvas";
         setTree([...tree(), createRow([createColumn([left], 50), createColumn([right], 50)])]);
       });
       palette.append(twoCol);
@@ -5370,7 +5553,9 @@ var SignOpsDesigner = (() => {
           commitText();
           selectedRowId = row.id;
           selectedId = null;
+          selectedIds = [];
           selectedColumnId = null;
+          if (compactLayout()) mobilePane = "style";
           render();
         });
         pane.append(btn);
@@ -5930,7 +6115,31 @@ var SignOpsDesigner = (() => {
         setTree(shiftBlockColumn(tree(), selectedId, event.key === "ArrowLeft" ? -1 : 1));
       }
     };
-    const onResize = () => fitEditorPreviews(wrap, zoom, client === "mobile");
+    function watchCanvas() {
+      if (typeof ResizeObserver === "undefined") return;
+      layoutObserver?.disconnect();
+      layoutObserver = new ResizeObserver(() => {
+        const scroll2 = wrap.querySelector(".sod-canvas-scroll");
+        const box = scroll2 ? `${scroll2.clientWidth}x${scroll2.clientHeight}` : "";
+        if (!box || box === lastCanvasBox || scroll2 && scroll2.clientWidth < 32) return;
+        lastCanvasBox = box;
+        fitEditorPreviews(wrap, zoom, client === "mobile");
+      });
+      const scroll = wrap.querySelector(".sod-canvas-scroll");
+      const grid = wrap.querySelector(".sod-grid");
+      if (scroll) layoutObserver.observe(scroll);
+      if (grid) layoutObserver.observe(grid);
+      layoutObserver.observe(wrap);
+    }
+    const onResize = () => {
+      const phone = window.innerWidth < 768;
+      if (wrap.classList.contains("sod-phone") !== phone) {
+        render();
+        return;
+      }
+      lastCanvasBox = "";
+      fitEditorPreviews(wrap, zoom, client === "mobile");
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     const endDrag = () => clearDesignerDrag(wrap);
@@ -5958,6 +6167,7 @@ var SignOpsDesigner = (() => {
       destroy() {
         destroyed = true;
         scope.stop();
+        layoutObserver?.disconnect();
         window.removeEventListener("keydown", onKey);
         window.removeEventListener("resize", onResize);
         root.replaceChildren();

@@ -260,6 +260,12 @@ dialog.palette {
 th { color: var(--so-muted); background: var(--so-surface-2); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
+/* Keep the vendored designer inside the console width. Tablet bars can scroll sideways instead of spilling past the page. */
+body.designer-open #builderRoot,
+body.designer-open .sod-root { max-width: 100%; min-width: 0; }
+body.designer-open .sod-top,
+body.designer-open .sod-bar { max-width: 100%; overflow-x: auto; }
+
 /* Signatures */
 .sig-list { display: grid; gap: var(--space-4); }
 .sig-card { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3); align-items: center; transition: box-shadow var(--ease); }
@@ -304,7 +310,7 @@ th { color: var(--so-muted); background: var(--so-surface-2); }
 }
 .sig-title .badge { flex: 0 0 auto; }
 .sig-top > .head-actions { flex: 0 0 auto; margin-left: auto; justify-content: flex-end; }
-@media (max-width: 1000px) {
+@media (max-width: 1180px) {
   .sig-card { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .sig-body { padding: var(--space-3); }
   .sig-top { flex-wrap: wrap; }

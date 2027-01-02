@@ -72,6 +72,12 @@ def test_badges_and_tabs_use_v6_radii():
     assert "tabular-nums" in css_rule("body")
     assert "console-nav" in read("index.html")
     assert 'class="sidebar"' not in read("index.html")
+    assert 'id="navMenu"' in read("index.html")
+    assert 'aria-controls="consoleNav"' in read("index.html")
+    css = read("styles.css")
+    assert "@media (max-width: 1024px)" in css
+    assert ".shell.nav-open .console-nav" in css
+    assert "overflow-x: auto" not in css[css.index("@media (max-width: 1024px)"):css.index("@media (max-width: 860px)")]
 
 
 def test_every_nav_target_has_a_panel_and_icon():

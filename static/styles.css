@@ -245,6 +245,7 @@ strong { font-weight: 600; }
   grid-template-columns: var(--nav-w) minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100vh;
+  --nav-panel-top: var(--top-h);
 }
 .top {
   grid-column: 1 / -1;
@@ -263,6 +264,12 @@ strong { font-weight: 600; }
   box-shadow: 0 1px 0 var(--line);
 }
 .brand { display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
+.nav-menu {
+  display: none; align-items: center; justify-content: center;
+  min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--so-radius-pill);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 600;
+  box-shadow: var(--elev-1); cursor: pointer;
+}
 .mark { width: 32px; height: 32px; flex: none; display: block; border-radius: 7px; }
 .brand-name { margin: 0; font-family: var(--so-font-heading); font-weight: 400; font-size: 18px; letter-spacing: -0.03em; line-height: 1.25; }
 .brand-tag { margin: 0; color: var(--so-faint); opacity: 1; font-size: var(--text-xs); line-height: 1.35; }
@@ -711,14 +718,21 @@ main.shell #shownToken { overflow-wrap: anywhere; }
   .template-layout { grid-template-columns: 1fr; }
   .template-live-preview { position: static; }
 }
+@media (max-width: 1024px) {
+  .nav-menu { display: inline-flex; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .console-nav { display: none; }
+  .shell.nav-open .console-nav {
+    display: flex; position: fixed; z-index: 20;
+    top: var(--nav-panel-top, var(--top-h)); left: 0; right: 0; bottom: 0;
+    height: calc(100dvh - var(--nav-panel-top, var(--top-h))); padding: var(--space-4);
+    background: var(--bg); overflow-y: auto;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  main { min-width: 0; }
+}
 @media (max-width: 860px) {
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
   .top { position: static; padding: 10px var(--space-4); flex-wrap: wrap; }
-  .console-nav { position: static; height: auto; flex-direction: row; gap: 4px; padding: var(--space-2); overflow-x: auto; }
-  .nav-group { flex-direction: row; }
-  .nav-group.end { margin-top: 0; }
-  .nav-label { display: none; }
-  .tab { width: auto; }
   main { padding: var(--space-5) var(--space-4) 48px; }
   .asset-paths { grid-template-columns: 1fr; }
   .asset-divider { height: 1px; }

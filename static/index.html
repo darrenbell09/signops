@@ -20,6 +20,7 @@
   <div class="shell">
     <header class="top">
       <div class="brand">
+        <button type="button" class="nav-menu" id="navMenu" aria-controls="consoleNav" aria-expanded="false">Menu</button>
         <img class="mark" src="/static/logo.svg" width="32" height="32" alt="" />
         <div>
           <p class="brand-name">SignOps</p>
@@ -42,7 +43,7 @@
       </div>
     </header>
 
-    <nav class="console-nav" aria-label="Console" inert>
+    <nav class="console-nav" id="consoleNav" aria-label="Console" inert>
       <div class="nav-group">
         <p class="nav-label">Monitor</p>
         <button type="button" class="tab active" data-tab="dashboard"><span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>Overview</button>
