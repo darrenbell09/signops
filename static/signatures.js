@@ -88,7 +88,7 @@ export function clearSignatures() {
 export function showSignatures() {
   const rows = signatureRows(ctx.read());
 
-  const head = pageHead("Signatures", "Company designs. Assignment rules decide who gets which one. Sample photos are from Pexels, and sample logos are Logoipsum marks. Credits are in the designer credits file.",
+  const head = pageHead("Signatures", "Company designs. Assignment rules decide who gets which one.",
     button("New signature", "btn primary", () => ctx.create(false)));
   const root = $("#panel-signatures");
   if (!rows.length) {

@@ -278,7 +278,9 @@ def merge_tokens(
         return escape(val, quote=True)
 
     empty = {name for name in MERGE_TOKENS if not clean(name)}
-    out = _TOKEN_RE.sub(repl, expand_sole_columns(collapse_empty(html or "", empty)))
+    collapsed = collapse_empty(html or "", empty)
+    root_width = re.search(r'class="so-root"[^>]*\bwidth="(\d+)"', collapsed)
+    out = _TOKEN_RE.sub(repl, expand_sole_columns(collapsed, int(root_width.group(1)) if root_width else 480))
     out = re.sub(r'<a\b[^>]*>\s*<img\b[^>]*\ssrc=""[^>]*/?>\s*</a>', "", out, flags=re.I)
     out = re.sub(r'<img\b[^>]*\ssrc=""[^>]*/?>', "", out, flags=re.I)
     # Empty hrefs

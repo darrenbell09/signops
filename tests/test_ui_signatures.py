@@ -25,6 +25,7 @@ def test_list_is_the_signatures_landing_screen():
     src = code("signatures.js")
     assert "ctx.fillPreview(preview, tpl.id)" in src and "iframe" not in src
     assert "Start blank" not in src
+    assert "Pexels" not in src and "Logoipsum" not in src
     for label in ("New signature", "Edit signature", "Edit rules"):
         assert f'button("{label}"' in src
 
@@ -69,6 +70,16 @@ def test_blank_document_is_valid(env):
     doc = json.loads(r.json()["visual_json"])
     assert doc["schemaVersion"] == 2
     assert doc["newMessage"][0]["columns"][0]["blocks"] == []
+
+
+def test_bootstrap_includes_the_designer_starter_set(env):
+    seed_world()
+    templates = env.get("/api/templates", headers=AUTH).json()
+    names = [t["name"] for t in templates]
+    assert names[0] == "Portrait and campaign"
+    assert sum(1 for t in templates if t["is_default"]) == 1
+    assert len(set(names)) >= 4
+    assert {"Logo beside details", "Centered studio", "Short reply"} <= set(names)
 
 
 def test_raw_html_preview_drops_scripts(env):

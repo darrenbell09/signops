@@ -241,8 +241,11 @@ export function debounce(fn, ms) {
 
 // Stored HTML (signatures, templates, legal notices) is shown only inside an iframe with
 // sandbox="" (no scripts, no forms, opaque origin) via srcdoc: never via innerHTML.
-export function sandboxFrame(html, title, className = "sandbox-frame") {
+export function sandboxFrame(html, title, className = "sandbox-frame", flush = false) {
   const frame = el("iframe", "", className, { sandbox: "", title, loading: "lazy" });
-  frame.srcdoc = html || "";
+  // Signature thumbnails size the frame to the signature. The browser's default
+  // body margin would otherwise push the right and bottom edges out of view.
+  const body = html || "";
+  frame.srcdoc = flush ? `<style>html,body{margin:0;padding:0;background:#fff}</style>${body}` : body;
   return frame;
 }

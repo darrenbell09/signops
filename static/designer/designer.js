@@ -747,6 +747,30 @@ var SignOpsDesigner = (() => {
   function toHex(r, g, b) {
     return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`.toUpperCase();
   }
+  function channel(value) {
+    const scaled = value / 255;
+    return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+  }
+  function contrastRatio(foreground, background) {
+    const [fr, fg, fb] = parseRgb(safeHex(foreground) || "#000000");
+    const [br, bg, bb] = parseRgb(safeHex(background) || "#FFFFFF");
+    const lighter = Math.max(
+      0.2126 * channel(fr) + 0.7152 * channel(fg) + 0.0722 * channel(fb),
+      0.2126 * channel(br) + 0.7152 * channel(bg) + 0.0722 * channel(bb)
+    );
+    const darker = Math.min(
+      0.2126 * channel(fr) + 0.7152 * channel(fg) + 0.0722 * channel(fb),
+      0.2126 * channel(br) + 0.7152 * channel(bg) + 0.0722 * channel(bb)
+    );
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+  function ensureDarkContrast(hexColor, background = "#1C2426", minimum = 4.5) {
+    let current = safeHex(hexColor) || DARK_TEXT;
+    for (let step = 0; step < 8 && contrastRatio(current, background) < minimum; step += 1) {
+      current = lightenForDark(current, Math.min(245, LIGHTEN_FLOOR + step * 12));
+    }
+    return contrastRatio(current, background) >= minimum ? current : DARK_TEXT;
+  }
   function lightenForDark(hexColor, floor = LIGHTEN_FLOOR) {
     const valid = safeHex(hexColor) || "#0B3D2E";
     const [r, g, b] = parseRgb(valid);
@@ -1171,8 +1195,8 @@ var SignOpsDesigner = (() => {
           spacer("ce_sp", 8),
           text("ce_name", "{{display_name}}", { font: "georgia", bold: true, fontSize: 24, align: "center", color: "#3D3A35", paddingY: 2 }),
           text("ce_title", "{{job_title}}", { fontSize: 13, color: "#5C606A", align: "center", paddingY: 2 }),
-          { ...divider("ce_div", "#E7C9A5", 28), style: defaultStyle({ color: "#E7C9A5", paddingY: 8, align: "center" }) },
-          { ...contact("ce_contact", ["email", "phone", "website_url"], "inline"), style: defaultStyle({ fontSize: 12, color: "#3E4A45", align: "center" }) },
+          { ...divider("ce_div", "#E7C9A5", 46), style: defaultStyle({ color: "#E7C9A5", paddingY: 10, align: "center" }) },
+          { ...contact("ce_contact", ["email", "phone", "website_url"], "stack"), style: defaultStyle({ fontSize: 12, color: "#3E4A45", align: "center" }) },
           { ...social("ce_social", NETWORKS, "badge-square"), style: defaultStyle({ align: "center" }) }
         ]),
         stack([banner("ce_banner", "Inside the Mill House", "image", { imageUrl: "./assets/banners/larkspur.jpg" })])
@@ -2325,7 +2349,7 @@ var SignOpsDesigner = (() => {
     em: /* @__PURE__ */ new Set(["style"]),
     p: /* @__PURE__ */ new Set(["style"])
   };
-  var SAFE_STYLE = /^(?:(?:color|background(?:-color)?|font(?:-family|-size|-weight|-style)?|text-decoration|text-align|line-height|padding(?:-(?:top|right|bottom|left))?|margin(?:-(?:top|right|bottom|left))?|border(?:-(?:top|right|bottom|left|collapse|spacing|radius|style|width|color))?|width|height|max-width|display|vertical-align|letter-spacing)\s*:\s*[^;]+;?\s*)+$/i;
+  var SAFE_STYLE = /^(?:(?:color|background(?:-color)?|font(?:-family|-size|-weight|-style)?|text-decoration|text-align|line-height|padding(?:-(?:top|right|bottom|left))?|margin(?:-(?:top|right|bottom|left))?|border(?:-(?:top|right|bottom|left|collapse|spacing|radius|style|width|color))?|width|height|max-width|display|vertical-align|letter-spacing|object-fit|object-position)\s*:\s*[^;]+;?\s*)+$/i;
   function escapeHtml(value) {
     return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
   }
@@ -2405,7 +2429,7 @@ var SignOpsDesigner = (() => {
       let attrMatch;
       while (attrMatch = attrRe.exec(rawAttrs)) {
         const name = (attrMatch[1] ?? "").toLowerCase();
-        const value = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? "";
+        const value = decodeText(attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? "");
         attrs.push([name, value]);
       }
       const selfClosing = /\/\s*$/.test(rawAttrs) || tag === "img" || tag === "br";
@@ -2489,9 +2513,9 @@ var SignOpsDesigner = (() => {
   function colorOf(brand2, key, appearance, darkColors, badge) {
     if (appearance === "dark" && badge) {
       const icon2 = safeHex2(darkColors.icon, "");
-      if (icon2 && luma2(icon2) <= 140) return icon2;
-      const fill = lightFill(brand2, key);
-      return luma2(fill) <= 160 ? fill : "#344054";
+      const fill = icon2 && luma2(icon2) <= 140 ? icon2 : lightFill(brand2, key);
+      const raised = contrastRatio(fill, "#1C2426") >= 3 ? fill : ensureDarkContrast(fill, "#1C2426", 3);
+      return contrastRatio("#FFFFFF", raised) >= 4.5 ? raised : "#344054";
     }
     if (appearance === "dark") {
       switch (key) {
@@ -2588,18 +2612,18 @@ var SignOpsDesigner = (() => {
     return /^[A-Za-z0-9 ,'-]+$/.test(value) ? value : "Arial, Helvetica, sans-serif";
   }
   function colorOf2(paint2, key) {
-    if (isHexColor(key)) return key;
+    if (isHexColor(key)) return paint2.appearance === "dark" ? ensureDarkContrast(key) : key;
     const token = isBrandColor(key) ? key : "ink";
     if (paint2.appearance === "dark") {
       switch (token) {
         case "primary":
-          return paint2.darkColors.link;
+          return ensureDarkContrast(paint2.darkColors.link);
         case "accent":
-          return safeHex3(paint2.brand.accent, "#C45C26");
+          return ensureDarkContrast(safeHex3(paint2.brand.accent, "#C45C26"));
         case "muted":
-          return paint2.darkColors.muted;
+          return ensureDarkContrast(paint2.darkColors.muted);
         case "ink":
-          return paint2.darkColors.text;
+          return ensureDarkContrast(paint2.darkColors.text);
         default: {
           const exhaustive = token;
           return exhaustive;
@@ -2748,7 +2772,7 @@ var SignOpsDesigner = (() => {
       case "banner": {
         const label = escapeHtml(mergeText(block.label, paint2.person, paint2.brand) || "Learn more");
         const img = safeImageSrc(block.imageUrl || (block.mode === "image" ? paint2.brand.bannerUrl : ""));
-        const inner = block.mode === "image" && img ? `<img src="${escapeHtml(img)}" alt="${label}" width="${paint2.contentWidth}" style="display:block;border:0;width:${paint2.contentWidth}px;height:auto" />` : `<span style="display:inline-block;background:${colorOf2({ ...paint2, appearance: "light" }, block.background)};color:${colorOf2({ ...paint2, appearance: "light" }, block.color)};padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint2.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
+        const inner = block.mode === "image" && img ? `<img src="${escapeHtml(img)}" alt="${label}" width="${paint2.contentWidth}" style="display:block;border:0;width:${paint2.contentWidth}px;height:auto;object-fit:cover;object-position:center 32%" />` : `<span style="display:inline-block;background:${colorOf2({ ...paint2, appearance: "light" }, block.background)};color:${colorOf2({ ...paint2, appearance: "light" }, block.color)};padding:${block.padY}px ${block.padX}px;font-family:${fontOf(paint2.brand, block.style.font)};font-size:${block.style.fontSize}px;font-weight:700">${label}</span>`;
         return alignWrap(wrapLink(block.href, inner, paint2), block.style.align);
       }
       case "legal": {
@@ -2838,10 +2862,37 @@ var SignOpsDesigner = (() => {
     const table = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${widthPx}" style="border-collapse:collapse;width:${widthPx}px">${inner}</table>`;
     return `<td width="${widthPx}" valign="${column.valign}" style="width:${widthPx}px;${boxCss(column.background, column.borderWidth, column.borderColor, column.spacing.padding, column.spacing.margin, paint2)}">${table}</td>`;
   }
-  function renderRow(row, paint2) {
+  function columnPixelWidths(row, signatureWidth2) {
+    const columns = row.columns;
+    const gapTotal = row.gap * Math.max(0, columns.length - 1);
+    const ruleWidth = 2;
+    const ruleCount = columns.filter((column) => isRuleColumn(column)).length;
+    const rowBorder = row.borderWidth > 0 && row.borderColor ? row.borderWidth * 2 : 0;
+    const rowWidth = Math.max(40, signatureWidth2 - row.spacing.padding * 2 - rowBorder);
+    const usable = Math.max(0, rowWidth - gapTotal - ruleCount * ruleWidth);
+    const flexWeight = columns.reduce((sum, column) => sum + (isRuleColumn(column) ? 0 : column.width), 0) || 100;
+    const widths = columns.map((column) => isRuleColumn(column) ? ruleWidth : Math.max(4, Math.round(usable * column.width / flexWeight)));
+    const drift = usable - widths.reduce((sum, width, index) => sum + (isRuleColumn(columns[index]) ? 0 : width), 0);
+    const lastFlex = [...columns.keys()].reverse().find((index) => !isRuleColumn(columns[index]));
+    if (lastFlex !== void 0) widths[lastFlex] = Math.max(4, (widths[lastFlex] ?? 4) + drift);
+    return widths;
+  }
+  function renderRow(row, paint2, rowIndex = 0) {
     if (hidden(row.visibility, paint2)) return "";
     const columns = row.columns.filter((column) => columnHasContent(column, paint2));
     if (!columns.length) return "";
+    const rowGap = rowIndex > 0 ? "padding-top:10px;" : "";
+    if (paint2.mobile) {
+      const stacked = columns.filter((column) => !isRuleColumn(column)).map((column, index) => {
+        const cell = renderColumn(column, paint2, paint2.width);
+        if (!cell) return "";
+        const inner = cell.replace(/^<td\b[^>]*>/, "").replace(/<\/td>$/, "");
+        const gap = index === 0 ? "" : "padding-top:8px;";
+        return `<tr><td style="${gap}">${inner}</td></tr>`;
+      }).join("");
+      if (!stacked) return "";
+      return `<tr><td valign="${row.valign}" style="${rowGap}${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint2)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${paint2.width}" style="border-collapse:collapse;width:${paint2.width}px">${stacked}</table></td></tr>`;
+    }
     const gapTotal = row.gap * Math.max(0, columns.length - 1);
     const ruleWidth = 2;
     const ruleCount = columns.filter((column) => isRuleColumn(column)).length;
@@ -2864,14 +2915,14 @@ var SignOpsDesigner = (() => {
       cells.push(cell);
     });
     if (!cells.length) return "";
-    return `<tr><td valign="${row.valign}" style="${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint2)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${rowWidth}" style="border-collapse:collapse;width:${rowWidth}px"><tr>${cells.join("")}</tr></table></td></tr>`;
+    return `<tr><td valign="${row.valign}" style="${rowGap}${boxCss(row.background, row.borderWidth, row.borderColor, row.spacing.padding, row.spacing.margin, paint2)}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${rowWidth}" style="border-collapse:collapse;width:${rowWidth}px"><tr>${cells.join("")}</tr></table></td></tr>`;
   }
-  function signatureWidth(value) {
+  function signatureWidth(value, minimum = MIN_SIGNATURE_WIDTH) {
     if (!Number.isFinite(value)) return DEFAULT_SIGNATURE_WIDTH;
-    return Math.min(MAX_SIGNATURE_WIDTH, Math.max(MIN_SIGNATURE_WIDTH, Math.round(value)));
+    return Math.min(MAX_SIGNATURE_WIDTH, Math.max(minimum, Math.round(value)));
   }
   function renderRows(rows, options) {
-    const width = signatureWidth(options.width);
+    const width = signatureWidth(options.width, options.columnPreview ? 40 : MIN_SIGNATURE_WIDTH);
     const paint2 = {
       width,
       contentWidth: width,
@@ -2884,7 +2935,7 @@ var SignOpsDesigner = (() => {
       galleryPlaceholders: options.galleryPlaceholders === true
     };
     const surface = paint2.appearance === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
-    const body = rows.map((row) => renderRow(row, paint2)).join("");
+    const body = rows.map((row, index) => renderRow(row, paint2, index)).join("");
     return sanitizeHtml(
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="${width}" style="border-collapse:collapse;width:${width}px;background:${surface}">${body}</table>`
     );
@@ -3168,6 +3219,14 @@ var SignOpsDesigner = (() => {
     if (overlay) overlay.hidden = true;
     for (const node of Array.from(drop?.querySelectorAll(".sod-land") ?? [])) node.remove();
   }
+  function clearDesignerDrag(root) {
+    if (!(root instanceof HTMLElement)) return;
+    root.classList.remove("sod-dragging");
+    root.querySelectorAll(".dragging").forEach((node) => node.classList.remove("dragging"));
+    const drop = root.querySelector(".sod-drop");
+    hide(drop);
+    for (const ghost of Array.from(document.querySelectorAll(".sod-drag-ghost"))) ghost.remove();
+  }
   function bindPointerDrag(source, payload, label, root, onDrop) {
     source.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
@@ -3211,16 +3270,27 @@ var SignOpsDesigner = (() => {
         const hit = resolveDropHit(moveEvent.clientX, moveEvent.clientY, hits.blocks, hits.columns, hits.rows);
         paint(drop, hit.guide, hit.rect);
       };
-      const up = (upEvent) => {
+      const finish = (upEvent, dropNow) => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        window.removeEventListener("keydown", onKey);
+        window.removeEventListener("blur", cancel);
         const drop = host.querySelector(".sod-drop");
-        if (session.active && drop) {
+        const wasActive = session.active;
+        if (dropNow && wasActive && drop && upEvent) {
           const hits = collectDropHits(drop);
           const hit = resolveDropHit(upEvent.clientX, upEvent.clientY, hits.blocks, hits.columns, hits.rows);
-          hide(drop);
-          host.classList.remove("sod-dragging");
-          session.ghost?.remove();
+          if (host.dataset.htmlDrop === "1") {
+            clearDesignerDrag(host);
+            source.setAttribute("draggable", "true");
+            return;
+          }
+          host.dataset.pointerDrop = "1";
+          window.setTimeout(() => {
+            delete host.dataset.pointerDrop;
+          }, 300);
+          clearDesignerDrag(host);
           source.setAttribute("draggable", "true");
           source.addEventListener(
             "click",
@@ -3233,13 +3303,19 @@ var SignOpsDesigner = (() => {
           onDrop(session.payload, hit.target);
           return;
         }
-        hide(drop);
-        host.classList.remove("sod-dragging");
-        session.ghost?.remove();
-        if (session.active) source.setAttribute("draggable", "true");
+        clearDesignerDrag(host);
+        if (wasActive) source.setAttribute("draggable", "true");
+      };
+      const up = (upEvent) => finish(upEvent, true);
+      const cancel = () => finish(null, false);
+      const onKey = (keyEvent) => {
+        if (keyEvent.key === "Escape") cancel();
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+      window.addEventListener("keydown", onKey);
+      window.addEventListener("blur", cancel);
     });
   }
 
@@ -3283,6 +3359,43 @@ var SignOpsDesigner = (() => {
   function payloadOf(event) {
     return event.dataTransfer?.getData("text/plain") ?? "";
   }
+  var warmedImages = /* @__PURE__ */ new Map();
+  function warmImage(src) {
+    const existing = warmedImages.get(src);
+    if (existing) return existing;
+    const image = new Image();
+    image.decoding = "sync";
+    image.src = src;
+    warmedImages.set(src, image);
+    return image;
+  }
+  function keepImages(root) {
+    for (const img of Array.from(root.querySelectorAll("img"))) {
+      const src = img.getAttribute("src");
+      if (!src) continue;
+      const warm = warmImage(src);
+      img.decoding = "sync";
+      img.loading = "eager";
+      if (!warm.complete || warm.naturalWidth === 0) continue;
+      const stable = warm.cloneNode(true);
+      for (const attr of Array.from(img.attributes)) stable.setAttribute(attr.name, attr.value);
+      stable.decoding = "sync";
+      stable.loading = "eager";
+      img.replaceWith(stable);
+    }
+  }
+  function dropAlreadyHandled(node) {
+    const root = node.closest(".sod-root");
+    return root instanceof HTMLElement && (root.dataset.pointerDrop === "1" || root.dataset.htmlDrop === "1");
+  }
+  function markHtmlDrop(node) {
+    const root = node.closest(".sod-root");
+    if (!(root instanceof HTMLElement)) return;
+    root.dataset.htmlDrop = "1";
+    window.setTimeout(() => {
+      delete root.dataset.htmlDrop;
+    }, 300);
+  }
   function markDrop(node, target, actions) {
     node.addEventListener("dragover", (event) => {
       event.preventDefault();
@@ -3294,7 +3407,13 @@ var SignOpsDesigner = (() => {
       event.preventDefault();
       event.stopPropagation();
       node.classList.remove("is-over");
+      if (dropAlreadyHandled(node)) {
+        clearDesignerDrag(node.closest(".sod-root"));
+        return;
+      }
       const payload = payloadOf(event);
+      markHtmlDrop(node);
+      clearDesignerDrag(node.closest(".sod-root"));
       if (payload) actions.drop(payload, target);
     });
   }
@@ -3414,7 +3533,7 @@ var SignOpsDesigner = (() => {
       bar.append(el("span", { class: "sod-mail-title" }, "Message"));
       bar.append(el("span", { class: "sod-mail-width" }, state.mobile ? "360px preview" : `Signature ${width}px`));
       mail.append(bar);
-      body.append(el("p", { class: "sod-note sod-mail-meta" }, "To: partner@external.example \xB7 Subject: Q1 plan"));
+      body.append(el("p", { class: "sod-note sod-mail-meta" }, state.reply ? "To: partner@external.example \xB7 Subject: Re: Q1 plan" : "To: partner@external.example \xB7 Subject: Q1 plan"));
     }
     const drop = el("div", { class: "sod-drop" });
     drop.addEventListener("click", (event) => {
@@ -3443,13 +3562,21 @@ var SignOpsDesigner = (() => {
     drop.addEventListener(
       "drop",
       (event) => {
-        pane.closest(".sod-root")?.classList.remove("sod-dragging");
+        const root = pane.closest(".sod-root");
+        clearDesignerDrag(root);
         hideGuide(drop);
         clearLanding(drop);
+        if (root instanceof HTMLElement && root.dataset.pointerDrop === "1") return;
         const payload = payloadOf(event);
         if (!payload) return;
         event.preventDefault();
         event.stopPropagation();
+        if (root instanceof HTMLElement) {
+          root.dataset.htmlDrop = "1";
+          window.setTimeout(() => {
+            delete root.dataset.htmlDrop;
+          }, 300);
+        }
         const hit = hitFromEvent(drop, event);
         actions.drop(payload, hit.target);
       },
@@ -3482,7 +3609,8 @@ var SignOpsDesigner = (() => {
     mail.append(body);
     if (state.selectedId) {
       const block = state.rows.flatMap((row) => row.columns.flatMap((column) => column.blocks)).find((item2) => item2.id === state.selectedId);
-      if (block) stage.append(selectionBar(block, actions));
+      const host = block ? drop.querySelector(`[data-block="${block.id}"]`) : null;
+      if (block && host) host.append(selectionBar(block, actions));
     }
     stage.append(mail);
     const sizer = el("div", { class: "sod-stage-sizer" });
@@ -3522,10 +3650,17 @@ var SignOpsDesigner = (() => {
       event.dataTransfer?.setData("text/plain", `row:${row.id}`);
       wrap.closest(".sod-root")?.classList.add("sod-dragging");
     });
-    chrome.addEventListener("dragend", () => wrap.closest(".sod-root")?.classList.remove("sod-dragging"));
+    chrome.addEventListener("dragend", () => clearDesignerDrag(wrap.closest(".sod-root")));
     const cols2 = el("div", { class: "sod-layout-cols" });
     const gap = Math.max(0, row.gap);
-    cols2.style.gridTemplateColumns = row.columns.map((column) => column.width <= 4 ? "2px" : `${column.width}fr`).join(` ${gap}px `);
+    const signatureWidth2 = state.mobile ? 360 : state.signatureWidth ?? DEFAULT_SIGNATURE_WIDTH;
+    const widths = columnPixelWidths(row, signatureWidth2);
+    if (state.mobile) {
+      cols2.style.gridTemplateColumns = "1fr";
+      cols2.style.gap = "8px";
+    } else {
+      cols2.style.gridTemplateColumns = row.columns.map((column) => column.width <= 4 ? "2px" : `${column.width}fr`).join(` ${gap}px `);
+    }
     cols2.style.alignItems = row.valign === "middle" ? "center" : row.valign === "bottom" ? "end" : "start";
     row.columns.forEach((column, columnIndex) => {
       const col = el("div", {
@@ -3541,14 +3676,16 @@ var SignOpsDesigner = (() => {
       });
       markDrop(col, { kind: "stack", columnId: column.id, index: column.blocks.length }, actions);
       if (column.width <= 4 && isHexColor(column.background)) {
+        if (state.mobile) return;
         col.classList.add("sod-rule-col");
         cols2.append(col);
         if (columnIndex < row.columns.length - 1) cols2.append(divider2(row, columnIndex, cols2, actions));
         return;
       }
+      const columnWidth = state.mobile ? signatureWidth2 : widths[columnIndex] ?? signatureWidth2;
       col.append(insertion("Drop at start of column", { kind: "stack", columnId: column.id, index: 0 }, actions));
       column.blocks.forEach((block, blockIndex) => {
-        col.append(renderBlock2(block, state, actions, selected.has(block.id)));
+        col.append(renderBlock2(block, state, actions, selected.has(block.id), columnWidth));
         col.append(insertion("Drop in column", { kind: "stack", columnId: column.id, index: blockIndex + 1 }, actions));
       });
       if (!column.blocks.length && !signatureEmpty) {
@@ -3598,7 +3735,7 @@ var SignOpsDesigner = (() => {
     });
     return handle;
   }
-  function renderBlock2(block, state, actions, selected) {
+  function renderBlock2(block, state, actions, selected, columnWidth) {
     const editing = selected && state.selectedId === block.id && (block.type === "text" || block.type === "legal");
     const media = block.type === "logo" || block.type === "photo";
     const card = el("div", {
@@ -3617,7 +3754,7 @@ var SignOpsDesigner = (() => {
     });
     card.addEventListener("dragend", () => {
       card.classList.remove("dragging");
-      card.closest(".sod-root")?.classList.remove("sod-dragging");
+      clearDesignerDrag(card.closest(".sod-root"));
       window.getSelection()?.removeAllRanges();
     });
     if (!editing) {
@@ -3678,8 +3815,10 @@ var SignOpsDesigner = (() => {
         appearance: state.appearance,
         mobile: state.mobile,
         darkMode: state.darkMode,
-        width: state.signatureWidth ?? DEFAULT_SIGNATURE_WIDTH
+        width: Math.max(40, columnWidth),
+        columnPreview: true
       });
+      keepImages(body);
     }
     if (block.type === "logo" && state.warnDarkLogo) {
       body.append(
@@ -3690,7 +3829,7 @@ var SignOpsDesigner = (() => {
         })
       );
     }
-    if (block.type === "logo" && !block.alt.trim()) {
+    if (block.type === "logo" && !block.alt.trim() && !state.brand.company.trim()) {
       body.append(
         el("span", {
           class: "sod-logo-hint",
@@ -3815,6 +3954,8 @@ var SignOpsDesigner = (() => {
     const scale = zoom / 100;
     sizer.style.width = `${Math.ceil(stage.offsetWidth * scale)}px`;
     sizer.style.height = `${Math.ceil(stage.offsetHeight * scale)}px`;
+    sizer.style.marginLeft = "auto";
+    sizer.style.marginRight = "auto";
   }
   function canvasBox(scroll) {
     const style = getComputedStyle(scroll);
@@ -3989,7 +4130,7 @@ var SignOpsDesigner = (() => {
       }
       body.append(row);
     }
-    if (!warnings.length) body.append(item("info", "No deliverability warnings for this layout."));
+    if (!warnings.length) body.append(item("ok", "No deliverability warnings for this layout."));
     pane.append(body);
     return pane;
   }
@@ -4453,10 +4594,17 @@ var SignOpsDesigner = (() => {
             chip.addEventListener("click", () => {
               const box = body.querySelector(".sod-token-editor");
               const base = box ? readTokenEditor(box) : selected.content;
-              const next = `${base}{{${token.key}}}`;
+              const gap = base && !/\s$/.test(base) ? " " : "";
+              const next = `${base}${gap}{{${token.key}}}`;
               if (box) fillTokenEditor(box, next);
               actions.patchBlock(selected.id, { content: next });
               actions.commitText?.();
+              const used = body.parentElement?.parentElement?.querySelector(".sod-fields-used");
+              if (used) {
+                const keys = [...next.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map((match) => match[1] ?? "");
+                used.replaceChildren();
+                for (const key of [...new Set(keys)]) used.append(el("span", { class: "sod-token sod-token-chip" }, tokenLabel(key)));
+              }
               insert.open = false;
             });
             list.append(chip);
@@ -4541,7 +4689,7 @@ var SignOpsDesigner = (() => {
       }
       if (selected.type === "text" || selected.type === "legal") {
         body.append(el("p", { class: "sod-label" }, "FIELDS IN THIS BLOCK"));
-        const used = el("div", { class: "sod-tokens" });
+        const used = el("div", { class: "sod-tokens sod-fields-used" });
         const keys = [...selected.content.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map((m) => m[1]);
         for (const key of [...new Set(keys)]) {
           used.append(el("span", { class: "sod-token sod-token-chip" }, tokenLabel(key ?? "")));
@@ -4629,6 +4777,26 @@ var SignOpsDesigner = (() => {
     { type: "divider", label: "Divider" },
     { type: "spacer", label: "Spacer" }
   ];
+  function placeSelectionBar(root) {
+    const bar = root.querySelector(".sod-block.selected > .sod-mini");
+    const block = root.querySelector(".sod-block.selected");
+    const mail = root.querySelector(".sod-mail");
+    if (!bar || !block || !mail) return;
+    const mailBox = mail.getBoundingClientRect();
+    const blockBox = block.getBoundingClientRect();
+    const scale = block.offsetWidth > 0 ? blockBox.width / block.offsetWidth : 1;
+    const barBox = bar.getBoundingClientRect();
+    let top = blockBox.top - barBox.height - 4;
+    if (top < mailBox.top + 6) top = mailBox.top + 6;
+    if (top + barBox.height > mailBox.bottom - 6) top = mailBox.bottom - barBox.height - 6;
+    let left = blockBox.right - barBox.width;
+    if (left < mailBox.left + 6) left = mailBox.left + 6;
+    if (left + barBox.width > mailBox.right - 6) left = mailBox.right - barBox.width - 6;
+    bar.style.top = `${(top - blockBox.top) / scale}px`;
+    bar.style.bottom = "auto";
+    bar.style.right = "auto";
+    bar.style.left = `${(left - blockBox.left) / scale}px`;
+  }
   function fitEditorPreviews(root, zoom, mobile) {
     for (const frame of Array.from(root.querySelectorAll(".sod-thumb"))) fitFrame(frame);
     if (!mobile) {
@@ -4643,6 +4811,7 @@ var SignOpsDesigner = (() => {
         if (zoom === "fit") fitStage(root);
         else sizeArtboard(root, zoomScale(zoom));
         expandZoomScroll(root, zoom, mobile);
+        placeSelectionBar(root);
       };
       layout();
       requestAnimationFrame(layout);
@@ -4754,6 +4923,7 @@ var SignOpsDesigner = (() => {
       if (showHistory) wrap.append(historyView());
       if (namingForPublish) wrap.append(namePrompt());
       fitEditorPreviews(wrap, zoom, client === "mobile");
+      placeSelectionBar(wrap);
       if (focusInline) {
         focusInline = false;
         const inline = wrap.querySelector(".sod-inline");
@@ -4879,7 +5049,7 @@ var SignOpsDesigner = (() => {
         el("strong", {}, label),
         el("span", { class: "sod-preview-as-chevron", "aria-hidden": "true" }, "\u25BE")
       );
-      previewAs.title = "Person picker is wired by the host console.";
+      previewAs.title = label;
       previewAs.disabled = true;
       const variantTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Message type" });
       for (const [id, label2] of [["newMessage", "New email"], ["reply", "Reply"]]) {
@@ -4966,6 +5136,9 @@ var SignOpsDesigner = (() => {
     }
     function applyGalleryPick() {
       const [kind, id] = (galleryPick ?? "").split(":");
+      commitText();
+      const edited = history.past.length > 0;
+      if (edited && !window.confirm("Replace this design with the selected layout? You can undo this.")) return;
       if (kind === "layout") {
         const preset = LAYOUT_PRESETS.find((item2) => item2.id === id);
         if (!preset) return;
@@ -4981,21 +5154,14 @@ var SignOpsDesigner = (() => {
       }
       const starter = STARTERS.find((item2) => item2.id === id) ?? STARTERS[0];
       if (!starter) return;
-      if (samplePerson) {
-        const preview = starterPreview(starter.id);
-        brand2 = { ...preview.brand };
-        person2 = { ...preview.person };
-      }
       void applyLayout(() => {
         if (samplePerson) {
           const preview = starterPreview(starter.id);
           brand2 = { ...preview.brand };
           person2 = { ...preview.person };
         }
-        const next = hostStarter({ ...cloneDocument(starter.document), name: starter.name }, options);
-        history = createHistory(next);
-        versions = sampleVersionHistory(history.present);
-        selectedVersionId = versions[0]?.id ?? null;
+        const next = hostStarter({ ...cloneDocument(starter.document), id: history.present.id, name: starter.name }, options);
+        history = pushHistory(history, next);
         selectedId = null;
         selectedIds = [];
         selectedRowId = null;
@@ -5106,6 +5272,7 @@ var SignOpsDesigner = (() => {
     function addPaletteBlock(type) {
       const block = newBlock(type, options);
       selectedId = block.id;
+      selectedIds = [block.id];
       focusInline = block.type === "text" || block.type === "legal";
       setTree(appendBlock(tree(), block));
     }
@@ -5131,14 +5298,22 @@ var SignOpsDesigner = (() => {
           chip.title = `{{${token.key}}}`;
           chip.addEventListener("dragstart", (event) => {
             event.dataTransfer?.setData("text/plain", `field:{{${token.key}}}`);
+            wrap.classList.add("sod-dragging");
           });
+          chip.addEventListener("dragend", () => clearDesignerDrag(wrap));
           chip.addEventListener("click", async () => {
             try {
               await navigator.clipboard.writeText(`{{${token.key}}}`);
-              savedNote = `Copied {{${token.key}}}`;
+              savedNote = `Copied ${token.label}`;
               render();
+              window.setTimeout(() => {
+                if (savedNote === `Copied ${token.label}`) {
+                  savedNote = "";
+                  render();
+                }
+              }, 2e3);
             } catch {
-              savedNote = `Token {{${token.key}}}`;
+              savedNote = token.label;
               render();
             }
           });
@@ -5157,7 +5332,7 @@ var SignOpsDesigner = (() => {
           event.dataTransfer?.setData("text/plain", `palette:${item2.type}`);
           wrap.classList.add("sod-dragging");
         });
-        tile.addEventListener("dragend", () => wrap.classList.remove("sod-dragging"));
+        tile.addEventListener("dragend", () => clearDesignerDrag(wrap));
         bindPointerDrag(tile, `palette:${item2.type}`, item2.label, wrap, (payload, target) => applyDrop(payload, target));
         tile.addEventListener("click", () => addPaletteBlock(item2.type));
         tile.addEventListener("keydown", (event) => {
@@ -5175,6 +5350,7 @@ var SignOpsDesigner = (() => {
         const left = newBlock("text", options);
         const right = newBlock("contact", options);
         selectedId = left.id;
+        selectedIds = [left.id];
         setTree([...tree(), createRow([createColumn([left], 50), createColumn([right], 50)])]);
       });
       palette.append(twoCol);
@@ -5311,6 +5487,7 @@ var SignOpsDesigner = (() => {
       );
     }
     function applyDrop(payload, target) {
+      clearDesignerDrag(wrap);
       window.getSelection()?.removeAllRanges();
       if (payload.startsWith("field:")) {
         const token = payload.slice("field:".length);
@@ -5370,6 +5547,7 @@ var SignOpsDesigner = (() => {
           },
           commitText: () => {
             commitText();
+            render();
           },
           upload: options.onUpload,
           advancedOpen,
@@ -5402,6 +5580,7 @@ var SignOpsDesigner = (() => {
         renderDeliverabilityPanel(history.present, person2, brand2, {
           selectBlock: (id) => {
             selectedId = id;
+            selectedIds = [id];
             selectedRowId = null;
             selectedColumnId = null;
             showChecks = false;
@@ -5632,6 +5811,24 @@ var SignOpsDesigner = (() => {
     const scope = keyScope(wrap);
     const onKey = (event) => {
       if (showGallery || !scope.owns(event)) return;
+      if (event.key === "Escape") clearDesignerDrag(wrap);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && isTypingTarget(event.target)) {
+        const target = event.target;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+          event.preventDefault();
+          target.select();
+          return;
+        }
+        if (target instanceof HTMLElement && target.isContentEditable) {
+          event.preventDefault();
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          return;
+        }
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (event.target instanceof HTMLInputElement) event.target.blur();
@@ -5736,6 +5933,10 @@ var SignOpsDesigner = (() => {
     const onResize = () => fitEditorPreviews(wrap, zoom, client === "mobile");
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
+    const endDrag = () => clearDesignerDrag(wrap);
+    window.addEventListener("dragend", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    window.addEventListener("blur", endDrag);
     render();
     return {
       load(input) {

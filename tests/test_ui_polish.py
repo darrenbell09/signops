@@ -98,12 +98,14 @@ def test_directory_provider_card_is_compact_and_single_tenant():
     assert 'class="form-actions"' in form
 
 
-def test_signatures_preview_fades_the_cropped_bottom_edge():
+def test_signatures_preview_scales_the_whole_signature():
     css = read("console.css")
     block = css[css.index(".sig-preview") : css.index(".sig-preview-empty")]
     assert "overflow: hidden" in block
-    assert ".sig-preview::after" in css
-    assert "linear-gradient(to top" in css
+    assert "scale(var(--sig-scale" in block
+    assert ".sig-preview::after" not in css
+    assert "fitSignatureThumb" in code("rules.js")
+    assert "margin:0" in code("common.js")
 
 
 def test_bootstrap_activity_is_humanized():

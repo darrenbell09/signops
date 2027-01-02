@@ -1,6 +1,7 @@
 """Schema-2 validation, compiler output and the send path."""
 
 import json
+import re
 
 import pytest
 
@@ -121,6 +122,22 @@ def test_every_network_and_icon_style_uses_a_served_png(client, kind, folder):
         assert BASE + path in html
         assert client.get(path).status_code == 200
     assert sanitize_signature(html, allow_merge_tokens=True).ok
+
+
+def test_social_badges_stay_square_after_merge():
+    html = sent({
+        "type": "social",
+        "iconStyle": "badge-circle",
+        "size": 26,
+        "networks": ["linkedin", "x", "website"],
+    }, linkedin_url="https://www.linkedin.com/in/ada", website_url="https://acme.example", x_url="https://x.com/ada")
+    badges = re.findall(r'<td class="so-badge"[^>]*>', html)
+    assert badges
+    for badge in badges:
+        width = re.search(r'width="(\d+)"', badge)
+        height = re.search(r'height="(\d+)"', badge)
+        assert width and height and width.group(1) == height.group(1)
+        assert f"width:{width.group(1)}px" in badge and f"height:{height.group(1)}px" in badge
 
 
 def test_social_falls_back_to_text_without_an_https_base():

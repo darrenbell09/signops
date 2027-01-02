@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -118,7 +119,37 @@ def get_or_bootstrap_org(db: Session) -> models.Organization:
     org.website_url = "https://brightharbor.example"
     # Photo is installed so the sample preview can show Julia Tan.
     sample_public_url(db, org, "/static/designer/assets/people/julia-tan.jpg")
+    _seed_sample_signatures(db, org, legal.id)
     audit(db, org.id, "bootstrap", "Created default org, legal notice, and template")
+
+
+def _seed_sample_signatures(db: Session, org: models.Organization, legal_id: int) -> None:
+    """Add the rest of the designer starter set as unused sample signatures."""
+    catalog = json.loads((Path(__file__).resolve().parent / "designer_starters.json").read_text())
+    for key, entry in catalog.items():
+        if key == "classic":
+            continue
+        sample = models.SignatureTemplate(
+            organization_id=org.id,
+            name=str(entry["name"]),
+            layout="classic",
+            show_photo=True,
+            show_logo=True,
+            cta_label="",
+            cta_url="",
+            social_linkedin=True,
+            social_x=False,
+            social_website=True,
+            locked=False,
+            legal_notice_id=legal_id,
+            is_default=False,
+            editor_mode="visual",
+        )
+        db.add(sample)
+        db.flush()
+        apply_template_visual_fields(
+            db, org, sample, {"editor_mode": "visual", "starter_layout": key}, creating=True,
+        )
     db.commit()
     db.refresh(org)
     return org

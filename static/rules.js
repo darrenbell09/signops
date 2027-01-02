@@ -1021,11 +1021,157 @@ export async function fillPreview(card, tid) {
       return;
     }
     // Server-rendered template for a fixed sample person, in a sandbox: no scripts, no same-origin.
-    const frame = sandboxFrame(html, "Template preview (sample person)", "");
+    const thumb = card.classList.contains("sig-preview");
+    const frame = sandboxFrame(html, "Template preview (sample person)", "", thumb);
     card.replaceChildren(frame);
+    if (thumb) fitSignatureThumb(card, frame, html);
   } catch {
     card.replaceChildren(previewPlaceholder());
   }
+}
+
+function signatureWidth(html) {
+  const match = String(html).match(/class="so-root"[^>]*\bwidth="(\d+)"/);
+  return match ? Number(match[1]) : 560;
+}
+
+function lineHeight(style, fallback) {
+  const match = /line-height:\s*(\d+(?:\.\d+)?)px/.exec(style || "");
+  return match ? Number(match[1]) : fallback;
+}
+
+function attr(tag, name) {
+  const match = new RegExp(`\\b${name}="([^"]*)"`, "i").exec(tag);
+  return match ? match[1] : "";
+}
+
+function textOf(html) {
+  return String(html).replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+}
+
+function textHeight(html, style, width) {
+  const lh = lineHeight(style, 16);
+  const text = textOf(html);
+  if (!text) return 0;
+  const font = /font-size:\s*(\d+(?:\.\d+)?)px/.exec(style || "");
+  const size = font ? Number(font[1]) : 12;
+  const chars = Math.max(8, Math.floor(width / (size * 0.62)));
+  const breaks = (String(html).match(/<br\s*\/?>/gi) || []).length + 1;
+  const lines = Math.max(1, Math.ceil(text.length / chars), breaks);
+  const pad = /padding:\s*(\d+)px/.exec(style || "");
+  return lines * lh + (pad ? Number(pad[1]) * 2 : 0);
+}
+
+function splitTop(html, tag) {
+  const parts = [];
+  const open = new RegExp(`<${tag}\\b`, "i");
+  const close = new RegExp(`</${tag}>`, "i");
+  let depth = 0;
+  let start = -1;
+  const token = new RegExp(`</?${tag}\\b[^>]*>`, "gi");
+  let match;
+  while ((match = token.exec(html))) {
+    if (match[0][1] !== "/") {
+      if (depth === 0) start = match.index;
+      depth += 1;
+    } else if (depth) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) parts.push(html.slice(start, match.index + match[0].length));
+    }
+  }
+  return parts;
+}
+
+function withoutTables(html) {
+  let rest = String(html);
+  for (const table of splitTop(rest, "table")) rest = rest.replace(table, "");
+  return rest;
+}
+
+function nodeHeight(html, width, images) {
+  const source = String(html);
+  let total = 0;
+  const tables = splitTop(source, "table");
+  const imgRe = /<img\b[^>]*>/gi;
+  let img;
+  const loose = withoutTables(source);
+  while ((img = imgRe.exec(loose))) {
+    const w = Number(attr(img[0], "width")) || width;
+    const h = Number(attr(img[0], "height"));
+    if (h) total += h;
+    else {
+      const natural = images.get(attr(img[0], "src"));
+      total += natural?.w ? Math.round(natural.h * (w / natural.w)) : Math.round(w * 0.28);
+    }
+  }
+  if (!tables.length) {
+    const style = attr(source.match(/^<[^>]+>/)?.[0] || "", "style");
+    return Math.max(total, textHeight(loose, style, width));
+  }
+  for (const table of tables) total += tableHeight(table, width, images);
+  return total;
+}
+
+function tableHeight(table, width, images) {
+  const open = table.match(/^<table\b[^>]*>/i)?.[0] || "";
+  if (/display:\s*none/i.test(attr(open, "style")) || attr(open, "height") === "0") return 0;
+  const tableWidth = Number(attr(open, "width")) || width;
+  let total = 0;
+  for (const row of splitTop(table.replace(/^<table\b[^>]*>/i, "").replace(/<\/table>$/i, ""), "tr")) {
+    total += rowHeight(row, tableWidth, images);
+  }
+  return total;
+}
+
+function rowHeight(row, width, images) {
+  let tallest = 0;
+  for (const cell of splitTop(row.replace(/^<tr\b[^>]*>/i, "").replace(/<\/tr>$/i, ""), "td")) {
+    tallest = Math.max(tallest, cellHeight(cell, width, images));
+  }
+  return tallest;
+}
+
+function cellHeight(cell, width, images) {
+  const open = cell.match(/^<td\b[^>]*>/i)?.[0] || "";
+  const inner = cell.replace(/^<td\b[^>]*>/i, "").replace(/<\/td>$/i, "");
+  const cellWidth = Number(attr(open, "width")) || width;
+  const style = attr(open, "style");
+  const nested = /<(?:table|img)\b/i.test(inner);
+  const height = nested ? nodeHeight(inner, cellWidth, images) : textHeight(inner, style, cellWidth);
+  const pad = /padding:\s*(\d+)px/.exec(style);
+  return height + (nested && pad ? Number(pad[1]) * 2 : 0);
+}
+
+async function imageSizes(html) {
+  const sizes = new Map();
+  const sources = [...String(html).matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map((match) => match[1]);
+  await Promise.all(sources.map((src) => new Promise((resolve) => {
+    if (!src || sizes.has(src)) return resolve();
+    const probe = new Image();
+    probe.onload = () => { sizes.set(src, { w: probe.naturalWidth, h: probe.naturalHeight }); resolve(); };
+    probe.onerror = () => resolve();
+    probe.src = src;
+  })));
+  return sizes;
+}
+
+export async function fitSignatureThumb(card, frame, html) {
+  const width = signatureWidth(html);
+  const sizes = await imageSizes(html);
+  const root = String(html).match(/<table\b[^>]*class="so-root"[\s\S]*<\/table>/i)?.[0] || html;
+  const height = Math.max(80, Math.ceil(nodeHeight(root, width, sizes)) + 8);
+  const paint = () => {
+    const available = Math.max(120, card.clientWidth - 12);
+    const scale = Math.min(1, available / width);
+    frame.style.width = `${width}px`;
+    frame.style.height = `${height}px`;
+    frame.style.transform = `scale(${scale})`;
+    frame.style.transformOrigin = "0 0";
+    card.style.height = `${Math.ceil(height * scale) + 12}px`;
+    card.style.setProperty("--sig-scale", String(scale));
+  };
+  paint();
+  requestAnimationFrame(paint);
 }
 
 export function clearPreviewCache() {

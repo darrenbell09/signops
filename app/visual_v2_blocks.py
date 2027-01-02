@@ -155,7 +155,8 @@ def _social(b: dict, ctx: Ctx) -> str:
                 radius = "border-radius:50%;" if kind == "badge-circle" else ""
                 body = (
                     f'<table role="presentation" cellpadding="0" cellspacing="0"><tr><td class="so-badge" align="center" '
-                    f'width="{size}" height="{size}" bgcolor="{fill}" style="background:{fill};{radius}">'
+                    f'valign="middle" width="{size}" height="{size}" bgcolor="{fill}" '
+                    f'style="background:{fill};{radius}width:{size}px;height:{size}px;line-height:{size}px;">'
                     f'{body}</td></tr></table>'
                 )
             elif kind == "mono":
