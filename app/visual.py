@@ -259,7 +259,9 @@ def merge_tokens(
             try:
                 return https_link_or_empty(val)
             except ValueError:
-                return ""
+                # Image URLs stay in the HTML so the sanitizer can refuse a non-https src.
+                # Link fields that fail the same rule are left out.
+                return val if name in ("logo_url", "photo_url") else ""
         return val
 
     def repl(match: re.Match[str]) -> str:
@@ -295,114 +297,57 @@ def merge_values_from_context(ctx, *, cta_label: str = "", cta_url: str = "") ->
     # Local trials store uploads under http://127.0.0.1; use the same https form as the compiler.
     base = (get_settings().public_base_url or "").rstrip("/")
     hosted = hosted_image_base(base)
-    if hosted and hosted != base and values["logo_url"].startswith(f"{base}/assets/"):
-        values["logo_url"] = hosted + values["logo_url"][len(base):]
+    if hosted:
+        # Local installs store uploads as http:// even when the console is later served over https.
+        origins = {base}
+        if base.startswith("https://"):
+            origins.add("http://" + base[len("https://"):])
+        elif base.startswith("http://"):
+            origins.add("https://" + base[len("http://"):])
+        for key in ("logo_url", "photo_url"):
+            for origin in origins:
+                if origin and values[key].startswith(f"{origin}/assets/"):
+                    values[key] = hosted + values[key][len(origin):]
+                    break
     return values
 
 
+# Older API names still open a designer starter, so existing clients keep working.
+_STARTER_ALIASES = {
+    "classic_logo_details": "classic",
+    "headshot_brand_rail": "logo-left",
+    "compact_reply": "compact",
+    "minimal_text": "minimal",
+    "social_cta": "promo",
+    "legal_heavy": "legal",
+    "executive_multi_office": "executive",
+}
+
+
+def designer_starter(name: str) -> dict:
+    """Raw designer starter, with sample images still on ``/static/designer/assets/``."""
+    import json
+    from pathlib import Path
+
+    key = (name or "classic").strip().lower()
+    key = _STARTER_ALIASES.get(key, key)
+    catalog = json.loads((Path(__file__).resolve().parent / "designer_starters.json").read_text())
+    chosen = catalog.get(key) or catalog["classic"]
+    return json.loads(json.dumps(chosen["document"]))
+
+
 def starter_layout(name: str) -> dict:
-    """Return a validated visual_json document for a named starter (or blank visual)."""
-    layouts = {
-        "classic_logo_details": _starter_classic(),
-        "headshot_brand_rail": _starter_headshot(),
-        "compact_reply": _starter_compact(),
-        "minimal_text": _starter_minimal(),
-        "social_cta": _starter_social_cta(),
-        "legal_heavy": _starter_legal(),
-        "executive_multi_office": _starter_executive(),
-    }
-    key = (name or "classic_logo_details").strip().lower()
-    doc = layouts.get(key) or _starter_classic()
-    return parse_visual_json(doc)  # migrates v1 starters to schema 2
+    """Return a validated designer starter. Sample images use https static URLs."""
+    doc = designer_starter(name)
+    base = hosted_image_base(get_settings().public_base_url) or "https://signops.invalid"
 
+    def swap(value):
+        if isinstance(value, dict):
+            return {key: swap(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [swap(item) for item in value]
+        if isinstance(value, str) and value.startswith("/static/designer/assets/"):
+            return base + value
+        return value
 
-def _starter_classic() -> dict:
-    return {
-        "version": 1,
-        "root": ["logo", "identity", "contact", "social", "legal"],
-        "blocks": {
-            "logo": {"type": "logo", "external_only": False, "props": {}},
-            "identity": {"type": "identity", "external_only": False, "props": {"show_photo": False}},
-            "contact": {"type": "contact", "external_only": False, "props": {"fields": ["email", "phone", "mobile"]}},
-            "social": {"type": "social", "external_only": False, "props": {"linkedin": True, "x": False, "website": True}},
-            "legal": {"type": "divider_legal", "external_only": False, "props": {}},
-        },
-    }
-
-
-def _starter_headshot() -> dict:
-    return {
-        "version": 1,
-        "root": ["cols"],
-        "blocks": {
-            "cols": {"type": "columns", "external_only": False, "props": {
-                "columns": [{"children": ["identity"]}, {"children": ["logo", "contact", "social"]}],
-            }},
-            "identity": {"type": "identity", "external_only": False, "props": {"show_photo": True}},
-            "logo": {"type": "logo", "external_only": False, "props": {}},
-            "contact": {"type": "contact", "external_only": False, "props": {"fields": ["email", "phone"]}},
-            "social": {"type": "social", "external_only": False, "props": {"linkedin": True, "website": True}},
-        },
-    }
-
-
-def _starter_compact() -> dict:
-    return {
-        "version": 1,
-        "root": ["identity", "contact"],
-        "blocks": {
-            "identity": {"type": "identity", "external_only": False, "props": {"show_photo": False}},
-            "contact": {"type": "contact", "external_only": False, "props": {"fields": ["email", "phone"]}},
-        },
-    }
-
-
-def _starter_minimal() -> dict:
-    return {
-        "version": 1,
-        "root": ["identity", "contact"],
-        "blocks": {
-            "identity": {"type": "identity", "external_only": False, "props": {"show_photo": False}},
-            "contact": {"type": "contact", "external_only": False, "props": {"fields": ["email"]}},
-        },
-    }
-
-
-def _starter_social_cta() -> dict:
-    return {
-        "version": 1,
-        "root": ["logo", "identity", "social", "cta", "legal"],
-        "blocks": {
-            "logo": {"type": "logo", "external_only": False, "props": {}},
-            "identity": {"type": "identity", "external_only": False, "props": {}},
-            "social": {"type": "social", "external_only": False, "props": {"linkedin": True, "x": True, "website": True}},
-            "cta": {"type": "cta", "external_only": True, "props": {"label": "Learn more", "url": "{{website_url}}"}},
-            "legal": {"type": "divider_legal", "external_only": False, "props": {}},
-        },
-    }
-
-
-def _starter_legal() -> dict:
-    return {
-        "version": 1,
-        "root": ["identity", "contact", "legal"],
-        "blocks": {
-            "identity": {"type": "identity", "external_only": False, "props": {}},
-            "contact": {"type": "contact", "external_only": False, "props": {"fields": ["email", "phone", "mobile", "office"]}},
-            "legal": {"type": "divider_legal", "external_only": False, "props": {}},
-        },
-    }
-
-
-def _starter_executive() -> dict:
-    return {
-        "version": 1,
-        "root": ["logo", "identity", "contact", "social", "legal"],
-        "blocks": {
-            "logo": {"type": "logo", "external_only": False, "props": {}},
-            "identity": {"type": "identity", "external_only": False, "props": {"show_photo": True}},
-            "contact": {"type": "contact", "external_only": False, "props": {"fields": ["email", "phone", "mobile", "office", "company"]}},
-            "social": {"type": "social", "external_only": False, "props": {"linkedin": True, "website": True}},
-            "legal": {"type": "divider_legal", "external_only": False, "props": {}},
-        },
-    }
+    return parse_visual_json(swap(doc))

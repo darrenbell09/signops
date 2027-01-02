@@ -53,7 +53,17 @@ export function hasBlocks(rows: LayoutRow[]): boolean {
 }
 
 function demoImage(src: string): boolean {
-  return src.startsWith("./assets/") || src.startsWith("/static/designer/assets/");
+  return src.startsWith("./assets/") || src.startsWith("assets/") || src.startsWith("/static/designer/assets/");
+}
+
+// Designer demo art is served from the vendored static tree. The server copies it into
+// uploaded /assets/ files when the signature is saved.
+export function hostedSample(src: string): string {
+  const raw = (src || "").trim();
+  if (raw.startsWith("/static/designer/assets/")) return raw;
+  if (raw.startsWith("./assets/")) return `/static/designer/assets/${raw.slice("./assets/".length)}`;
+  if (raw.startsWith("assets/")) return `/static/designer/assets/${raw.slice("assets/".length)}`;
+  return raw;
 }
 
 function hostSocial(item: SocialItem): SocialItem {
@@ -76,14 +86,16 @@ function hostBlock(block: Block, host: HostOptions): Block {
   if (block.type === "legal") return { ...block, id, content: "" };
   if (block.type === "logo") {
     const width = Math.min(240, Math.max(40, block.width));
-    if (block.source === "custom" && demoImage(block.src)) return { ...block, id, width, source: "brand", src: "" };
+    if (block.source === "custom" && demoImage(block.src)) {
+      return { ...block, id, width, src: hostedSample(block.src) };
+    }
     return { ...block, id, width };
   }
   if (block.type === "photo" && block.source === "custom" && demoImage(block.src)) {
-    return { ...block, id, source: "person", src: "" };
+    return { ...block, id, src: hostedSample(block.src) };
   }
   if (block.type === "banner") {
-    const imageUrl = demoImage(block.imageUrl) ? "" : block.imageUrl;
+    const imageUrl = demoImage(block.imageUrl) ? hostedSample(block.imageUrl) : block.imageUrl;
     const next = { ...block, id, imageUrl };
     if (host.useTemplateCta) return { ...next, label: "{{cta_label}}", href: "{{cta_url}}" };
     return next;

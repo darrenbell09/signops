@@ -50,7 +50,7 @@ export function createPreview({ view, read }) {
 }
 
 export function personPicker(people, view, onChange) {
-  const choices = [["", "Sample person (Alex Sample)"],
+  const choices = [["", "Sample person (Julia Tan)"],
     ...people.map((e) => [String(e.id), [e.first_name, e.last_name].filter(Boolean).join(" ") || e.email])];
   return picker("Preview as", choices, String(view.employeeId || ""), (v) => {
     view.employeeId = Number(v) || null;

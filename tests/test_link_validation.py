@@ -206,6 +206,8 @@ def test_stored_values_that_fail_the_rule_are_left_out_of_every_render(env):
 
     assert _import(env, "email,first_name,linkedin,x\nada@acme.example,Ada,https://www.linkedin.com/in/ada,"
                         "https://x.com/ada\n").status_code == 200
+    default = env.get("/api/templates", headers=AUTH).json()[0]
+    assert env.patch(f"/api/templates/{default['id']}", headers=AUTH, json={"editor_mode": "classic"}).status_code == 200
     db = session()
     org = db.query(models.Organization).first()
     org.website_url = "https://www.acme.example"

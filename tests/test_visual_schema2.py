@@ -178,7 +178,7 @@ def test_compile_social_png_https_absolute(monkeypatch):
 
     doc = parse_visual_json(starter_layout("classic_logo_details"))
     html = compile_visual_html(doc, public_base_url="https://example.test")
-    assert "https://example.test/static/designer/social/brand/linkedin.png" in html
+    assert "https://example.test/static/designer/social/white/linkedin.png" in html
     assert "./assets/social" not in html
     assert "{{display_name}}" in html
 
@@ -322,6 +322,8 @@ def test_gmail_push_uses_visual_html(api, monkeypatch):
     assert emp is not None
     emp.template_id = tpl_id
     emp.linkedin_url = "https://www.linkedin.com/in/example"
+    emp.website_url = ""
+    org.website_url = ""
     db.commit()
     clean = desired_signature(db, org, emp)
     db.close()

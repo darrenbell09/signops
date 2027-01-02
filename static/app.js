@@ -175,7 +175,7 @@ initSignatures({
     $("#classicTemplateLayout").hidden = true;
     document.body.classList.add("designer-open");
     activateTab("template");
-    openVisualDesigner(blank ? { visual_json: blankDocument() } : { startWithGallery: true });
+    openVisualDesigner(blank ? { visual_json: blankDocument() } : { starter: true });
   },
   users: (id) => filterPeople("template", id),
   duplicate: async ([body, detach]) => {
@@ -654,8 +654,8 @@ async function refreshTemplatePreview() {
       ? "Raw HTML"
       : "Classic layout";
   meta.textContent = variant === "compact"
-    ? `${mode} · Alex Sample (sample data) · Compact reply`
-    : `${mode} · Alex Sample (sample data) · Full`;
+    ? `${mode} · Julia Tan (sample data) · Compact reply`
+    : `${mode} · Julia Tan (sample data) · Full`;
   card.replaceChildren(el("p", "Loading preview…", "meta"));
   try {
     // Live form draft always uses the fixed sample person so toggles update before save.
@@ -757,7 +757,7 @@ $("#templateForm").addEventListener("submit", async (e) => {
 // The open designer holds the template it saves to, independent of the Classic form.
 let designer = { id: null, dirty: false, close() {} };
 
-async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
+async function openVisualDesigner({ startWithGallery = false, starter = false, ...draft } = {}) {
   const root = $("#builderRoot");
   const form = $("#templateForm");
   const id = Number(form?.id?.value) || null;
@@ -775,6 +775,7 @@ async function openVisualDesigner({ startWithGallery = false, ...draft } = {}) {
     designer = openDesigner(root, lib, {
       tpl,
       gallery: startWithGallery,
+      starter,
       read: () => state,
       upload: (file) => uploadAsset(file, false),
       close: async (opts = {}) => {
@@ -893,7 +894,7 @@ function filteredPeople() {
 function fillPreviewEmployeeSelect(keepValue) {
   const select = $("#previewEmployee");
   const keep = keepValue === undefined ? select.value : keepValue;
-  select.replaceChildren(option(SAMPLE_VALUE, "Sample employee (Alex Sample)"));
+  select.replaceChildren(option(SAMPLE_VALUE, "Sample employee (Julia Tan)"));
   if (state.employees.length) {
     select.append(option("", "Select an employee…"));
     for (const emp of state.employees) {

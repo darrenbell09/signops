@@ -245,7 +245,8 @@ def compile_block(b: dict, ctx: Ctx, width: int) -> str:
         h = b["height"]
         return f'<tr><td height="{h}" style="height:{h}px;font-size:1px;line-height:{h}px;">&nbsp;</td></tr>'
     if not body:
-        return ""
+        # Compact replies can omit the visible notice and still need the hidden marker.
+        return after if kind == "legal" else ""
     pad = b["spacing"]["padding"] + b["spacing"]["margin"]
     css += f"padding:{max(pad, 2)}px {pad}px;" if pad else "padding:2px 0;"
     if style["align"] != "left":

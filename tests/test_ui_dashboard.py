@@ -28,7 +28,7 @@ def test_dashboard_is_the_landing_screen():
     assert "ov-sample-pill" in code("dashboard.js")
     assert "ov-col-right" in code("dashboard.js")
     assert "Enable a delivery channel before reviewing rollout." in code("dashboard.js")
-    assert "Alex Sample" in code("dashboard.js")
+    assert "Julia Tan" in code("dashboard.js")
     assert "/api/templates/" in code("dashboard-panels.js")
     panels = code("dashboard-panels.js")
     assert "fmtAudit" in panels and "parseTs" in panels

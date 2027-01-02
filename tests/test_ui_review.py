@@ -60,9 +60,10 @@ def test_starters_compile_with_merge_fields_and_social_icons(env):
         saved = env.post("/api/templates", headers=AUTH, json=body).json()
         assert saved["html_body"] and "{{display_name}}" in saved["html_body"]
         assert "Alex Sample" not in saved["html_body"]
-        assert "Nia Voss" not in saved["html_body"] and "Bright Harbor" not in saved["html_body"]
-        if name == "social_cta":
-            assert "/static/designer/social/brand/" in saved["html_body"]
+        assert "Julia Tan" not in saved["html_body"]
+        assert "/assets/" in saved["visual_json"]
+        if name == "classic_logo_details":
+            assert "/static/designer/social/" in saved["html_body"]
             assert "https://" in saved["html_body"]
         raw = {"name": saved["name"], "editor_mode": "raw_html", "html_body": saved["html_body"], "confirm_detach": True}
         r = env.patch(f"/api/templates/{saved['id']}", headers=AUTH, json=raw)

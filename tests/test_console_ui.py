@@ -427,7 +427,7 @@ def test_template_draft_preview_uses_sample_person(env, world):
     )
     assert r.status_code == 200, r.text
     data = r.json()
-    assert "Alex" in data["html"] and data["preview_html"]
+    assert "Julia" in data["html"] and data["preview_html"]
     assert "Book a demo" in data["html"]
     assert data["employee_id"] == 0
 

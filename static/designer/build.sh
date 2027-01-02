@@ -7,7 +7,7 @@
 #   bash static/designer/refresh.sh          pin the latest cursor/designer-freeform-canvas-03d4 and rebuild
 set -euo pipefail
 OUT="$(cd "$(dirname "$0")" && pwd)"
-SHA="606937bb2552e33fc2542aa8b46f05deb4c544ea"
+SHA="993ed4906547fbda1858add157e7bb951d621b12"
 MODE="${1:-}"
 
 fail() { echo "error: $*" >&2; exit 1; }

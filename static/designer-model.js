@@ -4,9 +4,10 @@
 // Fixed sample person for canvas previews when no employee is selected.
 // Labelled "sample data" in the host UI; keep in sync with app.main.SAMPLE_PERSON.
 export const SAMPLE = {
-  email: "alex.sample@example.com", first_name: "Alex", last_name: "Sample", job_title: "Product Lead",
-  department: "Product", phone: "+1 555 0100", mobile: "+1 555 0101",
+  email: "julia@brightharbor.example", first_name: "Julia", last_name: "Tan", job_title: "Head of Partnerships",
+  department: "Partnerships", phone: "+1 555 010 0142", mobile: "+1 555 010 0143",
   linkedin_url: "https://www.linkedin.com/in/example", x_url: "https://x.com/example",
+  company: "Bright Harbor", photo_url: "/static/designer/assets/people/julia-tan.jpg",
 };
 const FIELDS = ["first_name", "last_name", "job_title", "email", "phone", "mobile", "department", "office",
   "company", "photo_url", "linkedin_url", "x_url"];
@@ -148,8 +149,8 @@ export function canvasBrand({ tpl, org, kits, assets, emp, notice }) {
     accent: kit?.accent_color || o.accent_color || "#C45C26",
     ink: "#344054", muted: "#667085",
     fontStack: kit?.font_stack || o.font_stack || "Arial, Helvetica, sans-serif",
-    logoUrl: assetSrc(assets.find((a) => a.id === logoId)),
-    bannerUrl: "",
+    logoUrl: assetSrc(assets.find((a) => a.id === logoId)) || (emp ? "" : "/static/designer/assets/logos/bright-harbor.svg"),
+    bannerUrl: emp ? "" : "/static/designer/assets/banners/bright-harbor.jpg",
     websiteUrl: (kit ? kit.website_url : o.website_url) || "",
     disclaimer: notice ? plainText(notice.body_html) : "Legal notice (none is active for this template)",
     // Dark preview plates the logo on a light background, matching compiled dark-mode CSS.

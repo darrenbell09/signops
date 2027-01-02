@@ -259,7 +259,14 @@ def test_s9_external_only_stripped_internally(api):
     r = api.post("/api/templates", headers=AUTH, json={
         "name": "CTA External",
         "editor_mode": "visual",
-        "starter_layout": "social_cta",
+        "visual_json": json.dumps({
+            "schemaVersion": 2,
+            "newMessage": [{"columns": [{"width": 100, "blocks": [{
+                "type": "banner", "label": "Learn more", "href": "https://example.com/more",
+                "external_only": True,
+            }]}]}],
+            "reply": [],
+        }),
     })
     assert r.status_code == 200, r.text
     tid = r.json()["id"]

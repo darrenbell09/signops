@@ -78,6 +78,8 @@ def test_every_gallery_layout_saves_and_keeps_the_legal_notice(env, use_cta):
             "cta_label": "Book", "cta_url": "https://example.com/book",
         })
         assert r.status_code == 200, (doc["name"], r.text)
+        saved = r.json()["visual_json"]
+        assert "/static/designer/assets/" not in saved
         for key in ("html_body", "compact_html"):
             assert "SIGNOPS" in r.json()[key], (doc["name"], key)
 

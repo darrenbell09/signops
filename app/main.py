@@ -1743,9 +1743,11 @@ def preview_template_override(
 
 
 SAMPLE_PERSON = dict(
-    email="alex.sample@example.com", first_name="Alex", last_name="Sample", job_title="Product Lead",
-    department="Product", phone="+1 555 0100", mobile="+1 555 0101", linkedin_url="https://www.linkedin.com/in/example",
-    x_url="https://x.com/example", photo_url="",
+    email="julia@brightharbor.example", first_name="Julia", last_name="Tan", job_title="Head of Partnerships",
+    department="Partnerships", phone="+1 555 010 0142", mobile="+1 555 010 0143",
+    linkedin_url="https://www.linkedin.com/in/example",
+    x_url="https://x.com/example", photo_url="/static/designer/assets/people/julia-tan.jpg",
+    company="Bright Harbor",
 )
 
 
@@ -1761,7 +1763,10 @@ def _preview_person(
         if not emp or emp.organization_id != org.id or not emp.active:
             raise HTTPException(404, "Employee not found")
         return emp
-    return models.Employee(organization_id=org.id, **SAMPLE_PERSON)
+    person = models.Employee(organization_id=org.id, **{k: v for k, v in SAMPLE_PERSON.items() if k != "photo_url"})
+    from app.sample_assets import sample_public_url
+    person.photo_url = sample_public_url(db, org, SAMPLE_PERSON["photo_url"])
+    return person
 
 
 def _match_local_asset(src: str, assets: list[models.Asset], public_base_url: str) -> models.Asset | None:
@@ -1973,7 +1978,11 @@ def template_draft_preview(
     if mode == "visual" and payload.visual_json:
         from app import visual as visual_mod
         try:
-            doc = visual_mod.parse_visual_json(payload.visual_json)
+            raw_doc = json.loads(payload.visual_json) if isinstance(payload.visual_json, str) else payload.visual_json
+            if isinstance(raw_doc, dict):
+                from app.sample_assets import rewrite_sample_images
+                raw_doc = rewrite_sample_images(db, org, raw_doc)
+            doc = visual_mod.parse_visual_json(raw_doc)
             services._reject_cross_org_refs(db, org, doc)
             services.compile_template_bodies(db, org, draft, doc)
         except Exception as exc:

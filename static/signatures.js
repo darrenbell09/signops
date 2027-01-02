@@ -88,13 +88,13 @@ export function clearSignatures() {
 export function showSignatures() {
   const rows = signatureRows(ctx.read());
 
-  const head = pageHead("Signatures", "Company designs. Assignment rules decide who gets which one.",
-    button("Start blank", "btn", () => ctx.create(true)), button("New signature", "btn primary", () => ctx.create(false)));
+  const head = pageHead("Signatures", "Company designs. Assignment rules decide who gets which one. Sample photos are from Pexels, and sample logos are Logoipsum marks. Credits are in the designer credits file.",
+    button("New signature", "btn primary", () => ctx.create(false)));
   const root = $("#panel-signatures");
   if (!rows.length) {
     const empty = el("div", "", "empty-panel");
-    empty.append(el("p", "No signatures yet. Start from a layout or a blank canvas.", "empty"),
-      button("Start blank", "btn", () => ctx.create(true)));
+    empty.append(el("p", "No signatures yet. A new signature starts from the portrait and campaign design.", "empty"),
+      button("New signature", "btn primary", () => ctx.create(false)));
     root.replaceChildren(head, empty);
     return;
   }

@@ -1811,7 +1811,14 @@ var SignOpsDesigner = (() => {
     return rows.some((row) => row.columns.some((column) => column.blocks.length > 0));
   }
   function demoImage(src) {
-    return src.startsWith("./assets/") || src.startsWith("/static/designer/assets/");
+    return src.startsWith("./assets/") || src.startsWith("assets/") || src.startsWith("/static/designer/assets/");
+  }
+  function hostedSample(src) {
+    const raw = (src || "").trim();
+    if (raw.startsWith("/static/designer/assets/")) return raw;
+    if (raw.startsWith("./assets/")) return `/static/designer/assets/${raw.slice("./assets/".length)}`;
+    if (raw.startsWith("assets/")) return `/static/designer/assets/${raw.slice("assets/".length)}`;
+    return raw;
   }
   function hostSocial(item2) {
     if (item2.link.kind === "token" && !HOST_LINK_TOKENS.has(item2.link.token)) {
@@ -1831,14 +1838,16 @@ var SignOpsDesigner = (() => {
     if (block.type === "legal") return { ...block, id, content: "" };
     if (block.type === "logo") {
       const width = Math.min(240, Math.max(40, block.width));
-      if (block.source === "custom" && demoImage(block.src)) return { ...block, id, width, source: "brand", src: "" };
+      if (block.source === "custom" && demoImage(block.src)) {
+        return { ...block, id, width, src: hostedSample(block.src) };
+      }
       return { ...block, id, width };
     }
     if (block.type === "photo" && block.source === "custom" && demoImage(block.src)) {
-      return { ...block, id, source: "person", src: "" };
+      return { ...block, id, src: hostedSample(block.src) };
     }
     if (block.type === "banner") {
-      const imageUrl = demoImage(block.imageUrl) ? "" : block.imageUrl;
+      const imageUrl = demoImage(block.imageUrl) ? hostedSample(block.imageUrl) : block.imageUrl;
       const next = { ...block, id, imageUrl };
       if (host.useTemplateCta) return { ...next, label: "{{cta_label}}", href: "{{cta_url}}" };
       return next;
@@ -3265,6 +3274,10 @@ var SignOpsDesigner = (() => {
     } catch {
     }
   }
+  function zoomScale(zoom) {
+    if (zoom === "fit") return 1;
+    return zoom / 100;
+  }
 
   // src/editor/canvas.ts
   function payloadOf(event) {
@@ -3394,7 +3407,7 @@ var SignOpsDesigner = (() => {
     const stage = el("div", { class: "sod-stage" });
     const mail = el("div", { class: `sod-mail${state.mobile ? " mobile" : ""}${state.appearance === "dark" ? " dark" : ""}` });
     mail.style.width = `${width + 24}px`;
-    mail.style.maxWidth = "100%";
+    mail.style.maxWidth = state.mobile ? "360px" : "none";
     const body = el("div", { class: "sod-mail-body" });
     if (state.showMailChrome) {
       const bar = el("div", { class: "sod-mail-bar" });
@@ -3442,12 +3455,29 @@ var SignOpsDesigner = (() => {
       },
       true
     );
+    const signatureEmpty = !state.rows.some((row) => row.columns.some((column) => column.blocks.length > 0));
+    if (signatureEmpty) drop.classList.add("sod-drop-empty");
     drop.append(insertion("Insert row at start", { kind: "row", index: 0 }, actions));
     state.rows.forEach((row, rowIndex) => {
-      drop.append(renderRow2(row, rowIndex, state, actions, selected));
+      drop.append(renderRow2(row, rowIndex, state, actions, selected, signatureEmpty));
       drop.append(insertion("Insert row", { kind: "row", index: rowIndex + 1 }, actions));
     });
     if (!state.rows.length) drop.append(el("p", { class: "sod-empty" }, "Drop a block here to start the signature."));
+    if (!signatureEmpty) {
+      const end = el("div", { class: "sod-sig-end", "aria-hidden": "true" });
+      end.append(el("span", {}, "Signature ends here"));
+      drop.append(end);
+    }
+    const open = el(
+      "div",
+      { class: "sod-artboard-open" },
+      signatureEmpty ? "Drop a block here to start the signature." : "Drop a block here to add a row"
+    );
+    markDrop(open, { kind: "row", index: state.rows.length }, actions);
+    open.addEventListener("click", (event) => {
+      if (event.target === open) actions.selectBlock(null);
+    });
+    drop.append(open);
     body.append(drop);
     mail.append(body);
     if (state.selectedId) {
@@ -3473,7 +3503,7 @@ var SignOpsDesigner = (() => {
     }
     return pane;
   }
-  function renderRow2(row, rowIndex, state, actions, selected) {
+  function renderRow2(row, rowIndex, state, actions, selected, signatureEmpty = false) {
     const hasBg = isHexColor(row.background);
     const wrap = el("div", {
       class: `sod-layout-row${state.selectedRowId === row.id ? " selected" : ""}${hasBg ? " has-bg" : ""}`,
@@ -3521,7 +3551,7 @@ var SignOpsDesigner = (() => {
         col.append(renderBlock2(block, state, actions, selected.has(block.id)));
         col.append(insertion("Drop in column", { kind: "stack", columnId: column.id, index: blockIndex + 1 }, actions));
       });
-      if (!column.blocks.length) {
+      if (!column.blocks.length && !signatureEmpty) {
         const empty = el("div", { class: "sod-col-empty" }, "Drop here");
         markDrop(empty, { kind: "stack", columnId: column.id, index: 0 }, actions);
         col.append(empty);
@@ -3730,9 +3760,18 @@ var SignOpsDesigner = (() => {
   }
 
   // src/editor/fitPreview.ts
+  var ARTBOARD_MIN_HEIGHT = 220;
   function previewScale(available, needed) {
     if (!(available > 0) || !(needed > available)) return 1;
     return available / needed;
+  }
+  function fitScale(availableW, neededW) {
+    if (!(availableW > 0) || !(neededW > 0)) return 1;
+    return Math.min(1, availableW / neededW);
+  }
+  function artboardHeight(availableH, scale, chrome = 0) {
+    const safeScale = scale > 0 ? scale : 1;
+    return Math.max(ARTBOARD_MIN_HEIGHT, Math.floor((availableH - chrome) / safeScale));
   }
   function fitFrame(frame) {
     const content = frame.firstElementChild;
@@ -3777,6 +3816,30 @@ var SignOpsDesigner = (() => {
     sizer.style.width = `${Math.ceil(stage.offsetWidth * scale)}px`;
     sizer.style.height = `${Math.ceil(stage.offsetHeight * scale)}px`;
   }
+  function canvasBox(scroll) {
+    const style = getComputedStyle(scroll);
+    const padX = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+    const padY = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+    return {
+      availableW: Math.max(160, scroll.clientWidth - padX),
+      availableH: Math.max(160, scroll.clientHeight - padY)
+    };
+  }
+  function sizeArtboard(root, scale) {
+    const scroll = root.querySelector(".sod-canvas-scroll");
+    const stage = root.querySelector(".sod-stage");
+    const mail = root.querySelector(".sod-mail");
+    if (!scroll || !stage || !mail) return;
+    mail.style.height = "";
+    mail.style.minHeight = "";
+    const { availableH } = canvasBox(scroll);
+    const bar = stage.querySelector(".sod-mini");
+    const chrome = bar ? bar.offsetHeight + 8 : 0;
+    const target = artboardHeight(availableH, scale, chrome);
+    mail.style.minHeight = `${target}px`;
+    if (mail.scrollHeight <= target + 1) mail.style.height = `${target}px`;
+    mail.dataset.artboardHeight = String(target);
+  }
   function fitStage(root) {
     const scroll = root.querySelector(".sod-canvas-scroll");
     const stage = root.querySelector(".sod-stage");
@@ -3785,20 +3848,26 @@ var SignOpsDesigner = (() => {
     if (!scroll || !stage || !mail || !sizer) return;
     stage.style.transform = "none";
     stage.style.width = "max-content";
+    mail.style.maxWidth = "none";
+    mail.style.height = "";
+    mail.style.minHeight = "";
     sizer.style.width = "";
     sizer.style.height = "";
-    const marginX = 56;
-    const marginY = 40;
-    const availableW = Math.max(160, scroll.clientWidth - marginX * 2);
-    const availableH = Math.max(160, scroll.clientHeight - marginY * 2);
+    sizer.style.marginTop = "";
+    sizer.style.marginBottom = "";
+    const { availableW } = canvasBox(scroll);
     const neededW = Math.max(mail.offsetWidth, 320);
-    const neededH = Math.max(stage.offsetHeight, mail.offsetHeight, 180);
-    const scale = Math.min(1.85, availableW / neededW, availableH / neededH);
+    const scale = fitScale(availableW, neededW);
+    sizeArtboard(root, scale);
     stage.style.transformOrigin = "top center";
     stage.style.transform = `scale(${scale})`;
-    sizer.style.width = `${Math.ceil(neededW * scale)}px`;
-    sizer.style.height = `${Math.ceil(neededH * scale)}px`;
-    sizer.style.margin = "0 auto";
+    const scaledW = Math.ceil(neededW * scale);
+    const scaledH = Math.ceil(Math.max(stage.offsetHeight, mail.offsetHeight) * scale);
+    sizer.style.width = `${scaledW}px`;
+    sizer.style.height = `${scaledH}px`;
+    sizer.style.marginLeft = "auto";
+    sizer.style.marginRight = "auto";
+    sizer.dataset.fitScale = scale.toFixed(3);
   }
 
   // src/checks/deliverability.ts
@@ -4562,7 +4631,7 @@ var SignOpsDesigner = (() => {
   ];
   function fitEditorPreviews(root, zoom, mobile) {
     for (const frame of Array.from(root.querySelectorAll(".sod-thumb"))) fitFrame(frame);
-    if (zoom === "fit" && !mobile) {
+    if (!mobile) {
       const drop = root.querySelector(".sod-drop");
       const body = drop?.parentElement;
       if (drop) {
@@ -4570,15 +4639,26 @@ var SignOpsDesigner = (() => {
         drop.style.width = "";
       }
       if (body) body.style.height = "";
-      fitStage(root);
+      const layout = () => {
+        if (zoom === "fit") fitStage(root);
+        else sizeArtboard(root, zoomScale(zoom));
+        expandZoomScroll(root, zoom, mobile);
+      };
+      layout();
+      requestAnimationFrame(layout);
+      for (const image of Array.from(root.querySelectorAll("img"))) {
+        if (!image.complete) image.addEventListener("load", layout, { once: true });
+      }
+      return;
     }
     expandZoomScroll(root, zoom, mobile);
   }
   function mountDesigner(root, options = {}) {
     const samplePerson = options.person === void 0 || options.person.is_sample === true;
-    let person2 = options.person ?? SAMPLE_PERSON;
-    let brand2 = { ...options.brand ?? SAMPLE_BRAND };
-    const opened = options.document ? parseDocument(options.document) : blankDocument();
+    const openingPreview = options.document ? null : starterPreview("classic");
+    let person2 = options.person ?? openingPreview?.person ?? SAMPLE_PERSON;
+    let brand2 = { ...options.brand ?? openingPreview?.brand ?? SAMPLE_BRAND };
+    const opened = options.document ? parseDocument(options.document) : hostStarter(starterById("classic"), options);
     let history = createHistory({ ...opened, name: options.name ?? opened.name });
     let saving = false;
     let destroyed = false;
@@ -4598,7 +4678,8 @@ var SignOpsDesigner = (() => {
     let selectedRowId = null;
     let selectedColumnId = null;
     let leftOpen = true;
-    let rightOpen = true;
+    let rightOpen = false;
+    let inspectorKey = "";
     let variant = "newMessage";
     let client = "outlook-desktop";
     let theme = "light";
@@ -4648,7 +4729,15 @@ var SignOpsDesigner = (() => {
       const inline = wrap.querySelector(".sod-inline");
       if (inline && document.activeElement !== inline) fillTokenEditor(inline, content);
     };
+    function selectionKey() {
+      return `${selectedId ?? ""}|${selectedRowId ?? ""}|${selectedColumnId ?? ""}`;
+    }
     function render() {
+      const nextKey = selectionKey();
+      if (nextKey !== inspectorKey) {
+        inspectorKey = nextKey;
+        if (!focusMode) rightOpen = Boolean(selectedId || selectedRowId || selectedColumnId);
+      }
       if (destroyed) return;
       notify();
       wrap.replaceChildren();
@@ -4724,7 +4813,7 @@ var SignOpsDesigner = (() => {
           rightOpen = false;
         } else {
           leftOpen = true;
-          rightOpen = true;
+          rightOpen = Boolean(selectedId || selectedRowId || selectedColumnId);
         }
         render();
       });
@@ -4798,7 +4887,10 @@ var SignOpsDesigner = (() => {
         btn.setAttribute("aria-pressed", variant === id ? "true" : "false");
         btn.addEventListener("click", () => {
           variant = id;
-          selectedId = firstBlockId(activeTree(history.present, id));
+          selectedId = null;
+          selectedIds = [];
+          selectedRowId = null;
+          selectedColumnId = null;
           render();
         });
         variantTrack.append(btn);
@@ -4815,6 +4907,22 @@ var SignOpsDesigner = (() => {
         });
         clientTrack.append(btn);
       }
+      const widthTrack = el("div", { class: "sod-tabs sod-tab-track sod-width-seg", role: "radiogroup", "aria-label": "Signature width" });
+      const currentWidth = history.present.width ?? DEFAULT_SIGNATURE_WIDTH;
+      for (const value of [500, 560, 600]) {
+        const btn = el("button", { class: "sod-tab", type: "button" }, String(value));
+        btn.setAttribute("aria-pressed", currentWidth === value ? "true" : "false");
+        btn.setAttribute("aria-label", `${value}px`);
+        btn.addEventListener("click", () => {
+          const width = Math.min(MAX_SIGNATURE_WIDTH, Math.max(MIN_SIGNATURE_WIDTH, value));
+          commit({ ...history.present, width });
+        });
+        widthTrack.append(btn);
+      }
+      const viewMenu = el("details", { class: "sod-view-menu" });
+      const viewSummary = el("summary", { class: "sod-btn" }, "View");
+      viewSummary.setAttribute("aria-label", "View options");
+      const viewPanel = el("div", { class: "sod-view-panel", role: "menu" });
       const themeTrack = el("div", { class: "sod-tabs sod-tab-track", role: "radiogroup", "aria-label": "Preview theme" });
       for (const [id, label2] of [["light", "Light"], ["dark", "Dark"]]) {
         const btn = el("button", { class: "sod-tab", type: "button" }, label2);
@@ -4825,31 +4933,21 @@ var SignOpsDesigner = (() => {
         });
         themeTrack.append(btn);
       }
-      const fieldsBtn = el("button", { class: "sod-tab", type: "button" }, "Show fields");
-      fieldsBtn.setAttribute("aria-pressed", showFields ? "true" : "false");
-      fieldsBtn.addEventListener("click", () => {
-        showFields = !showFields;
-        render();
-      });
-      const widthSelect = el("select", { class: "sod-width-select", "aria-label": "Signature width" });
-      for (const value of [500, 560, 600]) {
-        const option = el("option", { value: String(value) }, `${value}px`);
-        if ((history.present.width ?? DEFAULT_SIGNATURE_WIDTH) === value) option.setAttribute("selected", "selected");
-        widthSelect.append(option);
-      }
-      widthSelect.value = String(history.present.width ?? DEFAULT_SIGNATURE_WIDTH);
-      widthSelect.addEventListener("change", () => {
-        const next = Number(widthSelect.value);
-        const width = Math.min(MAX_SIGNATURE_WIDTH, Math.max(MIN_SIGNATURE_WIDTH, next));
-        commit({ ...history.present, width });
-      });
       const chromeBtn = el("button", { class: "sod-tab", type: "button" }, "Mail chrome");
       chromeBtn.setAttribute("aria-pressed", showMailChrome ? "true" : "false");
       chromeBtn.addEventListener("click", () => {
         showMailChrome = !showMailChrome;
         render();
       });
-      right.append(clientTrack, themeTrack, widthSelect, chromeBtn, fieldsBtn);
+      const fieldsBtn = el("button", { class: "sod-tab", type: "button" }, "Show fields");
+      fieldsBtn.setAttribute("aria-pressed", showFields ? "true" : "false");
+      fieldsBtn.addEventListener("click", () => {
+        showFields = !showFields;
+        render();
+      });
+      viewPanel.append(themeTrack, chromeBtn, fieldsBtn);
+      viewMenu.append(viewSummary, viewPanel);
+      right.append(clientTrack, widthTrack, viewMenu);
       bar.append(left, right);
       return bar;
     }
@@ -4874,8 +4972,8 @@ var SignOpsDesigner = (() => {
         void applyLayout(() => {
           const next = cloneDocument(history.present);
           const rows = hostRows(preset.rows(), options);
-          selectedId = firstBlockId(rows);
-          selectedIds = selectedId ? [selectedId] : [];
+          selectedId = null;
+          selectedIds = [];
           showGallery = false;
           commit(withTree(next, variant, rows));
         });
@@ -4898,8 +4996,10 @@ var SignOpsDesigner = (() => {
         history = createHistory(next);
         versions = sampleVersionHistory(history.present);
         selectedVersionId = versions[0]?.id ?? null;
-        selectedId = firstBlockId(history.present.newMessage);
-        selectedIds = selectedId ? [selectedId] : [];
+        selectedId = null;
+        selectedIds = [];
+        selectedRowId = null;
+        selectedColumnId = null;
         showGallery = false;
         render();
       });
@@ -5640,8 +5740,10 @@ var SignOpsDesigner = (() => {
     return {
       load(input) {
         history = createHistory(parseDocument(input));
-        selectedId = firstBlockId(history.present.newMessage);
-        selectedIds = selectedId ? [selectedId] : [];
+        selectedId = null;
+        selectedIds = [];
+        selectedRowId = null;
+        selectedColumnId = null;
         showGallery = false;
         render();
       },

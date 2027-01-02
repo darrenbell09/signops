@@ -210,7 +210,7 @@ def test_draft_preview_variant_compact(env):
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["variant"] == "compact"
-    assert "Alex" in data["html"]
+    assert "Julia" in data["html"]
     assert "Book a demo" not in data["html"]
     assert "Unauthorized use is prohibited" not in data["html"]
     assert "SIGNOPS-LEGAL" in data["html"]

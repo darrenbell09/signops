@@ -37,6 +37,7 @@ printf '%s\n' \
 
 git -C "$SRC" show "$SHA:tokens/signops.tokens.css" > "$ROOT/static/tokens/signops.tokens.css"
 git -C "$SRC" show "$SHA:tokens/signops.tokens.json" > "$ROOT/static/tokens/signops.tokens.json"
+git -C "$SRC" show "$SHA:CREDITS.md" > "$OUT/CREDITS.md"
 
 python3 - "$ROOT" << 'PY'
 import json, re, sys
@@ -58,5 +59,24 @@ styles = styles[:start] + "\n".join(block) + "\n" + styles[end:]
 PY
 
 SIGNOPS_DESIGNER_SRC="$SRC" bash "$OUT/build.sh" --write
+python3 - "$OUT" << 'PY'
+import sys
+from pathlib import Path
+out = Path(sys.argv[1])
+dest_dir = out / "logo-png"
+dest_dir.mkdir(exist_ok=True)
+logos = list((out / "assets" / "logos").glob("*.svg")) + [out / "assets" / "logo.svg"]
+try:
+    import cairosvg
+except ImportError:
+    missing = [svg.name for svg in logos if not (dest_dir / f"{svg.stem}.png").is_file()]
+    if missing:
+        raise SystemExit("error: sample logo PNGs are missing and cairosvg is not installed: " + ", ".join(missing))
+else:
+    for old in dest_dir.glob("*.png"):
+        old.unlink()
+    for svg in logos:
+        cairosvg.svg2png(url=str(svg), write_to=str(dest_dir / f"{svg.stem}.png"), output_width=240)
+PY
 echo "Pinned signops-designer $SHA from $BRANCH."
 echo "Refresh again with: bash static/designer/refresh.sh"
