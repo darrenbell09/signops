@@ -1,6 +1,6 @@
 diff -ruN patch-a/src/editor/inspector.ts patch-b/src/editor/inspector.ts
---- patch-a/src/editor/inspector.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/editor/inspector.ts	2027-01-02 17:05:30.341722122 +0000
+--- patch-a/src/editor/inspector.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/editor/inspector.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -9,6 +9,7 @@
    LayoutRow,
    WidthPreset,
@@ -88,8 +88,8 @@ diff -ruN patch-a/src/editor/inspector.ts patch-b/src/editor/inspector.ts
        if (selected.type === "logo") {
          body.append(field("Width", logoWidthPreset(selected.width, (width) => actions.patchBlock(selected.id, { width }))));
        } else {
-@@ -301,7 +312,7 @@
-       body.append(field("Image link", linkInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+@@ -307,7 +318,7 @@
+       }
      }
      if (selected.type === "contact") {
 -      const fields = ["email", "phone", "mobile", "website_url"];
@@ -97,7 +97,7 @@ diff -ruN patch-a/src/editor/inspector.ts patch-b/src/editor/inspector.ts
        for (const name of fields) {
          body.append(check(name, selected.fields.includes(name), (on) => {
            const next = on ? [...selected.fields, name] : selected.fields.filter((item) => item !== name);
-@@ -323,7 +334,7 @@
+@@ -332,7 +343,7 @@
        body.append(field("Label", textInput(selected.label, (label) => actions.patchBlock(selected.id, { label }))));
        body.append(field("Link", linkInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
        body.append(field("Image URL", textInput(selected.imageUrl, (imageUrl) => actions.patchBlock(selected.id, { imageUrl, mode: "image" }))));
@@ -106,7 +106,7 @@ diff -ruN patch-a/src/editor/inspector.ts patch-b/src/editor/inspector.ts
      }
      if (selected.type === "divider") {
        body.append(field("Style", segment(["solid", "dashed", "dotted"], selected.lineStyle, (lineStyle) => {
-@@ -400,7 +411,7 @@
+@@ -409,7 +420,7 @@
        body.append(slider("Pad Y", selected.padY, 2, 20, (padY) => actions.patchBlock(selected.id, { padY })));
      }
      body.append(check("Hide on reply", selected.visibility.hideOnReply, (hideOnReply) => actions.patchBlock(selected.id, { visibility: { ...selected.visibility, hideOnReply } })));
@@ -116,8 +116,8 @@ diff -ruN patch-a/src/editor/inspector.ts patch-b/src/editor/inspector.ts
    advanced.addEventListener("toggle", () => actions.setAdvancedOpen?.(advanced.open));
    pane.append(advanced);
 diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
---- patch-a/src/editor/mount.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/editor/mount.ts	2027-01-02 17:05:30.341722122 +0000
+--- patch-a/src/editor/mount.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/editor/mount.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -14,7 +14,6 @@
    activeTree,
    addColumn,
@@ -192,7 +192,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
      saveBtn.addEventListener("click", () => publish());
      actions.append(modeTrack, undoBtn, redoBtn);
      if (savedNote) actions.append(el("span", { class: "sod-save-note", role: "status" }, savedNote));
-@@ -451,6 +464,35 @@
+@@ -465,6 +478,35 @@
      return menu;
    }
  
@@ -228,7 +228,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
    function previewBar(): HTMLElement {
      const bar = el("div", { class: "sod-bar" });
      const left = el("div", { class: "sod-bar-group" });
-@@ -565,28 +607,33 @@
+@@ -579,28 +621,33 @@
        // layout: picks remain supported for hosts that stored an older gallery id.
        const preset = LAYOUT_PRESETS.find((item) => item.id === id);
        if (!preset) return;
@@ -280,7 +280,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
    }
  
    function gallery(): HTMLElement {
-@@ -704,7 +751,7 @@
+@@ -718,7 +765,7 @@
    }
  
    function addPaletteBlock(type: BlockType): void {
@@ -289,7 +289,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
      const besideId = selectedId;
      selectedId = block.id;
      selectedIds = [block.id];
-@@ -793,8 +840,8 @@
+@@ -807,8 +854,8 @@
      twoCol.append(icon("divider"), el("span", {}, "2 columns"));
      twoCol.title = "Add a two-column row";
      twoCol.addEventListener("click", () => {
@@ -300,7 +300,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
        selectedId = left.id;
        selectedIds = [left.id];
        if (compactLayout()) mobilePane = "canvas";
-@@ -952,7 +999,7 @@
+@@ -965,7 +1012,7 @@
            return;
          }
        }
@@ -309,7 +309,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
        if (block.type === "text") block.content = token;
        selectedId = null;
        setTree(placeBlock(tree(), block, target));
-@@ -961,7 +1008,7 @@
+@@ -974,7 +1021,7 @@
      if (payload.startsWith("palette:")) {
        const type = payload.slice("palette:".length) as BlockType;
        if (!PALETTE.some((item) => item.type === type)) return;
@@ -318,7 +318,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
        selectedId = null;
        setTree(placeBlock(tree(), block, target));
        return;
-@@ -1002,6 +1049,7 @@
+@@ -1015,6 +1062,7 @@
            commitText();
            render();
          },
@@ -326,7 +326,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
          advancedOpen,
          setAdvancedOpen: (open) => {
            advancedOpen = open;
-@@ -1203,11 +1251,7 @@
+@@ -1216,11 +1264,7 @@
  
    function finishPublish(): void {
      namingForPublish = false;
@@ -339,7 +339,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
    }
  
    function namePrompt(): HTMLElement {
-@@ -1265,7 +1309,9 @@
+@@ -1278,7 +1322,9 @@
      return overlay;
    }
  
@@ -349,7 +349,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
      if (event.key === "Escape") clearDesignerDrag(wrap);
      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && isTypingTarget(event.target)) {
        const target = event.target;
-@@ -1286,6 +1332,7 @@
+@@ -1299,6 +1345,7 @@
      }
      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
        event.preventDefault();
@@ -357,7 +357,7 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
        publish();
        return;
      }
-@@ -1437,6 +1484,8 @@
+@@ -1450,6 +1497,8 @@
        return renderHtml(history.present, { person, brand, variant: nextVariant });
      },
      destroy() {
@@ -367,8 +367,8 @@ diff -ruN patch-a/src/editor/mount.ts patch-b/src/editor/mount.ts
        window.removeEventListener("keydown", onKey);
        window.removeEventListener("resize", onResize);
 diff -ruN patch-a/src/editor/socialInspector.ts patch-b/src/editor/socialInspector.ts
---- patch-a/src/editor/socialInspector.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/editor/socialInspector.ts	2027-01-02 17:05:30.341722122 +0000
+--- patch-a/src/editor/socialInspector.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/editor/socialInspector.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -58,7 +58,7 @@
    row.append(head);
  
@@ -388,8 +388,8 @@ diff -ruN patch-a/src/editor/socialInspector.ts patch-b/src/editor/socialInspect
  
  function networkPicker(items: SocialItem[], patch: Patch): HTMLElement {
 diff -ruN patch-a/src/index.ts patch-b/src/index.ts
---- patch-a/src/index.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/index.ts	2027-01-02 17:05:30.345722122 +0000
+--- patch-a/src/index.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/index.ts	2027-01-02 17:27:34.149722122 +0000
 @@ -1,4 +1,5 @@
  export { mountDesigner } from "./editor/mount.ts";
 +export { galleryDocuments } from "./signops.ts";
@@ -397,8 +397,8 @@ diff -ruN patch-a/src/index.ts patch-b/src/index.ts
  export {
    SAMPLE_BRAND,
 diff -ruN patch-a/src/model/parse.ts patch-b/src/model/parse.ts
---- patch-a/src/model/parse.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/model/parse.ts	2027-01-02 17:05:30.341722122 +0000
+--- patch-a/src/model/parse.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/model/parse.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -1,3 +1,4 @@
 +import { externalOnly, TABLE_WIDTH } from "../signops.ts";
  import { defaultDarkModeColors, safeHex } from "./darkMode.ts";
@@ -439,8 +439,8 @@ diff -ruN patch-a/src/model/parse.ts patch-b/src/model/parse.ts
      newMessage: parseRows(doc.newMessage, "newMessage", legacy),
      reply: parseRows(doc.reply, "reply", legacy),
 diff -ruN patch-a/src/model/social.ts patch-b/src/model/social.ts
---- patch-a/src/model/social.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/model/social.ts	2027-01-02 17:05:30.341722122 +0000
+--- patch-a/src/model/social.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/model/social.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -21,7 +21,7 @@
    { id: "website", label: "Website", token: "website_url" },
  ];
@@ -461,8 +461,8 @@ diff -ruN patch-a/src/model/social.ts patch-b/src/model/social.ts
  
  export function createSocialItem(network: SocialNetwork, link: SocialLink = defaultSocialLink(network)): SocialItem {
 diff -ruN patch-a/src/model/tokens.ts patch-b/src/model/tokens.ts
---- patch-a/src/model/tokens.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/model/tokens.ts	2027-01-02 17:05:30.341722122 +0000
+--- patch-a/src/model/tokens.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/model/tokens.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -24,6 +24,8 @@
    { key: "bluesky_url", label: "Bluesky", group: "social" },
    { key: "mastodon_url", label: "Mastodon", group: "social" },
@@ -482,8 +482,8 @@ diff -ruN patch-a/src/model/tokens.ts patch-b/src/model/tokens.ts
    if (key in person) {
      const value = person[key as keyof Person];
 diff -ruN patch-a/src/model/types.ts patch-b/src/model/types.ts
---- patch-a/src/model/types.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/model/types.ts	2027-01-02 17:05:30.345722122 +0000
+--- patch-a/src/model/types.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/model/types.ts	2027-01-02 17:27:34.145722122 +0000
 @@ -63,6 +63,7 @@
    style: BlockStyle;
    spacing: BoxSpacing;
@@ -519,9 +519,9 @@ diff -ruN patch-a/src/model/types.ts patch-b/src/model/types.ts
    group: "employee" | "social" | "brand";
  };
 diff -ruN patch-a/src/render/html.ts patch-b/src/render/html.ts
---- patch-a/src/render/html.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/render/html.ts	2027-01-02 17:05:30.345722122 +0000
-@@ -235,7 +235,7 @@
+--- patch-a/src/render/html.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/render/html.ts	2027-01-02 17:27:34.145722122 +0000
+@@ -236,7 +236,7 @@
        return alignWrap(wrapLink(block.href, inner, paint), block.style.align);
      }
      case "legal": {
@@ -530,7 +530,7 @@ diff -ruN patch-a/src/render/html.ts patch-b/src/render/html.ts
        if (!text) return "";
        return `<span style="${style}">${escapeHtml(text)}</span>`;
      }
-@@ -268,7 +268,7 @@
+@@ -269,7 +269,7 @@
    layout: "inline" | "stack",
    appearance: RenderAppearance,
  ): string {
@@ -539,7 +539,7 @@ diff -ruN patch-a/src/render/html.ts patch-b/src/render/html.ts
    const iconCell = (field: string) => {
      const src = `${folder}/${contactGlyph(field)}.png`;
      return `<td width="22" valign="middle" style="width:22px;padding:2px 8px 2px 0;line-height:0"><img src="${src}" alt="" width="16" height="16" style="display:block;border:0;width:16px;height:16px" /></td>`;
-@@ -428,7 +428,7 @@
+@@ -429,7 +429,7 @@
  }
  
  export function renderHtml(doc: SignatureDocument, options: RenderOptions): string {
@@ -549,8 +549,8 @@ diff -ruN patch-a/src/render/html.ts patch-b/src/render/html.ts
  }
  
 diff -ruN patch-a/src/render/social.ts patch-b/src/render/social.ts
---- patch-a/src/render/social.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/render/social.ts	2027-01-02 17:05:30.345722122 +0000
+--- patch-a/src/render/social.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/render/social.ts	2027-01-02 17:27:34.149722122 +0000
 @@ -97,7 +97,7 @@
  export function brandSocialIconSrc(network: SocialItem["network"]): string {
    // Brand PNGs bake a white rounded tile into the image, so the same asset
@@ -574,8 +574,8 @@ diff -ruN patch-a/src/render/social.ts patch-b/src/render/social.ts
        const exhaustive: never = block.iconStyle;
        return exhaustive;
 diff -ruN patch-a/src/sanitize/html.ts patch-b/src/sanitize/html.ts
---- patch-a/src/sanitize/html.ts	2027-01-02 17:04:20.000000000 +0000
-+++ patch-b/src/sanitize/html.ts	2027-01-02 17:05:30.345722122 +0000
+--- patch-a/src/sanitize/html.ts	2027-01-02 17:26:41.000000000 +0000
++++ patch-b/src/sanitize/html.ts	2027-01-02 17:27:34.149722122 +0000
 @@ -63,13 +63,14 @@
  }
  

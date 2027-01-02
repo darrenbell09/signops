@@ -1087,7 +1087,7 @@ var SignOpsDesigner = (() => {
               ],
               width: 50
             },
-            { blocks: [social("c_social", NETWORKS, "badge-circle")], width: 36 }
+            { blocks: [{ ...social("c_social", NETWORKS, "badge-circle"), style: defaultStyle({ align: "right" }) }], width: 36 }
           ],
           10,
           "middle"
@@ -1408,7 +1408,7 @@ var SignOpsDesigner = (() => {
         ]),
         split(
           [logo("l_logo", 34, "./assets/logos/meridian.svg"), text("l_brand", "Meridian", { font: "georgia", bold: true, fontSize: 16, color: "#5C2430", paddingY: 0 })],
-          [social("l_social", ["linkedin", "website"], "badge-square")],
+          [{ ...social("l_social", ["linkedin", "website"], "badge-square"), style: defaultStyle({ align: "right" }) }],
           [62, 38],
           12,
           "middle"
@@ -1463,7 +1463,7 @@ var SignOpsDesigner = (() => {
         stack([divider("a_div", "#F4D6B0")]),
         split(
           [logo("a_logo", 36, "./assets/logos/cedar.svg"), text("a_brand", "Cedar & Co", { font: "georgia", bold: true, fontSize: 16, color: "#7A2E26", paddingY: 0 })],
-          [social("a_social", ["instagram", "linkedin", "website"], "badge-square")],
+          [{ ...social("a_social", ["instagram", "linkedin", "website"], "badge-square"), style: defaultStyle({ align: "right" }) }],
           [58, 42],
           12,
           "middle"
@@ -1519,7 +1519,7 @@ var SignOpsDesigner = (() => {
             text("re_brand", "Harbor & Pine", { font: "georgia", bold: true, fontSize: 16, color: "#1B4D3E", paddingY: 0 }),
             text("re_line", "Lodges", { fontSize: 11, color: "#5C606A", paddingY: 1 })
           ],
-          [social("re_social", NETWORKS, "badge-circle")],
+          [{ ...social("re_social", NETWORKS, "badge-circle"), style: defaultStyle({ align: "right" }) }],
           [64, 36],
           12,
           "middle"
@@ -1577,7 +1577,7 @@ var SignOpsDesigner = (() => {
         ),
         split(
           [logo("cl_logo", 34, "./assets/logos/solace.svg"), text("cl_brand", "Solace", { bold: true, fontSize: 16, color: "#0F5C56", paddingY: 0 })],
-          [social("cl_social", NETWORKS, "badge-square")],
+          [{ ...social("cl_social", NETWORKS, "badge-square"), style: defaultStyle({ align: "right" }) }],
           [58, 42],
           12,
           "middle"
@@ -1680,7 +1680,7 @@ var SignOpsDesigner = (() => {
         stack([contact("e_contact", ["email", "phone", "website_url"], "inline")]),
         split(
           [logo("e_logo", 34, "./assets/logos/oak-river.svg"), text("e_brand", "Oak & River", { font: "georgia", bold: true, fontSize: 16, color: "#1C2A26", paddingY: 0 })],
-          [social("e_social", ["linkedin", "website"], "badge-square")],
+          [{ ...social("e_social", ["linkedin", "website"], "badge-square"), style: defaultStyle({ align: "right" }) }],
           [62, 38],
           12,
           "middle"
@@ -1731,11 +1731,11 @@ var SignOpsDesigner = (() => {
             },
             {
               blocks: [
-                social("rail_social_in", ["linkedin"], "badge-square"),
+                { ...social("rail_social_in", ["linkedin"], "badge-square"), style: defaultStyle({ align: "center" }) },
                 spacer("rail_social_gap_1", 4),
-                social("rail_social_x", ["x"], "badge-square"),
+                { ...social("rail_social_x", ["x"], "badge-square"), style: defaultStyle({ align: "center" }) },
                 spacer("rail_social_gap_2", 4),
-                social("rail_social_web", ["website"], "badge-square")
+                { ...social("rail_social_web", ["website"], "badge-square"), style: defaultStyle({ align: "center" }) }
               ],
               width: 12
             }
@@ -1797,7 +1797,7 @@ var SignOpsDesigner = (() => {
         ]),
         split(
           [logo("m_logo", 40, "./assets/logos/northwind.svg")],
-          [social("m_social", ["linkedin", "website"], "mono")],
+          [{ ...social("m_social", ["linkedin", "website"], "mono"), style: defaultStyle({ align: "right" }) }],
           [28, 72],
           12,
           "middle"
@@ -2766,8 +2766,9 @@ var SignOpsDesigner = (() => {
       }
       case "social": {
         const icons = renderSocialBlock(block, paint2.person, paint2.brand, paint2.appearance, paint2.darkColors);
-        if (!icons || block.style.align === "left") return icons;
-        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr><td align="${block.style.align}">${icons}</td></tr></table>`;
+        if (!icons) return icons;
+        const align = block.style.align;
+        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%"><tr><td align="${align}" valign="middle" style="text-align:${align}">${icons}</td></tr></table>`;
       }
       case "banner": {
         const label = escapeHtml(mergeText(block.label, paint2.person, paint2.brand) || "Learn more");
@@ -3668,7 +3669,8 @@ var SignOpsDesigner = (() => {
     row.columns.forEach((column, columnIndex) => {
       const col = el("div", {
         class: `sod-layout-col${state.selectedColumnId === column.id ? " selected" : ""}`,
-        "data-column": column.id
+        "data-column": column.id,
+        "data-valign": column.valign
       });
       if (isHexColor(column.background)) col.style.background = column.background;
       if (column.borderWidth > 0 && isHexColor(column.borderColor)) {
@@ -3822,24 +3824,6 @@ var SignOpsDesigner = (() => {
         columnPreview: true
       });
       keepImages(body);
-    }
-    if (block.type === "logo" && state.warnDarkLogo) {
-      body.append(
-        el("span", {
-          class: "sod-logo-warn",
-          title: "This logo may fade on dark backgrounds",
-          "aria-label": "Logo contrast hint"
-        })
-      );
-    }
-    if (block.type === "logo" && !block.alt.trim() && !state.brand.company.trim()) {
-      body.append(
-        el("span", {
-          class: "sod-logo-hint",
-          title: "Add alt text for this logo",
-          "aria-label": "Missing alt text"
-        })
-      );
     }
     card.append(besideLeft, body, besideRight);
     return card;
@@ -4670,6 +4654,12 @@ var SignOpsDesigner = (() => {
         body.append(field3("Shape", shapePreset(selected.radius, (radius) => actions.patchBlock(selected.id, { radius }))));
         body.append(field3("Alt text", textInput(selected.alt, (alt) => actions.patchBlock(selected.id, { alt }))));
         body.append(field3("Image link", linkInput(selected.href, (href) => actions.patchBlock(selected.id, { href }))));
+        if (selected.type === "logo" && brand2.logoDarkOnTransparent) {
+          body.append(el("p", { class: "sod-note sod-logo-warn-note" }, "This logo may fade on dark backgrounds. Use the light logo in the brand kit if the signature is read in dark mode."));
+        }
+        if (selected.type === "logo" && !selected.alt.trim() && !brand2.company.trim()) {
+          body.append(el("p", { class: "sod-note sod-logo-hint-note" }, "Add alt text for this logo."));
+        }
       }
       if (selected.type === "contact") {
         const fields = CONTACT_FIELDS;
@@ -4686,6 +4676,9 @@ var SignOpsDesigner = (() => {
       if (selected.type === "social") {
         renderSocialInspector(body, brand2, selected, (patch) => actions.patchBlock(selected.id, patch));
         body.append(slider("Icon size", selected.size, 16, 36, (size) => actions.patchBlock(selected.id, { size })));
+        body.append(field3("Alignment", segment2(["left", "center", "right"], selected.style.align, (align) => {
+          if (align === "left" || align === "center" || align === "right") patchStyle({ align });
+        })));
       }
       if (selected.type === "banner") {
         body.append(field3("Mode", segment2(["button", "image"], selected.mode, (mode) => {
@@ -5156,6 +5149,17 @@ var SignOpsDesigner = (() => {
         showFields = !showFields;
         render();
       });
+      const previewAs = el("button", {
+        class: "sod-preview-as",
+        type: "button",
+        "aria-label": `Preview as ${person2.display_name || person2.email}`
+      });
+      const identity = person2.display_name ? `${person2.display_name}${person2.job_title ? ` \xB7 ${person2.job_title}` : ""}` : person2.email;
+      previewAs.append(
+        el("span", { class: "sod-preview-as-label" }, "Preview as"),
+        el("strong", {}, samplePerson ? `${identity} \xB7 sample data` : identity)
+      );
+      previewAs.disabled = true;
       panel.append(
         modeTrack,
         undoBtn,
@@ -5163,6 +5167,7 @@ var SignOpsDesigner = (() => {
         focusBtn,
         historyBtn,
         sendTest,
+        previewAs,
         el("p", { class: "sod-label" }, "MESSAGE"),
         variantTrack,
         el("p", { class: "sod-label" }, "PREVIEW"),
@@ -5603,7 +5608,6 @@ var SignOpsDesigner = (() => {
           darkMode: history.present.darkMode ?? defaultDarkModeColors(),
           zoom,
           showFields,
-          warnDarkLogo: brand2.logoDarkOnTransparent === true,
           samplePerson,
           signatureWidth: history.present.width ?? DEFAULT_SIGNATURE_WIDTH,
           showMailChrome
